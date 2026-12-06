@@ -193,7 +193,26 @@ export const serverEnv = {
       return process.env.HF_TOKEN || "";
     },
     get modelId() {
-      return process.env.HF_MODEL_ID || "Qwen/Qwen2.5-7B-Instruct";
+      // Qwen/Qwen2.5-7B-Instruct, the old default, is no longer served by any Inference Provider.
+      return process.env.HF_MODEL_ID || "meta-llama/Llama-3.3-70B-Instruct";
+    },
+    /** Completion budget for ordinary models (house, hosted and league calls). */
+    get maxTokens() {
+      return Math.floor(num("HF_MAX_TOKENS", 1200));
+    },
+    /** Completion budget for reasoning models: hidden reasoning counts against max_tokens. */
+    get reasoningMaxTokens() {
+      return Math.floor(num("HF_REASONING_MAX_TOKENS", 4000));
+    },
+    /** reasoning_effort sent to reasoning models (low | medium | high). */
+    get reasoningEffort(): "low" | "medium" | "high" {
+      const v = (process.env.HF_REASONING_EFFORT || "").trim().toLowerCase();
+      return v === "medium" || v === "high" ? v : "low";
+    },
+    /** Model id prefixes treated as reasoning models (comma-separated, case-insensitive). */
+    get reasoningModels(): string[] {
+      const raw = process.env.HF_REASONING_MODELS ?? "openai/gpt-oss,deepseek-ai/DeepSeek-V4,Qwen/Qwen3,moonshotai/Kimi,zai-org/GLM";
+      return raw.split(",").map((x) => x.trim()).filter(Boolean);
     },
     get inferenceUrl() {
       return process.env.HF_INFERENCE_URL || "https://router.huggingface.co/v1/chat/completions";

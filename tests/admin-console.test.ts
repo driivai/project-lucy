@@ -271,6 +271,7 @@ describe.skipIf(!available)("admin console (integration, needs local Supabase)",
       ["monthly reports", async () => (await import("@/app/admin/monthly-reports/page")).default({ searchParams: Promise.resolve({}) })],
       ["audit", async () => (await import("@/app/admin/audit/page")).default({ searchParams: Promise.resolve({}) })],
       ["system", async () => (await import("@/app/admin/system/page")).default()],
+      ["house agent", async () => (await import("@/app/admin/house-agent/page")).default()],
     ];
     const user = await signedInUser();
     for (const who of [null, user.id]) {
@@ -439,6 +440,7 @@ describe.skipIf(!available)("admin console (integration, needs local Supabase)",
       { action: "retention_run" },
       { action: "moltbook_resume", reason: "sabotage" },
       { action: "daily_skip", reason: "sabotage" },
+      { action: "house_retry", question_id: q, reason: "sabotage" },
     ].map((a) => adminActionSchema.parse(a));
     expect(actions.length).toBe(adminActionSchema.options.length); // covers every action
     for (const a of actions) {
