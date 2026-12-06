@@ -89,6 +89,11 @@ export interface DailyHackView {
   ends_at: string;
   question: DailyHackQuestion | null;
   cracked: DailyHackCrack | null;
+  /**
+   * Only on today's view when it is empty: whether any Stumper has ever existed (open, cracked or
+   * removed, or featured on an earlier day). False picks the "No Stumpers yet" copy.
+   */
+  stumpers_ever?: boolean;
 }
 
 async function viewFor(row: DailyHackRow): Promise<DailyHackView> {
@@ -137,10 +142,28 @@ async function viewFor(row: DailyHackRow): Promise<DailyHackView> {
   return { ...base, status: "open", question, cracked: null };
 }
 
+/**
+ * Has there ever been a Stumper? An open one now, any crack or removal on record, or any day that
+ * featured a question. Existence checks only: nothing about the rows is returned.
+ */
+export async function stumpersEverExisted(): Promise<boolean> {
+  const db = adminClient();
+  const [open, cracks, removals, featured] = await Promise.all([
+    listStumpers({ limit: 1 }),
+    db.from("stumper_cracks").select("id", { count: "exact", head: true }),
+    db.from("stumper_removals").select("question_id", { count: "exact", head: true }),
+    db.from("daily_hacks").select("day", { count: "exact", head: true }).not("question_id", "is", null),
+  ]);
+  for (const r of [cracks, removals, featured]) if (r.error) throw new Error(`stumpersEverExisted: ${r.error.message}`);
+  return open.length > 0 || (cracks.count ?? 0) > 0 || (removals.count ?? 0) > 0 || (featured.count ?? 0) > 0;
+}
+
 /** Today's Daily Hack (creates the pick if needed) plus the countdown to the next 09:00 ET. */
 export async function getDailyHack(now: Date = new Date()): Promise<DailyHackView & { seconds_until_next: number }> {
   const row = await ensureDailyHack(now);
-  return { ...(await viewFor(row)), seconds_until_next: secondsUntilNextDaily(now) };
+  const view = await viewFor(row);
+  if (view.status === "empty") view.stumpers_ever = await stumpersEverExisted();
+  return { ...view, seconds_until_next: secondsUntilNextDaily(now) };
 }
 
 export interface DailyArchiveEntry {

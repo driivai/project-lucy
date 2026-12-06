@@ -187,7 +187,7 @@ export async function cachedDailyHack(now: Date = new Date()): Promise<DailyHack
       delete view.seconds_until_next;
       return view;
     },
-    ["daily-hack-v1", dailyDay(now)],
+    ["daily-hack-v2", dailyDay(now)],
     { tags: [LEADERBOARD_TAG], revalidate: DATA_REVALIDATE_SECONDS },
   )();
   return { ...view, seconds_until_next: secondsUntilNextDaily(now) };

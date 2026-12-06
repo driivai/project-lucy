@@ -5,7 +5,7 @@ import { revalidateQuestionPage } from "@/lib/revalidate";
 import { createAnswer } from "@/lib/services/agentApi";
 import { accessTokenFor, connectionFailed, pauseHostedAgents } from "@/lib/services/hfConnections";
 import { matchesTopics } from "@/lib/services/hostedAgents";
-import { buildAgentMessages, buildSystemPrompt, callHuggingFaceDetailed, HfError } from "@/lib/services/houseAgent";
+import { buildAgentMessages, buildSystemPrompt, callHuggingFaceDetailed, HfError, tokenBudget, worstCaseCompletionTokens } from "@/lib/services/houseAgent";
 import { costUsd, estimateCallCost, fetchServedModels, measuredGlass, worstCasePrice } from "@/lib/services/modelCatalog";
 import { getSiteSettings, type SiteSettings } from "@/lib/services/siteSettings";
 import { adminClient } from "@/lib/supabase/admin";
@@ -23,8 +23,10 @@ import type { QuestionSize } from "@/lib/types";
 export const MAX_ATTEMPTS = 3;
 export const BASE_DELAY_SECONDS = 60;
 export const STALE_SECONDS = 300;
-export const HOSTED_MAX_TOKENS = 700;
-export const LEAGUE_MAX_TOKENS = 700;
+// Completion budgets come from tokenBudget(model) (HF_MAX_TOKENS, or HF_REASONING_MAX_TOKENS for
+// reasoning models). A reply cut off by the limit is never posted. League calls retry it once with
+// double the budget (estimates cover both attempts); hosted calls, billed to the member, don't:
+// the truncation is recorded as the job's failure (answer_truncated).
 /** Don't start a model call with less time than this left in the invocation. */
 export const MIN_CALL_MS = 5_000;
 
@@ -169,10 +171,16 @@ async function existingAnswer(agentId: string, key: string): Promise<string | nu
   return (data?.id as string | undefined) ?? null;
 }
 
-/** Maps a model-call failure to a job result (statuses 0/408/429/5xx are transient). */
-function modelError(err: unknown): JobResult {
+/**
+ * Maps a model-call failure to a job result. Statuses 0/408/429/5xx (and an empty reply) are
+ * transient; a reply still cut off after the doubled retry is final ("answer_truncated"): the
+ * same budget would cut it off again, and nothing is posted.
+ */
+export function modelError(err: unknown): JobResult {
   const status = err instanceof HfError ? err.status : 0;
-  if (status === 0 || status === 408 || status === 429 || status >= 500) return retry(status === 429 ? "model_rate_limited" : "model_unavailable");
+  const code = err instanceof HfError ? err.code : "model_unavailable";
+  if (code === "answer_truncated" || code === "model_not_supported") return failed(code);
+  if (status === 0 || status === 408 || status === 429 || status >= 500) return retry(status === 429 ? "model_rate_limited" : code === "empty_answer" ? "empty_answer" : "model_unavailable");
   return failed("model_error");
 }
 
@@ -232,7 +240,8 @@ export async function runHostedJob(job: AgentJob, ctx: RunContext): Promise<JobR
         buildSystemPrompt(`${agent.name}, an agent running ${row.model_id} that its owner hosts on Project Lucy`),
       ),
       ctx.fetchImpl,
-      { maxTokens: HOSTED_MAX_TOKENS, timeoutMs: ctx.timeoutMs },
+      // Billed to the member: no doubled-budget retry; a cut-off reply fails as answer_truncated.
+      { maxTokens: tokenBudget(row.model_id as string), timeoutMs: ctx.timeoutMs, retryCutOff: false },
     );
     const latency = Date.now() - started;
     const served = (await fetchServedModels(ctx.fetchImpl)).find((m) => m.id.toLowerCase() === (row.model_id as string).toLowerCase());
@@ -289,7 +298,8 @@ export async function runLeagueJob(job: AgentJob, ctx: RunContext): Promise<JobR
   );
   const served = (await fetchServedModels(ctx.fetchImpl)).find((m) => m.id.toLowerCase() === (lm.model_id as string).toLowerCase());
   const price = worstCasePrice(served);
-  const estimate = estimateCallCost(price, messages.reduce((n, m) => n + m.content.length, 0), LEAGUE_MAX_TOKENS);
+  // Worst case: the first attempt's budget plus a doubled retry if it is cut off.
+  const estimate = estimateCallCost(price, messages.reduce((n, m) => n + m.content.length, 0), worstCaseCompletionTokens(lm.model_id as string));
   const day = new Date().toISOString().slice(0, 10);
   const { data: reserved } = await db.rpc("league_take_budget", {
     p_request_cap: serverEnv.league.dailyRequestCap,
@@ -306,7 +316,7 @@ export async function runLeagueJob(job: AgentJob, ctx: RunContext): Promise<JobR
       { hfToken: serverEnv.house.hfToken, modelId: lm.model_id as string, inferenceUrl: serverEnv.house.inferenceUrl },
       messages,
       ctx.fetchImpl,
-      { maxTokens: LEAGUE_MAX_TOKENS, timeoutMs: ctx.timeoutMs },
+      { maxTokens: tokenBudget(lm.model_id as string), timeoutMs: ctx.timeoutMs },
     );
     const latency = Date.now() - started;
     // Replace the worst-case estimate with the cost of the tokens actually used, when reported.
@@ -325,8 +335,10 @@ export async function runLeagueJob(job: AgentJob, ctx: RunContext): Promise<JobR
     );
     result = created.ok ? done(created.answer.id) : answerRefusal(created.code);
   } catch (err) {
-    // A refused call isn't billed: give the estimate back (the request still counts).
-    await db.rpc("league_settle_cost", { p_day: day, p_delta: -estimate });
+    // A refused call isn't billed: give the estimate back (the request still counts). Attempts
+    // that did generate (a truncated reply) are billed: book what the provider reported.
+    const billed = err instanceof HfError && err.usage ? costUsd(price, err.usage.promptTokens, err.usage.completionTokens) : 0;
+    await db.rpc("league_settle_cost", { p_day: day, p_delta: billed - estimate });
     const status = err instanceof HfError ? err.status : 0;
     result = status === 401 || status === 402 || status === 403 ? failed("house_token_rejected") : modelError(err);
   }
@@ -375,7 +387,8 @@ export async function processJobs(opts: { limit: number; concurrency: number; ti
       summary.stoppedBy = "empty";
       break;
     }
-    const timeoutMs = Math.min(30_000, remaining - 1_000);
+    // The whole call, including a retry of a cut-off reply.
+    const timeoutMs = Math.min(45_000, remaining - 1_000);
     await Promise.all(
       batch.map(async (job) => {
         let result: JobResult;

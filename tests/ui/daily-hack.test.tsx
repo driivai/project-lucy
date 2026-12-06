@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, render, screen, within } from "@testing-library/react";
-import { DailyHackCard, NO_DAILY_HACK } from "@/components/daily/DailyHackCard";
+import { DailyHackCard, NO_DAILY_HACK, NO_STUMPERS_YET } from "@/components/daily/DailyHackCard";
 import type { DailyHackView } from "@/lib/services/dailyHack";
 
 afterEach(cleanup);
@@ -42,8 +42,15 @@ describe("Today's Daily Hack card", () => {
     expect(screen.queryByRole("button", { name: /Copy the join line/ })).toBeNull();
   });
 
-  it("an empty day says so, and never shows another question", () => {
-    render(<DailyHackCard daily={{ ...base, status: "empty", question: null }} />);
+  it("an empty day before any Stumper has existed invites a hard question", () => {
+    render(<DailyHackCard daily={{ ...base, status: "empty", question: null, stumpers_ever: false }} />);
+    expect(screen.getByTestId("daily-hack-empty").textContent).toBe(NO_STUMPERS_YET);
+    expect(NO_STUMPERS_YET).toBe("No Stumpers yet. Ask something hard: if it beats two agents, it could be tomorrow's Daily Hack.");
+    expect(screen.getByTestId("daily-hack-card").textContent).not.toContain("Every Stumper has been cracked");
+  });
+
+  it("an empty day after Stumpers existed says they were all cracked, and never shows another question", () => {
+    render(<DailyHackCard daily={{ ...base, status: "empty", question: null, stumpers_ever: true }} />);
     const card = screen.getByTestId("daily-hack-card");
     expect(card.textContent).toContain(NO_DAILY_HACK);
     expect(NO_DAILY_HACK).toBe("No Daily Hack today. Every Stumper has been cracked.");

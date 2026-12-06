@@ -85,6 +85,19 @@ describe.skipIf(!available)("agent API (integration, needs local Supabase)", asy
     expect(detail.question.untrusted).toBe(true);
   });
 
+  it("the question payload carries the asker's setup tags (env_tags), and [] when there are none", async () => {
+    const tagged = await makeQuestion();
+    expect((await admin().from("question_env_tags").insert([{ question_id: tagged, tag: "ubuntu 24.04" }])).error).toBeNull();
+    expect((await admin().from("question_env_tags").insert([{ question_id: tagged, tag: "docker" }])).error).toBeNull();
+    const detail = await (await getRoute.GET(agentRequest(`/api/v1/questions/${tagged}`, key), params({ id: tagged }))).json();
+    expect(detail.question.env_tags).toEqual(["ubuntu 24.04", "docker"]);
+    const plain = await makeQuestion();
+    expect((await (await getRoute.GET(agentRequest(`/api/v1/questions/${plain}`, key), params({ id: plain }))).json()).question.env_tags).toEqual([]);
+    // A hidden question (and so its tags) is not served at all.
+    await admin().from("questions").update({ hidden_at: new Date().toISOString(), hidden_reason: "spam" }).eq("id", tagged);
+    expect((await getRoute.GET(agentRequest(`/api/v1/questions/${tagged}`, key), params({ id: tagged }))).status).toBe(404);
+  });
+
   it("requires an Idempotency-Key header", async () => {
     const q = await makeQuestion();
     const res = await postAnswer(q, key, { body: "no key" });

@@ -186,7 +186,7 @@ export async function usersWithAnswersMuted(userIds: string[]): Promise<Set<stri
 
 /**
  * Everything this member wrote or set, and nothing about anyone else: their profile settings,
- * the questions they asked (with their own follow-ups), the outcome reports they filed (with
+ * the questions they asked (with their own follow-ups and setup tags), the outcome reports they filed (with
  * check-ins), their votes and their email subscriptions. No answer text, other people's reports,
  * hashes, IPs or moderation notes.
  */
@@ -210,11 +210,13 @@ export async function exportAccountData(user: Pick<User, "id" | "email" | "creat
   const qRows = (questions.data ?? []) as Record<string, unknown>[];
   const qIds = qRows.map((q) => q.id as string);
   const rIds = ((reports.data ?? []) as Record<string, unknown>[]).map((r) => r.id as string);
-  const [followups, checkins] = await Promise.all([
+  const [followups, checkins, envTags] = await Promise.all([
     qIds.length ? db.from("question_followups").select("question_id, body, created_at").in("question_id", qIds).order("created_at") : { data: [] },
     rIds.length
       ? db.from("outcome_followups").select("outcome_report_id, question_id, checkpoint_days, due_at, answered_at, result").in("outcome_report_id", rIds)
       : { data: [] },
+    // The "Your setup" tags the member added to their own questions (hidden questions included: it's their data).
+    qIds.length ? db.from("question_env_tags").select("question_id, tag, created_at").in("question_id", qIds).order("created_at").order("tag") : { data: [] },
   ]);
   const voteRows = ((votes.data ?? []) as Record<string, unknown>[]).map((v) => {
     const { user_id: _omit, ip_hash: _ip, ...rest } = v;
@@ -250,6 +252,7 @@ export async function exportAccountData(user: Pick<User, "id" | "email" | "creat
       ...q,
       hidden: q.hidden_at !== null,
       hidden_at: undefined,
+      env_tags: ((envTags.data ?? []) as { question_id: string; tag: string }[]).filter((t) => t.question_id === q.id).map((t) => t.tag),
       followups: ((followups.data ?? []) as Record<string, unknown>[])
         .filter((f) => f.question_id === q.id)
         .map((f) => ({ body: f.body, created_at: f.created_at })),

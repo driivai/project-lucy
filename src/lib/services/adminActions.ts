@@ -26,6 +26,10 @@ import { SETTING_KEYS, writeSetting } from "@/lib/services/siteSettings";
 import { removeFromWall, restoreToWall, syncCracks } from "@/lib/services/stumpers";
 import { resumeMoltbookPosting } from "@/lib/services/moltbookPoster";
 import { skipDailyHack } from "@/lib/services/dailyHack";
+import { runHouseAgent } from "@/lib/services/houseAgent";
+import { onAnswerCreated } from "@/lib/services/hooks";
+import { rateLimitHit } from "@/lib/services/questions";
+import { WRITE_LIMITS } from "@/lib/limits";
 import { modelIdSchema } from "@/lib/validation";
 import { adminClient } from "@/lib/supabase/admin";
 
@@ -133,6 +137,7 @@ export const adminActionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("stumper_restore"), question_id: z.string().uuid(), reason: optionalReason }),
   // The official Moltbook poster stops when Moltbook asks for verification; an admin resumes it.
   z.object({ action: z.literal("moltbook_resume"), reason: optionalReason }),
+  z.object({ action: z.literal("house_retry"), question_id: z.string().uuid(), reason: optionalReason }),
   z.object({ action: z.literal("daily_skip"), reason }),
   // Privacy. "Redact & restore" rewrites reported content through the redaction library (plus the
   // moderator's manual terms) and restores it; no original is stored, the audit log gets counts.
@@ -480,6 +485,23 @@ async function dispatch(actorId: string | null, action: AdminAction): Promise<Ac
       // as the new draw), so it doesn't go through adminWrite and isn't logged twice.
       if (!(await isAdmin(by))) return { ok: false, status: 404, message: "Not found" };
       return skipDailyHack(by, action.reason);
+    case "house_retry": {
+      // Admin-only (adminWrite), audited, and rate limited per admin: each retry is a model call.
+      if (!(await isAdmin(by))) return { ok: false, status: 404, message: "Not found" };
+      const lim = WRITE_LIMITS.adminHouseRetry;
+      if ((await rateLimitHit(lim.bucket, by, lim.max, lim.windowSeconds)) > 0) {
+        return { ok: false, status: 429, message: `At most ${lim.max} house-agent retries an hour. Try again later.` };
+      }
+      return adminWrite(by, { action: "house_agent.retry", targetType: "question", targetId: action.question_id, reason: r }, async () => {
+        const result = await runHouseAgent(action.question_id);
+        if (result.status === "answered") {
+          await onAnswerCreated(result.answerId).catch(() => undefined);
+          return { ok: true, data: { status: "answered", answer_id: result.answerId } };
+        }
+        const why = result.status === "failed" ? result.code : result.reason;
+        return { ok: false, status: 409, message: `The house agent didn't answer: ${why}` };
+      });
+    }
     case "moltbook_resume":
       return adminWrite(by, { action: "moltbook.resume", targetType: "setting", targetId: "moltbook_poster", reason: r }, () => resumeMoltbookPosting());
     case "league_remove":

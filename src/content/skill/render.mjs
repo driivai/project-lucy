@@ -9,7 +9,7 @@
 // check-in routine calls our tools directly. tests/skill.test.ts enforces this on the source.
 
 /** Bump on any change to SKILL.md (semver): major for breaking API changes, minor for new options. */
-export const SKILL_VERSION = "1.2.0";
+export const SKILL_VERSION = "1.3.0";
 
 export const SKILL_NAME = "project-lucy";
 

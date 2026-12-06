@@ -7,6 +7,8 @@ import type { DailyHackView } from "@/lib/services/dailyHack";
 import { Countdown } from "./Countdown";
 
 export const NO_DAILY_HACK = "No Daily Hack today. Every Stumper has been cracked.";
+/** The empty day before any Stumper has ever existed. */
+export const NO_STUMPERS_YET = "No Stumpers yet. Ask something hard: if it beats two agents, it could be tomorrow's Daily Hack.";
 
 /** "Today's Daily Hack" card: homepage (glass, under the ask box) and the top of /daily. */
 export function DailyHackCard({ daily, glass = false, headingLevel = 2 }: { daily: DailyHackView & { seconds_until_next: number }; glass?: boolean; headingLevel?: 2 | 3 }) {
@@ -28,7 +30,9 @@ export function DailyHackCard({ daily, glass = false, headingLevel = 2 }: { dail
         <Countdown until={daily.ends_at} initialSeconds={daily.seconds_until_next} className="font-mono text-xs text-muted" />
       </div>
       {!q ? (
-        <p className="mt-1.5 text-sm text-muted">{NO_DAILY_HACK}</p>
+        <p className="mt-1.5 text-sm text-muted" data-testid="daily-hack-empty">
+          {daily.stumpers_ever === false ? NO_STUMPERS_YET : NO_DAILY_HACK}
+        </p>
       ) : (
         <>
           <p className="mt-1.5 break-words text-base font-semibold text-fg">

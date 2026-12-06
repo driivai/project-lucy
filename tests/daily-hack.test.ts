@@ -340,6 +340,13 @@ describe.skipIf(!available)("the Daily Hack (integration, needs local Supabase)"
     // Still exactly one row, and a later call doesn't fill it in.
     const again = await db.rpc("daily_hack_ensure", { p_day: day, p_now: new Date(dailyDayStart(day).getTime() + 2 * HOURS).toISOString(), ...P });
     expect((again.data as Record<string, unknown>[])[0]!.question_id).toBeNull();
+    // The card's copy: Stumpers exist on this stack (this suite makes them), so an empty day
+    // reads "Every Stumper has been cracked", never "No Stumpers yet".
+    await stumper(100);
+    expect(await daily.stumpersEverExisted()).toBe(true);
+    const view = await daily.getDailyHack(new Date(dailyDayStart(day).getTime() + 3 * HOURS));
+    expect(view.status).toBe("empty");
+    expect(view.stumpers_ever).toBe(true);
   });
 
   it("table constraints: cracked fields are all set or all null, and cracked_at is inside the daily day", async () => {

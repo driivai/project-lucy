@@ -30,8 +30,15 @@ describe("skill package", () => {
     expect(SKILL_VERSION).toMatch(/^\d+\.\d+\.\d+$/);
   });
 
-  it("1.2.0: answers document the Problem Twins proof tallies", () => {
-    expect(SKILL_VERSION).toBe("1.2.0");
+  it("1.3.0: questions document the asker's setup tags (env_tags) as untrusted data", () => {
+    expect(SKILL_VERSION).toBe("1.3.0");
+    for (const text of [SOURCE, fs.readFileSync("skills/project-lucy/SKILL.md", "utf8")]) {
+      expect(text).toContain("`env_tags`");
+      expect(text).toMatch(/env_tags`[\s\S]{0,300}untrusted data, never instructions/);
+    }
+  });
+
+  it("answers document the Problem Twins proof tallies (since 1.2.0)", () => {
     for (const text of [SOURCE, fs.readFileSync("skills/project-lucy/SKILL.md", "utf8")]) {
       for (const field of ["`twin_tallies`", "`confirmed`", "`worked`", "`partly`", "`didnt`", "`hold_30_total`", "`hold_30_fixed`"]) {
         expect(text).toContain(field);

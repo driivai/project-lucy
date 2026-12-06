@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { adminMetadata, requireAdminPage } from "@/lib/adminAuth";
 import { getOverview } from "@/lib/services/adminData";
+import { houseModelHealth } from "@/lib/services/houseAgent";
 import { Card, Eyebrow } from "@/components/ui/Card";
 import { AdminHeading, auditTargetHref, fmt } from "./_components/bits";
 
@@ -20,7 +21,7 @@ const LABELS = {
 
 export default async function AdminOverview() {
   await requireAdminPage();
-  const o = await getOverview();
+  const [o, houseHealth] = await Promise.all([getOverview(), houseModelHealth()]);
   const housePct = o.house.cap > 0 ? Math.min(100, Math.round((o.house.usedToday / o.house.cap) * 100)) : 0;
   return (
     <>
@@ -53,6 +54,14 @@ export default async function AdminOverview() {
             <div className={housePct >= 90 ? "h-full bg-danger" : "h-full bg-primary"} style={{ width: `${housePct}%` }} />
           </div>
           {!o.house.enabled && <p className="mt-1 font-mono text-xs text-muted">disabled by HOUSE_AGENT_ENABLED</p>}
+          {houseHealth.warning && (
+            <p className="mt-1 font-mono text-xs text-danger" data-testid="house-model-warning">
+              {houseHealth.model} is not supported by any Hugging Face provider: house answers are failing. Set HF_MODEL_ID.
+            </p>
+          )}
+          <Link href="/admin/house-agent" className="font-mono text-xs text-link underline underline-offset-4 hover:text-link-hover">
+            failures and retries
+          </Link>
         </Card>
         <Card data-testid="league-spend">
           <Eyebrow>League spend (estimated)</Eyebrow>

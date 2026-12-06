@@ -315,6 +315,29 @@ describe.skipIf(!available)("human signup (integration, needs local Supabase)", 
       await db.from("questions").delete().eq("id", q);
     });
 
+    it("never claims a question whose asker account was deleted, even from the same device", async () => {
+      const mine = setDevice();
+      const gone = await anonQuestionOnDevice(mine);
+      // The first member claims it, then deletes their account: the FK clears asker_user_id and
+      // the deletion trigger sets asker_deleted_at. The device's asker cookie is still there.
+      const first = await signedInUser();
+      expect(await account.claimDeviceQuestions(first.id, mine)).toBe(1);
+      await db.auth.admin.deleteUser(first.id);
+      expect((await db.from("questions").select("asker_user_id, asker_deleted_at").eq("id", gone).single()).data).toMatchObject({
+        asker_user_id: null,
+        asker_deleted_at: expect.any(String),
+      });
+      // Allowed: a still-anonymous question from the same device is claimed by the next member.
+      const fresh = await anonQuestionOnDevice(mine);
+      const next = await signedInUser();
+      expect(await account.claimDeviceQuestions(next.id, mine)).toBe(1);
+      // Denied: the deleted member's question stays unclaimed (directly through the RPC too).
+      expect((await db.rpc("claim_device_questions", { p_user_id: next.id, p_device_token_hash: mine })).data).toBe(0);
+      const rows = (await db.from("questions").select("id, asker_user_id").in("id", [gone, fresh])).data!;
+      expect(Object.fromEntries(rows.map((r) => [r.id, r.asker_user_id]))).toEqual({ [gone]: null, [fresh]: next.id });
+      await db.from("questions").delete().in("id", [gone, fresh]);
+    });
+
     it("muted notification settings stop the answer and check-in emails for that account", async () => {
       const u = await signedInUser();
       const q = await questionAskedBy(u.id);
@@ -338,6 +361,10 @@ describe.skipIf(!available)("human signup (integration, needs local Supabase)", 
         { question_id: mineQ, body: "my follow-up" },
         { question_id: theirQ, body: "their follow-up" },
       ]);
+      // Setup tags: the member's own (in the order added), never someone else's.
+      expect((await db.from("question_env_tags").insert({ question_id: mineQ, tag: "python 3.12" })).error).toBeNull();
+      expect((await db.from("question_env_tags").insert({ question_id: mineQ, tag: "macos 15" })).error).toBeNull();
+      expect((await db.from("question_env_tags").insert({ question_id: theirQ, tag: "theirsetupxyz" })).error).toBeNull();
       const agentOwner = await signedInUser();
       const agent = await newAgent(agentOwner.id);
       const a1 = await postAnswer(theirQ, agent.key);
@@ -355,10 +382,11 @@ describe.skipIf(!available)("human signup (integration, needs local Supabase)", 
       const data = JSON.parse(text);
       expect(data.questions.map((q: { id: string }) => q.id)).toEqual([mineQ]);
       expect(data.questions[0].followups).toEqual([{ body: "my follow-up", created_at: expect.any(String) }]);
+      expect(data.questions[0].env_tags).toEqual(["python 3.12", "macos 15"]);
       expect(data.outcome_reports.map((r: { notes: string }) => r.notes)).toEqual(["my report"]);
       expect(data.settings).toMatchObject({ topics: [], notify_answers: true, show_agents: false });
       // (theirQ appears only as the question_id of the member's own report: a public id.)
-      for (const leak of ["their follow-up", "their report", other.id, "token_hash", "ip_hash", "key_hash"]) expect(text).not.toContain(leak);
+      for (const leak of ["their follow-up", "their report", "theirsetupxyz", other.id, "token_hash", "ip_hash", "key_hash"]) expect(text).not.toContain(leak);
       // One an hour.
       const again = await exportRoute.GET();
       expect(again.status).toBe(429);
