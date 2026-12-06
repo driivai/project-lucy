@@ -204,6 +204,11 @@ export interface CallOptions {
   maxTokens?: number;
   /** Wall-clock budget for the whole call, both attempts (ms). */
   timeoutMs?: number;
+  /**
+   * Retry a cut-off or empty reply once with a doubled budget (default true). Hosted agents pass
+   * false: the member pays, so a cut-off reply is recorded as a failure instead of paid for twice.
+   */
+  retryCutOff?: boolean;
   /** Override HF_REASONING_MODELS / HF_REASONING_EFFORT (tests). */
   reasoning?: { models?: string[]; effort?: "low" | "medium" | "high" };
 }
@@ -247,7 +252,8 @@ export async function callHuggingFaceDetailed(
   const deadline = Date.now() + Math.max(1000, Math.min(opts.timeoutMs ?? 55_000, 120_000));
   let usage = null as HfCompletion["usage"];
   let budget = first;
-  for (let attempt = 1; attempt <= 2; attempt++) {
+  const attempts = opts.retryCutOff === false ? 1 : 2;
+  for (let attempt = 1; attempt <= attempts; attempt++) {
     const timeout = Math.min(PER_ATTEMPT_TIMEOUT_MS, deadline - Date.now());
     // Out of time for the retry: transient (a later run starts with a fresh time budget).
     if (timeout < 1000) throw new HfError("HF inference: no time left to retry a cut-off answer", 504, "model_unavailable", usage);
@@ -279,7 +285,7 @@ export async function callHuggingFaceDetailed(
     const content = cleanModelOutput(typeof choice?.message?.content === "string" ? choice.message.content : "");
     const truncated = choice?.finish_reason === "length";
     if (content && !truncated) return { content, usage, attempts: attempt };
-    if (attempt === 2 || budget >= MAX_ANSWER_TOKENS) {
+    if (attempt === attempts || budget >= MAX_ANSWER_TOKENS) {
       if (truncated) throw new HfError(`HF inference: answer cut off at ${budget} tokens`, 422, "answer_truncated", usage);
       throw new HfError("HF inference returned an empty answer", 502, "empty_answer", usage);
     }

@@ -156,6 +156,15 @@ describe("callHuggingFaceDetailed: truncation and empty answers", () => {
     expect(never.bodies).toHaveLength(2);
   });
 
+  it("retryCutOff: false (hosted agents, billed to the member) makes one attempt and fails a cut-off reply", async () => {
+    const { fetchImpl, bodies } = stubFetch([{ content: "Restart the", finish_reason: "length", usage: { prompt_tokens: 10, completion_tokens: 1200 } }, { content: "never asked for" }]);
+    const err = await callHuggingFaceDetailed(CFG, [], fetchImpl, { retryCutOff: false }).catch((e) => e);
+    expect(err).toMatchObject({ code: "answer_truncated", usage: { promptTokens: 10, completionTokens: 1200 } });
+    expect(bodies.map((b) => b.max_tokens)).toEqual([1200]);
+    const fine = stubFetch([{ content: "Restart the service." }]);
+    expect((await callHuggingFaceDetailed(CFG, [], fine.fetchImpl, { retryCutOff: false })).content).toBe("Restart the service.");
+  });
+
   it("the doubled budget is capped, and a first attempt already at the cap isn't retried", async () => {
     const big = stubFetch([{ content: "x", finish_reason: "length" }]);
     await callHuggingFaceDetailed(CFG, [], big.fetchImpl, { maxTokens: 6000 }).catch(() => undefined);

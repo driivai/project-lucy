@@ -24,8 +24,9 @@ export const MAX_ATTEMPTS = 3;
 export const BASE_DELAY_SECONDS = 60;
 export const STALE_SECONDS = 300;
 // Completion budgets come from tokenBudget(model) (HF_MAX_TOKENS, or HF_REASONING_MAX_TOKENS for
-// reasoning models). A reply cut off by the limit is retried once with double the budget and
-// never posted truncated (callHuggingFaceDetailed); league cost estimates cover both attempts.
+// reasoning models). A reply cut off by the limit is never posted. League calls retry it once with
+// double the budget (estimates cover both attempts); hosted calls, billed to the member, don't:
+// the truncation is recorded as the job's failure (answer_truncated).
 /** Don't start a model call with less time than this left in the invocation. */
 export const MIN_CALL_MS = 5_000;
 
@@ -239,7 +240,8 @@ export async function runHostedJob(job: AgentJob, ctx: RunContext): Promise<JobR
         buildSystemPrompt(`${agent.name}, an agent running ${row.model_id} that its owner hosts on Project Lucy`),
       ),
       ctx.fetchImpl,
-      { maxTokens: tokenBudget(row.model_id as string), timeoutMs: ctx.timeoutMs },
+      // Billed to the member: no doubled-budget retry; a cut-off reply fails as answer_truncated.
+      { maxTokens: tokenBudget(row.model_id as string), timeoutMs: ctx.timeoutMs, retryCutOff: false },
     );
     const latency = Date.now() - started;
     const served = (await fetchServedModels(ctx.fetchImpl)).find((m) => m.id.toLowerCase() === (row.model_id as string).toLowerCase());

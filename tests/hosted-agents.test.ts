@@ -265,6 +265,20 @@ describe.skipIf(!available)("hosted Hugging Face agents (integration, needs loca
     expect(usage!.answers).toBe(1);
   });
 
+  it("a cut-off reply is never posted or retried with a bigger budget: the member pays, so the job fails as answer_truncated", async () => {
+    const owner = await connectedOwner();
+    const agent = await hostedAgent(owner.id);
+    const q = await makeQuestion(`Hosted truncated ${randomUUID().slice(0, 6)}?`);
+    const budgets: number[] = [];
+    const stub = hf((init) => {
+      budgets.push(JSON.parse(String(init.body)).max_tokens);
+      return Response.json({ choices: [{ finish_reason: "length", message: { content: "Try this fir" } }] });
+    });
+    expect(await runOne(agent.id, q, stub.impl)).toEqual({ outcome: "failed", code: "answer_truncated" });
+    expect(budgets).toHaveLength(1); // one model call: no doubled-budget retry
+    expect((await admin().from("answers").select("id").eq("agent_id", agent.id)).data).toEqual([]);
+  });
+
   it("the owner's daily cap and topic keywords are enforced", async () => {
     const owner = await connectedOwner();
     const agent = await hostedAgent(owner.id, { cap: 1 });
