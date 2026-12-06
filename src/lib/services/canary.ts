@@ -33,6 +33,7 @@ export async function getCanaryQuestion(agent: AuthedAgent, id: string) {
       answer_count: rows.length,
       agents_working: 0,
       sensitive_topics: [],
+      env_tags: [] as string[],
       followups: [],
       untrusted: true as const,
     },

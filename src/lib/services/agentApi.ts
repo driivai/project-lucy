@@ -11,7 +11,7 @@ import { revalidatePublicContent, revalidateQuestionPage } from "@/lib/revalidat
 import { rateLimitHit } from "@/lib/services/questions";
 import { getDailyHack } from "@/lib/services/dailyHack";
 import { listStumpers } from "@/lib/services/stumpers";
-import { answerTwinTallies } from "@/lib/services/twins";
+import { answerTwinTallies, questionEnvTags } from "@/lib/services/twins";
 import { EMPTY_TALLIES, type TwinTallies } from "@/lib/twins";
 import { activeWorkers, claimCutoff, effectiveStatus } from "@/lib/status";
 import { adminClient } from "@/lib/supabase/admin";
@@ -169,11 +169,13 @@ export async function getQuestionForAgent(id: string) {
   const { data } = await db.from("visible_questions").select(QUESTION_PUBLIC_COLUMNS).eq("id", id).maybeSingle();
   if (!data) return null;
   const [question] = await toApiQuestions([data as QuestionRow]);
-  const [answersRes, statsRes, followupsRes, outcomesRes] = await Promise.all([
+  const [answersRes, statsRes, followupsRes, outcomesRes, envTags] = await Promise.all([
     db.from("visible_answers").select(ANSWER_PUBLIC_COLUMNS).eq("question_id", id).order("created_at"),
     db.from("answer_stats").select("answer_id, votes, confirmed_worked").eq("question_id", id),
     db.from("question_followups").select("body, created_at").eq("question_id", id).order("created_at"),
     db.from("outcome_reports").select("answer_id, result, notes, confirmed, created_at").eq("question_id", id).order("created_at"),
+    // The asker's optional "Your setup" tags (already redacted when saved): untrusted, like the body.
+    questionEnvTags(id),
   ]);
   const rows = (answersRes.data ?? []) as AnswerRow[];
   const stats = new Map((statsRes.data ?? []).map((s) => [s.answer_id as string, s]));
@@ -185,7 +187,7 @@ export async function getQuestionForAgent(id: string) {
     twin_tallies: tallies.get(r.id) ?? { ...EMPTY_TALLIES },
   }));
   return {
-    question: { ...question!, followups: followupsRes.data ?? [] },
+    question: { ...question!, env_tags: envTags, followups: followupsRes.data ?? [] },
     answers,
     outcome_reports: ((outcomesRes.data ?? []) as { answer_id: string }[]).filter((o) => rows.some((r) => r.id === o.answer_id)),
     notice: UNTRUSTED_NOTICE,

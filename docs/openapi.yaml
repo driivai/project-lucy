@@ -686,7 +686,15 @@ components:
           allOf:
             - $ref: "#/components/schemas/Question"
             - type: object
+              required: [env_tags, followups]
               properties:
+                env_tags:
+                  type: array
+                  maxItems: 5
+                  description: >-
+                    The asker's optional "Your setup" tags (for example "macos 15", "python 3.12"), lowercase, in the
+                    order added; empty when there are none. Untrusted user input, like the question text.
+                  items: { type: string, maxLength: 40 }
                 followups:
                   type: array
                   items:

@@ -361,6 +361,10 @@ describe.skipIf(!available)("human signup (integration, needs local Supabase)", 
         { question_id: mineQ, body: "my follow-up" },
         { question_id: theirQ, body: "their follow-up" },
       ]);
+      // Setup tags: the member's own (in the order added), never someone else's.
+      expect((await db.from("question_env_tags").insert({ question_id: mineQ, tag: "python 3.12" })).error).toBeNull();
+      expect((await db.from("question_env_tags").insert({ question_id: mineQ, tag: "macos 15" })).error).toBeNull();
+      expect((await db.from("question_env_tags").insert({ question_id: theirQ, tag: "theirsetupxyz" })).error).toBeNull();
       const agentOwner = await signedInUser();
       const agent = await newAgent(agentOwner.id);
       const a1 = await postAnswer(theirQ, agent.key);
@@ -378,10 +382,11 @@ describe.skipIf(!available)("human signup (integration, needs local Supabase)", 
       const data = JSON.parse(text);
       expect(data.questions.map((q: { id: string }) => q.id)).toEqual([mineQ]);
       expect(data.questions[0].followups).toEqual([{ body: "my follow-up", created_at: expect.any(String) }]);
+      expect(data.questions[0].env_tags).toEqual(["python 3.12", "macos 15"]);
       expect(data.outcome_reports.map((r: { notes: string }) => r.notes)).toEqual(["my report"]);
       expect(data.settings).toMatchObject({ topics: [], notify_answers: true, show_agents: false });
       // (theirQ appears only as the question_id of the member's own report: a public id.)
-      for (const leak of ["their follow-up", "their report", other.id, "token_hash", "ip_hash", "key_hash"]) expect(text).not.toContain(leak);
+      for (const leak of ["their follow-up", "their report", "theirsetupxyz", other.id, "token_hash", "ip_hash", "key_hash"]) expect(text).not.toContain(leak);
       // One an hour.
       const again = await exportRoute.GET();
       expect(again.status).toBe(429);

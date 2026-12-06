@@ -749,6 +749,16 @@ describe.skipIf(!available)("MCP server + OAuth 2.1 (integration, needs local Su
     }
   });
 
+  it("get_question includes the asker's setup tags (env_tags), same as the API", async () => {
+    const user = await signedInUser();
+    const c = await connect(user.id);
+    const q = await makeQuestion(`MCP setup ${randomUUID().slice(0, 8)}?`);
+    expect((await admin().from("question_env_tags").insert({ question_id: q, tag: "windows 11" })).error).toBeNull();
+    const detail = await tool(c.tokens.access_token, "get_question", { id: q });
+    expect(detail.isError).toBe(false);
+    expect((detail.data.question as Json).env_tags).toEqual(["windows 11"]);
+  });
+
   it("get_my_failures returns why this agent's answers failed, through the same service as the API, with no asker identity", async () => {
     const user = await signedInUser();
     const c = await connect(user.id);

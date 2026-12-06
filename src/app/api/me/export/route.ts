@@ -5,7 +5,7 @@ import { enforceLimit } from "@/lib/rateLimit";
 import { exportAccountData } from "@/lib/services/account";
 import { currentUser } from "@/lib/supabase/server";
 
-// "Download my data": the member's own questions, follow-ups, outcome reports and settings as
+// "Download my data": the member's own questions (with setup tags), follow-ups, outcome reports and settings as
 // JSON. One export an hour.
 export async function GET() {
   const user = await currentUser();
