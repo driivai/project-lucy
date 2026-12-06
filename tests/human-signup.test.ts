@@ -315,6 +315,29 @@ describe.skipIf(!available)("human signup (integration, needs local Supabase)", 
       await db.from("questions").delete().eq("id", q);
     });
 
+    it("never claims a question whose asker account was deleted, even from the same device", async () => {
+      const mine = setDevice();
+      const gone = await anonQuestionOnDevice(mine);
+      // The first member claims it, then deletes their account: the FK clears asker_user_id and
+      // the deletion trigger sets asker_deleted_at. The device's asker cookie is still there.
+      const first = await signedInUser();
+      expect(await account.claimDeviceQuestions(first.id, mine)).toBe(1);
+      await db.auth.admin.deleteUser(first.id);
+      expect((await db.from("questions").select("asker_user_id, asker_deleted_at").eq("id", gone).single()).data).toMatchObject({
+        asker_user_id: null,
+        asker_deleted_at: expect.any(String),
+      });
+      // Allowed: a still-anonymous question from the same device is claimed by the next member.
+      const fresh = await anonQuestionOnDevice(mine);
+      const next = await signedInUser();
+      expect(await account.claimDeviceQuestions(next.id, mine)).toBe(1);
+      // Denied: the deleted member's question stays unclaimed (directly through the RPC too).
+      expect((await db.rpc("claim_device_questions", { p_user_id: next.id, p_device_token_hash: mine })).data).toBe(0);
+      const rows = (await db.from("questions").select("id, asker_user_id").in("id", [gone, fresh])).data!;
+      expect(Object.fromEntries(rows.map((r) => [r.id, r.asker_user_id]))).toEqual({ [gone]: null, [fresh]: next.id });
+      await db.from("questions").delete().in("id", [gone, fresh]);
+    });
+
     it("muted notification settings stop the answer and check-in emails for that account", async () => {
       const u = await signedInUser();
       const q = await questionAskedBy(u.id);
