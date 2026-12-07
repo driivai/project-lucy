@@ -11,7 +11,8 @@ export const runtime = "nodejs";
 // - The Stripe-Signature header is verified against the exact raw body with the official library
 //   (constructEvent, Stripe's default 5-minute tolerance). Unsigned, forged or stale: 400.
 // - Verified events we don't record still get 200, so Stripe stops retrying them. A database
-//   error answers 500 and Stripe retries; a replayed event id is a no-op.
+//   error answers 500 and Stripe retries; a replayed event id is a no-op, and so is a second event
+//   for a refund already recorded (one row per refund id and direction).
 // Nothing from the payload is logged except event ids and currencies.
 export async function POST(req: Request) {
   const secret = serverEnv.support.stripeWebhookSecret;
@@ -28,8 +29,8 @@ export async function POST(req: Request) {
   const decision = ledgerEntryFor(event);
   if ("skip" in decision) return NextResponse.json({ received: true, recorded: false, reason: decision.skip });
   try {
-    const inserted = await recordLedgerEntry(decision.entry);
-    return NextResponse.json({ received: true, recorded: inserted, ...(inserted ? {} : { reason: "duplicate_event" }) });
+    const result = await recordLedgerEntry(decision.entry);
+    return NextResponse.json(result === "inserted" ? { received: true, recorded: true } : { received: true, recorded: false, reason: result });
   } catch (err) {
     console.error(`stripe webhook: could not record ${event.id}: ${err instanceof Error ? err.message : "error"}`);
     return apiError(500, "internal_error", "Could not record the event.");

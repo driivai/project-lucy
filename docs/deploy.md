@@ -246,7 +246,8 @@ site, and nothing Stripe-related loads in the page (outbound links only, so the 
 What is recorded: one `support_ledger` row per paid checkout (one-off or the first month of a
 subscription), per subscription renewal (`invoice.paid`, skipping the first invoice, which its
 checkout already recorded) and per refund (a negative row for that refund's own amount, recorded
-once it succeeds; a succeeded refund that later fails or is canceled adds a positive row back). Each row holds only the Stripe event id
+once it succeeds, at most once per refund id; a succeeded refund that later fails or is canceled
+adds a positive row back). Apply migration `20261207000020_support_ledger_refund_once.sql` first. Each row holds only the Stripe event id
 (a replayed event is a no-op), once/monthly, the amount, the currency and the time. Non-USD amounts
 are stored but left out of the meter, with a warning in the logs. Every house-agent model request,
 failed attempts included, adds a `house_agent_calls` row with its token counts; the meter's model
