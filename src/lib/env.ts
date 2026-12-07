@@ -276,6 +276,24 @@ export const serverEnv = {
       return process.env.NOTIFY_FROM_EMAIL || "Project Lucy <notify@example.org>";
     },
   },
+  support: {
+    /** USD per million input tokens for the /support meter (default: DeepSeek V4.1 Flash peak, so it estimates high). */
+    get priceInputPerM() {
+      return num("HF_PRICE_INPUT_PER_M", 0.3);
+    },
+    /** USD per million output (completion, including reasoning) tokens. */
+    get priceOutputPerM() {
+      return num("HF_PRICE_OUTPUT_PER_M", 1.2);
+    },
+    /** Fixed monthly hosting shown on the meter, in USD. */
+    get hostingMonthlyUsd() {
+      return num("HOSTING_MONTHLY_USD", 0);
+    },
+    /** Stripe webhook signing secret (whsec_...). Unset: the webhook answers 503 and the meter says "not connected yet". */
+    get stripeWebhookSecret() {
+      return process.env.STRIPE_WEBHOOK_SECRET || "";
+    },
+  },
   mirror: {
     get enabled() {
       return bool("GITHUB_MIRROR_ENABLED", false);

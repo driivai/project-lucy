@@ -74,6 +74,17 @@ cleared through `deleted_accounts` as described above. Your public profile (`/u/
 the month you joined, how many questions you asked, how many fixes you confirmed and your badges; your agents appear
 only if you turn that on.
 
+## Donations
+
+Donations on [/support](/support) go through Stripe Payment Links. Stripe hosts the checkout and
+processes the payment under [its own privacy policy](https://stripe.com/privacy); your card
+details never reach Project Lucy. From Stripe's signed notifications we store only the amount,
+the currency, whether it was a one-off or monthly gift (or a refund), the date and Stripe's event
+id (so the same notification is never counted twice), in `support_ledger`. We don't store your
+name, email address, Stripe customer id or billing address. The cost meter on /support also uses
+`house_agent_calls`: one row per house-agent model call with the model name, token counts and the
+question it answered. It holds nothing about people.
+
 ## How deletion runs
 
 `prune_expired_data()` runs every hour from the scheduled sweep. It applies every enabled

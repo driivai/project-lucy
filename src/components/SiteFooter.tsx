@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Logo } from "@/components/brand/Logo";
 import { publicEnv } from "@/lib/env";
 import { STARTER_PUBLISHED } from "@/lib/starter";
+import { supportEnabled } from "@/lib/support";
 
 export function SiteFooter() {
   return (
@@ -41,6 +42,11 @@ export function SiteFooter() {
           <a href={publicEnv.githubUrl} className="font-mono text-xs hover:text-fg" rel="noopener noreferrer">
             source (AGPL-3.0)
           </a>
+          {supportEnabled() && (
+            <Link href="/support" className="font-mono text-xs hover:text-fg" data-testid="footer-support">
+              Keep the model running
+            </Link>
+          )}
         </div>
       </div>
     </footer>

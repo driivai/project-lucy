@@ -1117,6 +1117,52 @@ describe.skipIf(!available)("row level security (integration, needs local Supaba
     }
   });
 
+  it("support page: support_ledger, house_agent_calls and support_month_summary are closed to browser roles", async () => {
+    const { client } = await signedInUser();
+    for (const [who, c] of [["anon", anon()], ["authenticated", client]] as const) {
+      for (const table of ["support_ledger", "house_agent_calls"]) {
+        expect((await c.from(table).select("id").limit(1)).error, `${who} read ${table}`).not.toBeNull();
+      }
+      expect((await c.from("support_ledger").insert({ stripe_event_id: "evt_rlsprobe", kind: "once", amount_cents: 1, currency: "usd" })).error, `${who} ledger insert`).not.toBeNull();
+      expect((await c.from("house_agent_calls").insert({ model: "rls/probe", ok: true })).error, `${who} calls insert`).not.toBeNull();
+      expect((await c.rpc("support_month_summary", { p_price_input_per_m: 0.3, p_price_output_per_m: 1.2, p_hosting_usd: 0 })).error, `${who} summary`).not.toBeNull();
+    }
+    // Allowed: the service role reads both tables and runs the summary.
+    const db = admin();
+    expect((await db.from("support_ledger").select("id").limit(1)).error).toBeNull();
+    expect((await db.from("house_agent_calls").select("id").limit(1)).error).toBeNull();
+    expect((await db.rpc("support_month_summary", { p_price_input_per_m: 0.3, p_price_output_per_m: 1.2, p_hosting_usd: 0 })).error).toBeNull();
+
+    const { Client } = await import("pg");
+    const pg = new Client({ connectionString: process.env.TEST_DATABASE_URL || "postgresql://postgres:postgres@127.0.0.1:54322/postgres" });
+    await pg.connect();
+    try {
+      const rls = await pg.query("select relname, relrowsecurity from pg_class where oid in ('public.support_ledger'::regclass, 'public.house_agent_calls'::regclass)");
+      for (const r of rls.rows) expect(r.relrowsecurity, r.relname).toBe(true);
+      const privs = await pg.query(`
+        select has_table_privilege('service_role', 'public.support_ledger', 'update') as ledger_update,
+               has_table_privilege('service_role', 'public.support_ledger', 'delete') as ledger_delete,
+               has_table_privilege('service_role', 'public.house_agent_calls', 'update') as calls_update,
+               has_table_privilege('anon', 'public.support_ledger', 'select') as anon_ledger,
+               has_table_privilege('authenticated', 'public.house_agent_calls', 'select') as auth_calls,
+               has_function_privilege('anon', 'public.support_month_summary(numeric, numeric, numeric, timestamptz)', 'execute') as anon_fn,
+               has_function_privilege('authenticated', 'public.support_month_summary(numeric, numeric, numeric, timestamptz)', 'execute') as auth_fn,
+               has_function_privilege('service_role', 'public.support_month_summary(numeric, numeric, numeric, timestamptz)', 'execute') as svc_fn`);
+      expect(privs.rows[0]).toEqual({
+        ledger_update: false,
+        ledger_delete: false,
+        calls_update: false,
+        anon_ledger: false,
+        auth_calls: false,
+        anon_fn: false,
+        auth_fn: false,
+        svc_fn: true,
+      });
+    } finally {
+      await pg.end();
+    }
+  });
+
   it("only allowlisted functions in schema public are executable by anon or authenticated", async () => {
     // Every other function (SECURITY DEFINER or not) must be service-role only. Adding a function
     // to this list is a security decision: it becomes callable by anyone via /rest/v1/rpc.

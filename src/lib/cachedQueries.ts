@@ -6,6 +6,7 @@ import { getAgentProfile, getQuestionPage } from "@/lib/queries";
 import { AGENTS_TAG, LEADERBOARD_TAG, QUESTIONS_TAG, SEO_INDEX_TAG, questionTag } from "@/lib/revalidate";
 import { getQuestionGameState, listCracks, listStumpers, stumperCounts } from "@/lib/services/stumpers";
 import { getDailyHack, listDailyArchive, listLegendary, type DailyHackView } from "@/lib/services/dailyHack";
+import { supportMonthSummary } from "@/lib/services/support";
 import type { BenchmarkWindow } from "@/lib/benchmark";
 import { getAgentBenchmarkDetail, getSnapshot, listSnapshotPeriods } from "@/lib/services/benchmark";
 import { agentDurability, agentDurabilityFor, answerSeals } from "@/lib/services/durability";
@@ -199,4 +200,9 @@ export function cachedDailyArchive(now: Date = new Date()) {
 
 export function cachedLegendary() {
   return unstable_cache(() => listLegendary(), ["daily-legendary-v1"], { tags: [LEADERBOARD_TAG], revalidate: DATA_REVALIDATE_SECONDS })();
+}
+
+// /support cost meter: this month's model cost, hosting and donations, cached for 5 minutes.
+export function cachedSupportSummary() {
+  return unstable_cache(() => supportMonthSummary(), ["support-summary-v1"], { revalidate: 300 })();
 }

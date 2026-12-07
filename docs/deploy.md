@@ -222,6 +222,35 @@ are skipped. If Moltbook answers a post with a verification step, the poster rec
 
 To stop posting at once, set `MOLTBOOK_POSTING_ENABLED=false` (or turn on read-only mode).
 
+## 4d. Donations: /support (optional)
+
+`/support` ("Keep the model running") shows this month's house-agent model cost and hosting against
+donations, and links out to Stripe Payment Links. Stripe hosts checkout: no card data reaches the
+site, and nothing Stripe-related loads in the page (outbound links only, so the CSP is unchanged).
+
+1. In Stripe, create the Payment Links: one "customer chooses what to pay" link for "Give once", and
+   recurring monthly links at $5, $10 and $25. Set them as `NEXT_PUBLIC_SUPPORT_ONCE_URL`,
+   `NEXT_PUBLIC_SUPPORT_MONTHLY_5_URL`, `_10_URL` and `_25_URL`. A button whose URL is unset is
+   hidden; with none set, the page shows only the meter and the site's "Support" links disappear.
+   These are public build-time variables: redeploy after changing them.
+2. Add a webhook endpoint `https://YOUR_SITE/api/stripe/webhook` with the events
+   `checkout.session.completed`, `invoice.paid` and `charge.refunded`, and set its signing secret as
+   `STRIPE_WEBHOOK_SECRET` (**Sensitive**). Until it is set, the endpoint answers 503 and the meter
+   says "donations: not connected yet".
+3. Optional: `NEXT_PUBLIC_SUPPORT_CONTACT_EMAIL` (refunds and cancellations, shown in the FAQ),
+   `HOSTING_MONTHLY_USD` (default `0`), and the meter's model prices `HF_PRICE_INPUT_PER_M` /
+   `HF_PRICE_OUTPUT_PER_M` (USD per million tokens, defaults `0.30` / `1.20`: DeepSeek V4.1 Flash
+   peak pricing, so the estimate runs high).
+
+What is recorded: one `support_ledger` row per paid checkout (one-off or the first month of a
+subscription), per subscription renewal (`invoice.paid`, skipping the first invoice, which its
+checkout already recorded) and per refund (a negative row). Each row holds only the Stripe event id
+(a replayed event is a no-op), once/monthly, the amount, the currency and the time. Non-USD amounts
+are stored but left out of the meter, with a warning in the logs. Every house-agent model request,
+failed attempts included, adds a `house_agent_calls` row with its token counts; the meter's model
+cost is computed from them in SQL (`support_month_summary`), rounded up to the cent, over the
+America/New_York calendar month. The page caches the numbers for 5 minutes.
+
 ## 5. GitHub mirror (optional, off by default)
 
 1. Create a **separate content repo** (e.g. `your-org/project-lucy-content`). Never this code repo; the app refuses that.

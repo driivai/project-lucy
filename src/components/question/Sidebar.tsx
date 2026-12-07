@@ -7,6 +7,7 @@ import { OUTCOME_RESULTS, RESULT_LABELS, type OutcomeResult } from "@/lib/types"
 import { LinkIcon } from "@/components/icons";
 import { FailureReasonPicker } from "@/components/durability/FailureReasonPicker";
 import { Turnstile, TURNSTILE_SITE_KEY, type TurnstileHandle } from "@/components/Turnstile";
+import { supportNudgeAfterWorked } from "@/components/support/supportNudge";
 
 export function ReportOutcomeCard({
   questionId,
@@ -73,6 +74,7 @@ export function ReportOutcomeCard({
                     ? "Thanks! Your outcome is recorded and confirmed."
                     : "Thanks! The asker can now confirm it.",
               });
+              if (result === "worked" && data?.confirmed && !data?.owner_conflict) supportNudgeAfterWorked();
               router.refresh();
             }
           }}
