@@ -18,7 +18,7 @@ export interface LedgerEntry {
 export type LedgerDecision = { entry: LedgerEntry } | { skip: string };
 
 /** The only events we act on. Anything else is acknowledged and ignored. */
-export const HANDLED_EVENTS = ["checkout.session.completed", "invoice.paid", "charge.refunded"] as const;
+export const HANDLED_EVENTS = ["checkout.session.completed", "invoice.paid", "refund.created", "refund.updated"] as const;
 
 // Narrow views of the Stripe objects: only the fields we read (and nothing personal).
 interface CheckoutSessionView {
@@ -32,10 +32,10 @@ interface InvoiceView {
   amount_paid?: number | null;
   currency?: string | null;
 }
-interface ChargeView {
-  amount_refunded?: number | null;
+interface RefundView {
+  amount?: number | null;
   currency?: string | null;
-  invoice?: unknown;
+  status?: string | null;
 }
 
 const isCurrency = (c: unknown): c is string => typeof c === "string" && /^[a-zA-Z]{3}$/.test(c);
@@ -47,8 +47,12 @@ const cents = (n: unknown): number | null => (typeof n === "number" && Number.is
  *   subscription (mode subscription).
  * - invoice.paid: a subscription renewal. The first invoice (billing_reason subscription_create)
  *   is skipped because its checkout.session.completed already recorded that payment.
- * - charge.refunded: a negative row for the amount refunded by this event (Stripe reports the
- *   running total, so partial refunds subtract the previous total).
+ * - refund.created / refund.updated: one row per Refund object, counted once, when it reaches
+ *   status "succeeded": refund.created already succeeded, or refund.updated whose previous status
+ *   was something else (a pending refund that completed). Each Refund carries its own amount, so
+ *   partial refunds are exact without reading a charge's running total. If a succeeded refund later
+ *   fails or is canceled, a positive row reverses it. charge.refunded is not handled: it would count
+ *   the same refunds a second time.
  */
 export function ledgerEntryFor(event: { id: string; type: string; created: number; data: { object: unknown; previous_attributes?: unknown } }): LedgerDecision {
   const created_at = new Date(event.created * 1000).toISOString();
@@ -70,14 +74,21 @@ export function ledgerEntryFor(event: { id: string; type: string; created: numbe
       if (!amount || amount <= 0 || !isCurrency(inv.currency)) return { skip: "no_amount" };
       return { entry: { ...base, kind: "monthly", amount_cents: amount, currency: inv.currency.toLowerCase() } };
     }
-    case "charge.refunded": {
-      const ch = event.data.object as ChargeView;
-      const total = cents(ch.amount_refunded);
-      const prev = cents((event.data.previous_attributes as { amount_refunded?: unknown } | undefined)?.amount_refunded) ?? 0;
-      const refunded = total === null ? 0 : total - prev;
-      if (refunded <= 0 || !isCurrency(ch.currency)) return { skip: "no_amount" };
-      // Best effort: charges created by a subscription invoice carry it on older API versions.
-      return { entry: { ...base, kind: ch.invoice ? "monthly" : "once", amount_cents: -refunded, currency: ch.currency.toLowerCase() } };
+    case "refund.created":
+    case "refund.updated": {
+      const r = event.data.object as RefundView;
+      const prevStatus = (event.data.previous_attributes as { status?: unknown } | undefined)?.status;
+      const amount = cents(r.amount);
+      if (!amount || amount <= 0 || !isCurrency(r.currency)) return { skip: "no_amount" };
+      const currency = r.currency.toLowerCase();
+      // A Refund doesn't say whether its charge came from a subscription; the meter doesn't need it.
+      if (event.type === "refund.created") {
+        return r.status === "succeeded" ? { entry: { ...base, kind: "once", amount_cents: -amount, currency } } : { skip: "refund_not_succeeded" };
+      }
+      if (prevStatus === undefined) return { skip: "refund_status_unchanged" };
+      if (r.status === "succeeded" && prevStatus !== "succeeded") return { entry: { ...base, kind: "once", amount_cents: -amount, currency } };
+      if (prevStatus === "succeeded" && (r.status === "failed" || r.status === "canceled")) return { entry: { ...base, kind: "once", amount_cents: amount, currency } };
+      return { skip: "refund_not_succeeded" };
     }
     default:
       return { skip: "unhandled_event" };
