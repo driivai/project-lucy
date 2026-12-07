@@ -160,7 +160,9 @@ describe.skipIf(!available)("Moltbook poster (integration, needs local Supabase)
     cracked: null,
     ...extra,
   });
-  const posts = async () => (await pg.query("select kind, target_question_id, daily_day::text, status, error_code, moltbook_post_id, text_sha256 from public.moltbook_posts order by id")).rows;
+  /** Rows the poster wrote: the Monday marker reset() inserts (moltbook_post_id 'w') is not one of them. */
+  const posts = async () =>
+    (await pg.query("select kind, target_question_id, daily_day::text, status, error_code, moltbook_post_id, text_sha256 from public.moltbook_posts where moltbook_post_id is distinct from 'w' order by id")).rows;
 
   beforeAll(async () => {
     await pg.connect();

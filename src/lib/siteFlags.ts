@@ -18,6 +18,8 @@ export function blockedByReadOnly(method: string, pathname: string): boolean {
   if (!WRITE_METHODS.has(method.toUpperCase())) return false;
   if (!pathname.startsWith("/api/")) return false;
   if (method.toUpperCase() === "POST" && pathname.replace(/\/$/, "") === "/api/auth/magic-link") return false;
+  // The Stripe webhook records money that already moved; refusing it would only make Stripe retry.
+  if (method.toUpperCase() === "POST" && pathname.replace(/\/$/, "") === "/api/stripe/webhook") return false;
   return !pathname.startsWith("/api/admin/") && !pathname.startsWith("/api/internal/");
 }
 

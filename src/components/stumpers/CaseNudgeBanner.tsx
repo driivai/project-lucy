@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { supportNudgeAfterWorked } from "@/components/support/supportNudge";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useState } from "react";
 import { FailureReasonPicker } from "@/components/durability/FailureReasonPicker";
@@ -46,6 +47,7 @@ export function CaseNudgeBanner({ nudge }: { nudge: CaseNudge }) {
       return;
     }
     setDone(true);
+    if (result === "worked" && data?.confirmed && !data?.owner_conflict) supportNudgeAfterWorked();
     if (result === "didnt_work" && typeof data?.id === "string") setFailedReportId(data.id);
     else router.refresh();
   }

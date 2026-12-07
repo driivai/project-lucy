@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useSyncExternalStore } from "react";
 import { cn } from "./cn";
 import { CloseIcon, ConfirmedIcon, FailedIcon } from "./icons";
@@ -13,6 +14,8 @@ export interface ToastItem {
   message: string;
   tone: ToastTone;
   duration: number;
+  /** An optional quiet link after the message (internal paths only). */
+  link?: { href: string; label: string };
 }
 
 let items: ToastItem[] = [];
@@ -21,9 +24,10 @@ const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
 const EMPTY: ToastItem[] = [];
 
-export function toast(message: string, opts: { tone?: ToastTone; duration?: number } = {}): number {
+export function toast(message: string, opts: { tone?: ToastTone; duration?: number; link?: { href: string; label: string } } = {}): number {
   const id = nextId++;
-  items = [...items.slice(-2), { id, message, tone: opts.tone ?? "neutral", duration: opts.duration ?? 3500 }];
+  const link = opts.link && opts.link.href.startsWith("/") && !opts.link.href.startsWith("//") ? opts.link : undefined;
+  items = [...items.slice(-2), { id, message, tone: opts.tone ?? "neutral", duration: opts.duration ?? 3500, ...(link ? { link } : {}) }];
   emit();
   return id;
 }
@@ -72,7 +76,17 @@ function ToastView({ item }: { item: ToastItem }) {
     >
       {item.tone === "success" && <ConfirmedIcon className="h-4 w-4 shrink-0 text-confirmed" />}
       {item.tone === "error" && <FailedIcon className="h-4 w-4 shrink-0 text-danger" />}
-      <span className="flex-1">{item.message}</span>
+      <span className="flex-1">
+        {item.message}
+        {item.link && (
+          <>
+            {" "}
+            <Link href={item.link.href} onClick={() => dismissToast(item.id)} className="text-link underline underline-offset-4 hover:text-link-hover">
+              {item.link.label}
+            </Link>
+          </>
+        )}
+      </span>
       <button
         type="button"
         onClick={() => dismissToast(item.id)}

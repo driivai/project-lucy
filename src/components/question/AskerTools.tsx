@@ -2,6 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useId, useState } from "react";
+import { supportNudgeAfterWorked } from "@/components/support/supportNudge";
+import type { OutcomeResult } from "@/lib/types";
 
 async function post(url: string, body?: unknown) {
   const res = await fetch(url, {
@@ -13,7 +15,7 @@ async function post(url: string, body?: unknown) {
   return { ok: res.ok, status: res.status, data };
 }
 
-export function ConfirmOutcomeButton({ reportId, label = "Confirm this worked" }: { reportId: string; label?: string }) {
+export function ConfirmOutcomeButton({ reportId, label = "Confirm this worked", result }: { reportId: string; label?: string; result?: OutcomeResult }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -27,7 +29,10 @@ export function ConfirmOutcomeButton({ reportId, label = "Confirm this worked" }
           const r = await post(`/api/outcomes/${reportId}/confirm`);
           setBusy(false);
           if (!r.ok) setErr(r.data?.error?.message ?? "Could not confirm");
-          else router.refresh();
+          else {
+            if (result === "worked" && !r.data?.owner_conflict) supportNudgeAfterWorked();
+            router.refresh();
+          }
         }}
         className="inline-flex min-h-11 items-center rounded border border-confirmed/60 px-3 font-mono text-xs text-confirmed hover:bg-confirmed/10 disabled:opacity-60"
       >

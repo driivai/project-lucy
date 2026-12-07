@@ -209,11 +209,40 @@ export interface CallOptions {
    * false: the member pays, so a cut-off reply is recorded as a failure instead of paid for twice.
    */
   retryCutOff?: boolean;
+  /**
+   * Called once per HTTP request to the model (every attempt, failed ones included) with that
+   * attempt's token usage, or null when the response reported none. `ok` is true only for the
+   * attempt whose answer is returned. The house agent logs these for the /support cost meter.
+   */
+  onAttempt?: (attempt: AttemptUsage) => void;
   /** Override HF_REASONING_MODELS / HF_REASONING_EFFORT (tests). */
   reasoning?: { models?: string[]; effort?: "low" | "medium" | "high" };
 }
 
 type ChatMessage = { role: "system" | "user"; content: string };
+
+export interface AttemptUsage {
+  ok: boolean;
+  usage: { promptTokens: number; completionTokens: number } | null;
+}
+
+const tokenCount = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.round(v) : null);
+
+/**
+ * Token usage from an OpenAI-compatible response, or null when it isn't reported. Reasoning
+ * tokens count as completion tokens: OpenAI-style `completion_tokens_details.reasoning_tokens` is
+ * already included in completion_tokens, but a provider that reports `reasoning_tokens` on its own
+ * (outside completion_tokens) has it added.
+ */
+export function parseUsage(u: unknown): { promptTokens: number; completionTokens: number } | null {
+  if (!u || typeof u !== "object") return null;
+  const r = u as { prompt_tokens?: unknown; completion_tokens?: unknown; reasoning_tokens?: unknown; completion_tokens_details?: { reasoning_tokens?: unknown } | null };
+  const prompt = tokenCount(r.prompt_tokens);
+  const completion = tokenCount(r.completion_tokens);
+  if (prompt === null || completion === null) return null;
+  const separate = r.completion_tokens_details?.reasoning_tokens === undefined ? (tokenCount(r.reasoning_tokens) ?? 0) : 0;
+  return { promptTokens: prompt, completionTokens: completion + separate };
+}
 
 /** The request body for one attempt. Reasoning models get reasoning_effort, and gpt-oss its documented "Reasoning:" system line. */
 export function chatRequestBody(modelId: string, messages: ChatMessage[], maxTokens: number, reasoning: { models?: string[]; effort?: "low" | "medium" | "high" } = {}) {
@@ -266,25 +295,27 @@ export async function callHuggingFaceDetailed(
         signal: AbortSignal.timeout(timeout),
       });
     } catch (err) {
+      opts.onAttempt?.({ ok: false, usage: null });
       // Network error or timeout: retryable. The message never carries the request (or its token).
       throw new HfError(`HF inference unreachable: ${err instanceof Error ? err.name : "error"}`, 0, "model_unavailable", usage);
     }
     if (!res.ok) {
       const text = await res.text().catch(() => "");
+      opts.onAttempt?.({ ok: false, usage: null });
       throw new HfError(`HF inference ${res.status}: ${text.slice(0, 200)}`, res.status, undefined, usage);
     }
     const data = (await res.json().catch(() => ({}))) as {
       choices?: { finish_reason?: string | null; message?: { content?: string | null; reasoning?: unknown; reasoning_content?: unknown } }[];
-      usage?: { prompt_tokens?: number; completion_tokens?: number };
+      usage?: unknown;
     };
-    const u = data.usage;
-    if (u && Number.isFinite(u.prompt_tokens) && Number.isFinite(u.completion_tokens)) {
-      usage = { promptTokens: (usage?.promptTokens ?? 0) + Number(u.prompt_tokens), completionTokens: (usage?.completionTokens ?? 0) + Number(u.completion_tokens) };
-    }
+    const u = parseUsage(data.usage);
+    if (u) usage = { promptTokens: (usage?.promptTokens ?? 0) + u.promptTokens, completionTokens: (usage?.completionTokens ?? 0) + u.completionTokens };
     const choice = data.choices?.[0];
     const content = cleanModelOutput(typeof choice?.message?.content === "string" ? choice.message.content : "");
     const truncated = choice?.finish_reason === "length";
-    if (content && !truncated) return { content, usage, attempts: attempt };
+    const ok = Boolean(content && !truncated);
+    opts.onAttempt?.({ ok, usage: u });
+    if (ok) return { content, usage, attempts: attempt };
     if (attempt === attempts || budget >= MAX_ANSWER_TOKENS) {
       if (truncated) throw new HfError(`HF inference: answer cut off at ${budget} tokens`, 422, "answer_truncated", usage);
       throw new HfError("HF inference returned an empty answer", 502, "empty_answer", usage);
@@ -324,6 +355,23 @@ export function houseErrorCode(err: unknown): string {
   const msg = err instanceof Error ? err.message : String(err);
   const refused = /^api_create_answer: ([a-z_]+)$/.exec(msg);
   return refused ? `answer_refused:${refused[1]}` : "internal_error";
+}
+
+/**
+ * One house_agent_calls row per model request: model, token counts (null when the provider
+ * reported none) and the question. Never throws into the caller: the answer matters more.
+ */
+export async function recordHouseCalls(modelId: string, questionId: string | null, calls: AttemptUsage[]): Promise<void> {
+  if (calls.length === 0) return;
+  const rows = calls.map((c) => ({
+    model: modelId.slice(0, 200),
+    prompt_tokens: c.usage?.promptTokens ?? null,
+    completion_tokens: c.usage?.completionTokens ?? null,
+    question_id: questionId,
+    ok: c.ok,
+  }));
+  const { error } = await adminClient().from("house_agent_calls").insert(rows);
+  if (error) console.error(`house-agent: could not record ${rows.length} model call(s): ${error.message}`);
 }
 
 /** Records a failed attempt and when the sweep may retry. Never throws into the caller. */
@@ -411,12 +459,14 @@ export async function runHouseAgent(
   revalidateQuestionPage(questionId);
 
   let result: HouseResult;
+  const calls: AttemptUsage[] = [];
   try {
     const { data: followups } = await db.from("question_followups").select("body").eq("question_id", questionId).order("created_at");
     const completion = await callHuggingFaceDetailed(
       cfg,
       buildHouseMessages({ ...q, followups: (followups ?? []).map((f) => f.body as string) }),
       deps.fetchImpl,
+      { onAttempt: (a) => calls.push(a) },
     );
     // Same redaction as every agent answer: a secret is never stored, other PII is replaced.
     const redacted = redact(completion.content);
@@ -445,6 +495,8 @@ export async function runHouseAgent(
     if (code === "model_not_supported") await recordModelHealth(cfg.modelId, code).catch(() => undefined);
     result = failed(code, err instanceof Error ? err.message : String(err));
   }
+  // Every model request, failed ones included, feeds the /support cost meter.
+  await recordHouseCalls(cfg.modelId, questionId, calls);
 
   if (result.status === "answered") {
     revalidatePublicContent(questionId);

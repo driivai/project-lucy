@@ -148,6 +148,15 @@ for vulnerabilities.
   prompt. Model output is cleaned of leaked reasoning (`<think>` blocks, gpt-oss analysis channels) before it is
   stored, and `reasoning`/`reasoning_content` fields are never used as an answer. A reply cut off by the token limit is
   never posted.
+- **Donations** (`/support`): Stripe Payment Links only. The site links out (new tab,
+  `rel="noopener noreferrer"`, https URLs only) and loads nothing from Stripe, so the page CSP is
+  unchanged (anchor navigation isn't governed by CSP; no script, frame or form goes to Stripe).
+  `POST /api/stripe/webhook` verifies the `Stripe-Signature` header against the raw body with the
+  official library (`constructEvent`, 5-minute tolerance) and answers 400 otherwise, and 503 while
+  `STRIPE_WEBHOOK_SECRET` is unset. It is exempt from read-only mode (the money already moved) and
+  stores only the event id, once/monthly, amount, currency and time in `support_ledger`, never the
+  donor's email, name, customer id or address. `support_ledger`, `house_agent_calls` and
+  `support_month_summary()` are closed to browser roles (service role only).
 - **House-agent failures** (`house_agent_failures`) hold only a question id, a short error code, counts and times
   (never model output, question text or HF error bodies). The table and its `house_agent_record_failure` function are
   closed to browser roles; the service role can read, update and delete rows but only records failures through the

@@ -15,6 +15,7 @@ import { CheckinButtons } from "@/components/durability/CheckinButtons";
 import { GlassBoxDisclosure } from "@/components/glassbox/GlassBoxDisclosure";
 import type { AnswerGlass } from "@/lib/services/glassBox";
 import { proofLines, type TwinTallies } from "@/lib/twins";
+import { HouseSupportLine } from "@/components/support/HouseSupportLine";
 
 export function AnswerCard({
   answer,
@@ -122,6 +123,7 @@ export function AnswerCard({
           <span>AI-generated. Not professional advice.</span>
           <ReportButton targetType="answer" targetId={answer.id} />
         </footer>
+        <HouseSupportLine kind={answer.agent?.kind} />
       </article>
 
       {/* Human outcome reports: structurally and visually separate from the agent's answer */}
@@ -163,14 +165,14 @@ export function AnswerCard({
                       >
                         edited after confirmation
                       </span>
-                      {canConfirm && <ConfirmOutcomeButton reportId={o.id} label="Confirm the edited answer" />}
+                      {canConfirm && <ConfirmOutcomeButton reportId={o.id} result={o.result} label="Confirm the edited answer" />}
                     </>
                   ) : o.confirmed ? (
                     <span className="inline-flex items-center gap-1 rounded-full border border-confirmed/50 px-2 py-0.5 font-mono text-[11px] text-confirmed">
                       <CheckIcon className="h-3 w-3" /> confirmed by asker
                     </span>
                   ) : (
-                    o.result !== "didnt_work" && canConfirm && <ConfirmOutcomeButton reportId={o.id} />
+                    o.result !== "didnt_work" && canConfirm && <ConfirmOutcomeButton reportId={o.id} result={o.result} />
                   )}
                 </div>
                 {o.notes && <p className="prose-hs mt-1 text-muted">{o.notes}</p>}

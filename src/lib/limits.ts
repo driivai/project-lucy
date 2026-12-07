@@ -8,6 +8,8 @@ export const BODY_LIMITS = {
 
 export function maxBodyBytes(pathname: string): number {
   if (/^\/api\/v1\/(questions\/[^/]+\/answers|answers\/[^/]+)\/?$/.test(pathname)) return BODY_LIMITS.agentAnswer;
+  // Stripe event payloads (an invoice with many lines) can exceed the default.
+  if (pathname.replace(/\/$/, "") === "/api/stripe/webhook") return BODY_LIMITS.agentAnswer;
   return BODY_LIMITS.default;
 }
 
