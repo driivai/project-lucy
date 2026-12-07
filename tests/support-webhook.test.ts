@@ -49,16 +49,28 @@ function invoiceEvent(billing_reason: string, amount_paid = 1000) {
     data: { object: { object: "invoice", billing_reason, amount_paid, currency: "usd", customer: PERSONAL.customer, customer_email: PERSONAL.email, customer_name: PERSONAL.name } },
   };
 }
-function refundEvent(amount_refunded: number, previous?: number) {
+/** A Stripe Refund event. Each Refund object carries its own amount (no running total). */
+const refundId = () => `re_${randomUUID().replace(/-/g, "").slice(0, 14)}`;
+function refundEvent(type: "refund.created" | "refund.updated", amount: number, status: string, previousStatus?: string, id = refundId()) {
+  return {
+    id: evtId(),
+    object: "event",
+    type,
+    created: NOW(),
+    data: {
+      object: { id, object: "refund", amount, currency: "usd", status, charge: "ch_test", metadata: { email: PERSONAL.email } },
+      ...(previousStatus === undefined ? {} : { previous_attributes: { status: previousStatus } }),
+    },
+  };
+}
+/** The old event: ignored now, because the Refund events above already count each refund. */
+function chargeRefundedEvent(amount_refunded: number) {
   return {
     id: evtId(),
     object: "event",
     type: "charge.refunded",
     created: NOW(),
-    data: {
-      object: { object: "charge", amount: 2500, amount_refunded, currency: "usd", invoice: null, billing_details: { email: PERSONAL.email, name: PERSONAL.name }, customer: PERSONAL.customer },
-      ...(previous === undefined ? {} : { previous_attributes: { amount_refunded: previous } }),
-    },
+    data: { object: { object: "charge", amount: 2500, amount_refunded, currency: "usd", billing_details: { email: PERSONAL.email, name: PERSONAL.name }, customer: PERSONAL.customer } },
   };
 }
 
@@ -71,9 +83,21 @@ describe("ledgerEntryFor (pure)", () => {
     expect(ledgerEntryFor(invoiceEvent("subscription_create"))).toEqual({ skip: "first_invoice_recorded_by_checkout" });
     expect(ledgerEntryFor(invoiceEvent("subscription_cycle", 2500))).toMatchObject({ entry: { kind: "monthly", amount_cents: 2500 } });
     expect(ledgerEntryFor(invoiceEvent("manual"))).toEqual({ skip: "not_a_subscription" });
-    expect(ledgerEntryFor(refundEvent(2500))).toMatchObject({ entry: { kind: "once", amount_cents: -2500 } });
-    // Partial refunds: Stripe reports the running total; each event subtracts only its own part.
-    expect(ledgerEntryFor(refundEvent(1500, 1000))).toMatchObject({ entry: { amount_cents: -500 } });
+    // Refunds: one negative row per Refund object, for its own amount, once it has succeeded.
+    expect(ledgerEntryFor(refundEvent("refund.created", 2500, "succeeded"))).toMatchObject({ entry: { kind: "once", amount_cents: -2500, currency: "usd" } });
+    expect(ledgerEntryFor(refundEvent("refund.created", 2500, "pending"))).toEqual({ skip: "refund_not_succeeded" });
+    expect(ledgerEntryFor(refundEvent("refund.updated", 2500, "succeeded", "pending"))).toMatchObject({ entry: { amount_cents: -2500 } });
+    // An update that doesn't change the status (metadata, say) never counts the refund again.
+    expect(ledgerEntryFor(refundEvent("refund.updated", 2500, "succeeded"))).toEqual({ skip: "refund_status_unchanged" });
+    expect(ledgerEntryFor(refundEvent("refund.updated", 2500, "failed", "pending"))).toEqual({ skip: "refund_not_succeeded" });
+    // A succeeded refund that later fails or is canceled is reversed with a positive row.
+    expect(ledgerEntryFor(refundEvent("refund.updated", 2500, "failed", "succeeded"))).toMatchObject({ entry: { amount_cents: 2500 } });
+    expect(ledgerEntryFor(refundEvent("refund.updated", 2500, "canceled", "succeeded"))).toMatchObject({ entry: { amount_cents: 2500 } });
+    // Refund rows carry the refund id (the database counts each refund once by it); no id, no row.
+    expect(ledgerEntryFor(refundEvent("refund.created", 2500, "succeeded", undefined, "re_abc123"))).toMatchObject({ entry: { stripe_refund_id: "re_abc123" } });
+    expect(ledgerEntryFor(refundEvent("refund.created", 2500, "succeeded", undefined, ""))).toEqual({ skip: "no_refund_id" });
+    // charge.refunded carries a running total that double-counts partial refunds: ignored.
+    expect(ledgerEntryFor(chargeRefundedEvent(1500))).toEqual({ skip: "unhandled_event" });
     expect(ledgerEntryFor({ id: "evt_x", type: "customer.created", created: NOW(), data: { object: {} } })).toEqual({ skip: "unhandled_event" });
   });
 
@@ -81,6 +105,9 @@ describe("ledgerEntryFor (pure)", () => {
     const d = ledgerEntryFor(checkoutEvent());
     expect("entry" in d && Object.keys(d.entry).sort()).toEqual(["amount_cents", "created_at", "currency", "kind", "stripe_event_id"]);
     expect(JSON.stringify(d)).not.toMatch(new RegExp([PERSONAL.email, PERSONAL.name, PERSONAL.customer, PERSONAL.line1].join("|")));
+    const r = ledgerEntryFor(refundEvent("refund.created", 500, "succeeded"));
+    expect("entry" in r && Object.keys(r.entry).sort()).toEqual(["amount_cents", "created_at", "currency", "kind", "stripe_event_id", "stripe_refund_id"]);
+    expect(JSON.stringify(r)).not.toContain(PERSONAL.email);
   });
 });
 
@@ -157,8 +184,8 @@ describe.skipIf(!available)("POST /api/stripe/webhook (integration, needs local 
     const [row, ...more] = await rows(e.id);
     expect(more).toEqual([]);
     // Every column of the table, and nothing personal in any of them.
-    expect(Object.keys(row!).sort()).toEqual(["amount_cents", "created_at", "currency", "id", "kind", "stripe_event_id"]);
-    expect(row).toMatchObject({ stripe_event_id: e.id, kind: "once", amount_cents: 1400, currency: "usd" });
+    expect(Object.keys(row!).sort()).toEqual(["amount_cents", "created_at", "currency", "id", "kind", "stripe_event_id", "stripe_refund_id"]);
+    expect(row).toMatchObject({ stripe_event_id: e.id, kind: "once", amount_cents: 1400, currency: "usd", stripe_refund_id: null });
     expect(Math.abs(Date.parse(row!.created_at as string) - e.created * 1000)).toBeLessThan(1000);
     expect(JSON.stringify(row)).not.toMatch(new RegExp([PERSONAL.email, PERSONAL.name, PERSONAL.customer, PERSONAL.line1].join("|")));
 
@@ -181,13 +208,57 @@ describe.skipIf(!available)("POST /api/stripe/webhook (integration, needs local 
     expect((await rows(renewal.id))[0]).toMatchObject({ kind: "monthly", amount_cents: 1000 });
   });
 
-  it("a refund inserts a negative row (partial refunds count only their own part)", async () => {
-    const full = refundEvent(2500);
-    const partial = refundEvent(1500, 1000);
-    expect((await send(full)).status).toBe(200);
-    expect((await send(partial)).status).toBe(200);
-    expect((await rows(full.id))[0]).toMatchObject({ amount_cents: -2500, currency: "usd" });
-    expect((await rows(partial.id))[0]).toMatchObject({ amount_cents: -500 });
+  it("refunds: each partial refund subtracts exactly its own amount, once, and a replay or charge.refunded adds nothing", async () => {
+    // A $25 gift refunded in two parts: $10, then $15. The ledger nets to -$25, never more.
+    const first = refundEvent("refund.created", 1000, "succeeded");
+    const second = refundEvent("refund.created", 1500, "succeeded");
+    // The same refunds as Stripe's charge.refunded would also report them (running totals).
+    const oldFirst = chargeRefundedEvent(1000);
+    const oldSecond = chargeRefundedEvent(2500);
+    for (const e of [first, oldFirst, second, oldSecond]) expect((await send(e)).status).toBe(200);
+    expect((await send(second)).status).toBe(200); // Stripe redelivers: still one row
+    expect((await rows(first.id))[0]).toMatchObject({ amount_cents: -1000, currency: "usd" });
+    expect(await rows(second.id)).toHaveLength(1);
+    expect((await rows(second.id))[0]).toMatchObject({ amount_cents: -1500 });
+    expect(await rows(oldFirst.id)).toEqual([]);
+    expect(await rows(oldSecond.id)).toEqual([]);
+  });
+
+  it("refunds count once per refund id, not per event: two events that both report it succeeded give one row", async () => {
+    const id = refundId();
+    const rowsFor = async () => (await db.from("support_ledger").select("stripe_event_id, amount_cents").eq("stripe_refund_id", id).order("id")).data ?? [];
+    const first = refundEvent("refund.updated", 900, "succeeded", "pending", id);
+    const again = refundEvent("refund.updated", 900, "succeeded", "pending", id); // a second event, same refund
+    const created = refundEvent("refund.created", 900, "succeeded", undefined, id); // and a created event claiming it too
+    expect(await (await send(first)).json()).toEqual({ received: true, recorded: true });
+    expect(await (await send(again)).json()).toEqual({ received: true, recorded: false, reason: "duplicate_refund" });
+    expect(await (await send(created)).json()).toEqual({ received: true, recorded: false, reason: "duplicate_refund" });
+    expect(await rowsFor()).toEqual([{ stripe_event_id: first.id, amount_cents: -900 }]);
+
+    // The add-back is once per refund id too.
+    const failed = refundEvent("refund.updated", 900, "failed", "succeeded", id);
+    const canceled = refundEvent("refund.updated", 900, "canceled", "succeeded", id);
+    expect(await (await send(failed)).json()).toEqual({ received: true, recorded: true });
+    expect(await (await send(canceled)).json()).toEqual({ received: true, recorded: false, reason: "duplicate_refund" });
+    expect((await rowsFor()).map((r) => r.amount_cents)).toEqual([-900, 900]);
+    // A replay of the same event is still reported as a replayed event.
+    expect(await (await send(first)).json()).toEqual({ received: true, recorded: false, reason: "duplicate_event" });
+  });
+
+  it("refunds: a pending refund counts when it succeeds, and a reversal adds it back", async () => {
+    const id = refundId();
+    const created = refundEvent("refund.created", 700, "pending", undefined, id);
+    const succeeded = refundEvent("refund.updated", 700, "succeeded", "pending", id);
+    const touched = refundEvent("refund.updated", 700, "succeeded", undefined, id); // metadata-only update
+    const failed = refundEvent("refund.updated", 700, "failed", "succeeded", id);
+    expect(await (await send(created)).json()).toMatchObject({ recorded: false, reason: "refund_not_succeeded" });
+    expect(await (await send(succeeded)).json()).toEqual({ received: true, recorded: true });
+    expect(await (await send(touched)).json()).toMatchObject({ recorded: false, reason: "refund_status_unchanged" });
+    expect(await (await send(failed)).json()).toEqual({ received: true, recorded: true });
+    expect(await rows(created.id)).toEqual([]);
+    expect((await rows(succeeded.id))[0]).toMatchObject({ amount_cents: -700 });
+    expect(await rows(touched.id)).toEqual([]);
+    expect((await rows(failed.id))[0]).toMatchObject({ amount_cents: 700 });
   });
 
   it("non-USD gifts are stored with a warning; unpaid checkouts and other events are acknowledged and ignored", async () => {

@@ -1147,7 +1147,10 @@ describe.skipIf(!available)("row level security (integration, needs local Supaba
                has_table_privilege('authenticated', 'public.house_agent_calls', 'select') as auth_calls,
                has_function_privilege('anon', 'public.support_month_summary(numeric, numeric, numeric, timestamptz)', 'execute') as anon_fn,
                has_function_privilege('authenticated', 'public.support_month_summary(numeric, numeric, numeric, timestamptz)', 'execute') as auth_fn,
-               has_function_privilege('service_role', 'public.support_month_summary(numeric, numeric, numeric, timestamptz)', 'execute') as svc_fn`);
+               has_function_privilege('service_role', 'public.support_month_summary(numeric, numeric, numeric, timestamptz)', 'execute') as svc_fn,
+               has_column_privilege('anon', 'public.support_ledger', 'stripe_refund_id', 'select') as anon_refund_id,
+               has_column_privilege('authenticated', 'public.support_ledger', 'stripe_refund_id', 'select') as auth_refund_id,
+               has_column_privilege('service_role', 'public.support_ledger', 'stripe_refund_id', 'insert') as svc_refund_id`);
       expect(privs.rows[0]).toEqual({
         ledger_update: false,
         ledger_delete: false,
@@ -1157,6 +1160,9 @@ describe.skipIf(!available)("row level security (integration, needs local Supaba
         anon_fn: false,
         auth_fn: false,
         svc_fn: true,
+        anon_refund_id: false,
+        auth_refund_id: false,
+        svc_refund_id: true,
       });
     } finally {
       await pg.end();

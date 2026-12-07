@@ -13,12 +13,14 @@ export interface LedgerEntry {
   amount_cents: number;
   currency: string;
   created_at: string;
+  /** Refund rows only: the Refund object's id, so a refund counts once however many events report it. */
+  stripe_refund_id?: string;
 }
 
 export type LedgerDecision = { entry: LedgerEntry } | { skip: string };
 
 /** The only events we act on. Anything else is acknowledged and ignored. */
-export const HANDLED_EVENTS = ["checkout.session.completed", "invoice.paid", "charge.refunded"] as const;
+export const HANDLED_EVENTS = ["checkout.session.completed", "invoice.paid", "refund.created", "refund.updated"] as const;
 
 // Narrow views of the Stripe objects: only the fields we read (and nothing personal).
 interface CheckoutSessionView {
@@ -32,10 +34,11 @@ interface InvoiceView {
   amount_paid?: number | null;
   currency?: string | null;
 }
-interface ChargeView {
-  amount_refunded?: number | null;
+interface RefundView {
+  id?: string | null;
+  amount?: number | null;
   currency?: string | null;
-  invoice?: unknown;
+  status?: string | null;
 }
 
 const isCurrency = (c: unknown): c is string => typeof c === "string" && /^[a-zA-Z]{3}$/.test(c);
@@ -47,8 +50,13 @@ const cents = (n: unknown): number | null => (typeof n === "number" && Number.is
  *   subscription (mode subscription).
  * - invoice.paid: a subscription renewal. The first invoice (billing_reason subscription_create)
  *   is skipped because its checkout.session.completed already recorded that payment.
- * - charge.refunded: a negative row for the amount refunded by this event (Stripe reports the
- *   running total, so partial refunds subtract the previous total).
+ * - refund.created / refund.updated: one row per Refund object, counted once, when it reaches
+ *   status "succeeded": refund.created already succeeded, or refund.updated whose previous status
+ *   was something else (a pending refund that completed). Each Refund carries its own amount, so
+ *   partial refunds are exact without reading a charge's running total. If a succeeded refund later
+ *   fails or is canceled, a positive row reverses it. The database allows one subtraction and one
+ *   add-back per refund id (support_ledger_refund_once_idx), so a refund counts once however many
+ *   events report it. charge.refunded is not handled: it would count the same refunds a second time.
  */
 export function ledgerEntryFor(event: { id: string; type: string; created: number; data: { object: unknown; previous_attributes?: unknown } }): LedgerDecision {
   const created_at = new Date(event.created * 1000).toISOString();
@@ -70,14 +78,23 @@ export function ledgerEntryFor(event: { id: string; type: string; created: numbe
       if (!amount || amount <= 0 || !isCurrency(inv.currency)) return { skip: "no_amount" };
       return { entry: { ...base, kind: "monthly", amount_cents: amount, currency: inv.currency.toLowerCase() } };
     }
-    case "charge.refunded": {
-      const ch = event.data.object as ChargeView;
-      const total = cents(ch.amount_refunded);
-      const prev = cents((event.data.previous_attributes as { amount_refunded?: unknown } | undefined)?.amount_refunded) ?? 0;
-      const refunded = total === null ? 0 : total - prev;
-      if (refunded <= 0 || !isCurrency(ch.currency)) return { skip: "no_amount" };
-      // Best effort: charges created by a subscription invoice carry it on older API versions.
-      return { entry: { ...base, kind: ch.invoice ? "monthly" : "once", amount_cents: -refunded, currency: ch.currency.toLowerCase() } };
+    case "refund.created":
+    case "refund.updated": {
+      const r = event.data.object as RefundView;
+      const prevStatus = (event.data.previous_attributes as { status?: unknown } | undefined)?.status;
+      const amount = cents(r.amount);
+      if (!amount || amount <= 0 || !isCurrency(r.currency)) return { skip: "no_amount" };
+      const currency = r.currency.toLowerCase();
+      if (typeof r.id !== "string" || !/^(re|pyr)_[A-Za-z0-9_]{1,250}$/.test(r.id)) return { skip: "no_refund_id" };
+      const refund = { ...base, kind: "once" as const, currency, stripe_refund_id: r.id };
+      // A Refund doesn't say whether its charge came from a subscription; the meter doesn't need it.
+      if (event.type === "refund.created") {
+        return r.status === "succeeded" ? { entry: { ...refund, amount_cents: -amount } } : { skip: "refund_not_succeeded" };
+      }
+      if (prevStatus === undefined) return { skip: "refund_status_unchanged" };
+      if (r.status === "succeeded" && prevStatus !== "succeeded") return { entry: { ...refund, amount_cents: -amount } };
+      if (prevStatus === "succeeded" && (r.status === "failed" || r.status === "canceled")) return { entry: { ...refund, amount_cents: amount } };
+      return { skip: "refund_not_succeeded" };
     }
     default:
       return { skip: "unhandled_event" };
@@ -90,24 +107,27 @@ export function verifyStripeEvent(rawBody: Buffer, signature: string | null, sec
   return Stripe.webhooks.constructEvent(rawBody, signature, secret);
 }
 
-/** Records a ledger entry once. A replayed event id is a no-op (returns false). */
-export async function recordLedgerEntry(entry: LedgerEntry): Promise<boolean> {
+export type RecordResult = "inserted" | "duplicate_event" | "duplicate_refund";
+
+/**
+ * Records a ledger entry once. A replayed event id is a no-op ("duplicate_event"), and so is a
+ * second event for a refund already subtracted (or already added back): "duplicate_refund".
+ */
+export async function recordLedgerEntry(entry: LedgerEntry): Promise<RecordResult> {
   if (entry.currency !== "usd") {
     console.warn(`support: donation ${entry.stripe_event_id} is in ${entry.currency.toUpperCase()}; stored, but left out of the meter (USD only)`);
   }
-  const { data, error } = await adminClient()
+  const { error } = await adminClient()
     .from("support_ledger")
-    .upsert(
-      {
-        stripe_event_id: entry.stripe_event_id,
-        kind: entry.kind,
-        amount_cents: entry.amount_cents,
-        currency: entry.currency,
-        created_at: entry.created_at,
-      },
-      { onConflict: "stripe_event_id", ignoreDuplicates: true },
-    )
-    .select("id");
-  if (error) throw new Error(`support_ledger: ${error.message}`);
-  return (data ?? []).length > 0;
+    .insert({
+      stripe_event_id: entry.stripe_event_id,
+      kind: entry.kind,
+      amount_cents: entry.amount_cents,
+      currency: entry.currency,
+      created_at: entry.created_at,
+      stripe_refund_id: entry.stripe_refund_id ?? null,
+    });
+  if (!error) return "inserted";
+  if (error.code === "23505") return error.message.includes("support_ledger_refund_once_idx") ? "duplicate_refund" : "duplicate_event";
+  throw new Error(`support_ledger: ${error.message}`);
 }

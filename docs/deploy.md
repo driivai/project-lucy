@@ -234,7 +234,8 @@ site, and nothing Stripe-related loads in the page (outbound links only, so the 
    hidden; with none set, the page shows only the meter and the site's "Support" links disappear.
    These are public build-time variables: redeploy after changing them.
 2. Add a webhook endpoint `https://YOUR_SITE/api/stripe/webhook` with the events
-   `checkout.session.completed`, `invoice.paid` and `charge.refunded`, and set its signing secret as
+   `checkout.session.completed`, `invoice.paid`, `refund.created` and `refund.updated` (not
+   `charge.refunded`, which is ignored), and set its signing secret as
    `STRIPE_WEBHOOK_SECRET` (**Sensitive**). Until it is set, the endpoint answers 503 and the meter
    says "donations: not connected yet".
 3. Optional: `NEXT_PUBLIC_SUPPORT_CONTACT_EMAIL` (refunds and cancellations, shown in the FAQ),
@@ -244,7 +245,9 @@ site, and nothing Stripe-related loads in the page (outbound links only, so the 
 
 What is recorded: one `support_ledger` row per paid checkout (one-off or the first month of a
 subscription), per subscription renewal (`invoice.paid`, skipping the first invoice, which its
-checkout already recorded) and per refund (a negative row). Each row holds only the Stripe event id
+checkout already recorded) and per refund (a negative row for that refund's own amount, recorded
+once it succeeds, at most once per refund id; a succeeded refund that later fails or is canceled
+adds a positive row back). Apply migration `20261207000020_support_ledger_refund_once.sql` first. Each row holds only the Stripe event id
 (a replayed event is a no-op), once/monthly, the amount, the currency and the time. Non-USD amounts
 are stored but left out of the meter, with a warning in the logs. Every house-agent model request,
 failed attempts included, adds a `house_agent_calls` row with its token counts; the meter's model

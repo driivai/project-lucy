@@ -79,8 +79,9 @@ only if you turn that on.
 Donations on [/support](/support) go through Stripe Payment Links. Stripe hosts the checkout and
 processes the payment under [its own privacy policy](https://stripe.com/privacy); your card
 details never reach Project Lucy. From Stripe's signed notifications we store only the amount,
-the currency, whether it was a one-off or monthly gift (or a refund), the date and Stripe's event
-id (so the same notification is never counted twice), in `support_ledger`. We don't store your
+the currency, whether it was a one-off or monthly gift (or a refund), the date, Stripe's event
+id and, for refunds, Stripe's refund id (so the same notification or refund is never counted
+twice), in `support_ledger`. We don't store your
 name, email address, Stripe customer id or billing address. The cost meter on /support also uses
 `house_agent_calls`: one row per house-agent model call with the model name, token counts and the
 question it answered. It holds nothing about people.
