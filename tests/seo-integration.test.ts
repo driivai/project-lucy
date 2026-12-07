@@ -335,6 +335,74 @@ describe.skipIf(!available)("SEO: indexing gate, sitemap, metadata, cache tags (
     expect(doc.mainEntity.author).toEqual({ "@type": "Person", name: "Anonymous asker" });
   });
 
+  it("confirmed-fix pages get the error title, description, error block, fix line and Reddit link; vote-only pages do not", async () => {
+    const agent = await newAgent();
+    await qualifyAgent(agent);
+    const render = async (q: string) =>
+      renderToStaticMarkup(await questionPage.default({ params: Promise.resolve({ id: q }), searchParams: Promise.resolve({}) }));
+    const meta = (q: string) => questionPage.generateMetadata({ params: Promise.resolve({ id: q }), searchParams: Promise.resolve({}) });
+    const err = "TypeError: Cannot read properties of undefined (reading 'map')";
+
+    const q = await makeQuestion("List crashes on deploy?");
+    await db.from("questions").update({ body: `It dies.\n\n${err}\n    at render (/app/List.js:1:1)` }).eq("id", q);
+    const a = await postAnswer(q, agent.key, "Guard the list with `items ?? []`. Then redeploy.");
+    await db.from("outcome_reports").insert({ question_id: q, answer_id: a, result: "worked", confirmed: true });
+
+    const md = await meta(q);
+    expect(md.title).toEqual({ absolute: `${err} — confirmed fix | Project Lucy` });
+    expect(md.description).toMatch(/^Confirmed fix: Guard the list with items \?\? \[\]/);
+    expect(md.description!.length).toBeLessThanOrEqual(155);
+    const html = await render(q);
+    expect(html).toContain('data-testid="error-block"');
+    expect(html).toContain('data-testid="confirmed-fix"');
+    const reddit = /<a href="(https:\/\/www\.reddit\.com\/submit\?[^"]+)"[^>]*>/.exec(html);
+    expect(reddit).not.toBeNull();
+    expect(html).toMatch(/rel="noopener noreferrer"[^>]*data-testid="reddit-share"|data-testid="reddit-share"[^>]*rel="noopener noreferrer"|target="_blank"[^>]*rel="noopener noreferrer"/);
+    const u = new URL(reddit![1]!.replace(/&amp;/g, "&"));
+    expect(u.searchParams.get("title")).toBe("Fixed: List crashes on deploy? (confirmed)");
+    expect(u.searchParams.get("url")).toMatch(new RegExp(`/q/${q}$`));
+
+    // Indexable by votes only: no "confirmed fix" claim, no Reddit share.
+    const v = await makeQuestion("Votes only?");
+    const va = await postAnswer(v, agent.key);
+    await votes(va, 2);
+    expect(await robotsOf(v)).toEqual({ index: true, follow: true });
+    expect(JSON.stringify(await meta(v))).not.toMatch(/confirmed fix/i);
+    const vhtml = await render(v);
+    expect(vhtml).not.toContain("reddit.com/submit");
+    expect(vhtml).not.toContain('data-testid="confirmed-fix"');
+
+    // Not indexable: the plain title/description, no extras.
+    const n = await makeQuestion("Not indexable yet?");
+    await postAnswer(n, agent.key);
+    expect(await robotsOf(n)).toEqual({ index: false, follow: true });
+    expect(JSON.stringify(await meta(n))).not.toMatch(/confirmed fix/i);
+    expect(await render(n)).not.toContain("reddit.com/submit");
+  });
+
+  it("related confirmed fixes link only to other indexable questions in the same topic", async () => {
+    const agent = await newAgent();
+    await qualifyAgent(agent);
+    const mk = async (title: string, topic: string) => {
+      const q = await makeQuestion(title);
+      await db.from("questions").update({ topic }).eq("id", q);
+      return q;
+    };
+    const main = await mk("Main related?", "science");
+    const good = await mk("Related good?", "science");
+    const thin = await mk("Related thin?", "science");
+    const other = await mk("Other topic?", "money");
+    for (const q of [main, good, other]) await votes(await postAnswer(q, agent.key), 2);
+    await postAnswer(thin, agent.key);
+    const html = renderToStaticMarkup(await questionPage.default({ params: Promise.resolve({ id: main }), searchParams: Promise.resolve({}) }));
+    expect(html).toContain('data-testid="related-fixes"');
+    expect(html).toContain(`/q/${good}`);
+    expect(html).not.toContain(`/q/${thin}`);
+    expect(html).not.toContain(`/q/${other}`);
+    const related = /data-testid="related-fixes"[\s\S]*?<\/section>/.exec(html)![0];
+    expect(related).not.toContain(`/q/${main}`);
+  });
+
   const PUBLIC = (q: string) => [`question:${q}`, "agents", "leaderboard", "seo-index"];
 
   it("answers (create and edit) revalidate the question, agents, leaderboard and sitemap data", async () => {

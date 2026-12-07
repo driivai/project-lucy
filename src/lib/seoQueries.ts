@@ -5,7 +5,8 @@ import { isIndexableAgent } from "@/lib/benchmark";
 import { isIndexableQuestion, latestTime } from "@/lib/seo";
 import { agentScores } from "@/lib/services/benchmark";
 import { adminClient } from "@/lib/supabase/admin";
-import type { AgentKind, QuestionSize, QuestionStatus } from "@/lib/types";
+import type { AgentKind, QuestionSize, QuestionStatus, QuestionTopic } from "@/lib/types";
+import { pickRelatedFixes, type RelatedFixCandidate } from "@/lib/questionSeo";
 import { listAtlas } from "@/lib/services/failures";
 import { stumperCounts } from "@/lib/services/stumpers";
 
@@ -32,6 +33,7 @@ export interface IndexedQuestion {
   id: string;
   title: string;
   size_tag: QuestionSize;
+  topic: QuestionTopic;
   status: QuestionStatus;
   created_at: string;
   /** Latest visible answer or outcome time (falls back to the question's creation time). */
@@ -59,10 +61,10 @@ export interface SeoIndex {
 export async function loadSeoIndex(): Promise<SeoIndex> {
   const db = adminClient();
   const [questions, stats, agents, answerTimes, outcomes, probationStates, scores] = await Promise.all([
-    fetchAll<{ id: string; title: string; size_tag: QuestionSize; status: QuestionStatus; created_at: string }>((from, to) =>
+    fetchAll<{ id: string; title: string; size_tag: QuestionSize; topic: QuestionTopic; status: QuestionStatus; created_at: string }>((from, to) =>
       db
         .from("visible_questions")
-        .select("id, title, size_tag, status, created_at")
+        .select("id, title, size_tag, topic, status, created_at")
         .order("created_at", { ascending: false })
         .order("id")
         .range(from, to),
@@ -146,8 +148,61 @@ export async function loadSeoIndex(): Promise<SeoIndex> {
 }
 
 /** Cached for the sitemap and category pages; purged by `revalidatePublicContent` on every relevant write. */
-export const getSeoIndex = unstable_cache(loadSeoIndex, ["seo-index-v3"], { tags: [SEO_INDEX_TAG], revalidate: 600 });
+export const getSeoIndex = unstable_cache(loadSeoIndex, ["seo-index-v4"], { tags: [SEO_INDEX_TAG], revalidate: 600 });
 
 export function indexableQuestions(index: SeoIndex, size?: QuestionSize): IndexedQuestion[] {
   return index.questions.filter((q) => q.indexable && (!size || q.size_tag === size));
 }
+
+const RELATED_POOL = 60;
+
+/**
+ * Other indexable questions in the same topic, for the "Related confirmed fixes" list. Bounded: it reads
+ * only the most recent visible questions of one topic (never the whole index), applies the same indexing
+ * gate as the sitemap, and returns up to `max` links. The question itself is excluded by the caller.
+ */
+export async function loadRelatedFixes(topic: QuestionTopic, max = 6): Promise<RelatedFixCandidate[]> {
+  const db = adminClient();
+  const { data: qs, error } = await db
+    .from("visible_questions")
+    .select("id, title, created_at")
+    .eq("topic", topic)
+    .order("created_at", { ascending: false })
+    .limit(RELATED_POOL);
+  if (error) throw new Error(error.message);
+  const questions = qs ?? [];
+  if (questions.length === 0) return [];
+  const ids = questions.map((q) => q.id as string);
+  const { data: stats, error: sErr } = await db
+    .from("answer_stats")
+    .select("question_id, agent_id, votes, confirmed_worked")
+    .in("question_id", ids);
+  if (sErr) throw new Error(sErr.message);
+  const agentIds = [...new Set((stats ?? []).map((s) => s.agent_id as string))];
+  const [kinds, probs] = await Promise.all([
+    agentIds.length ? db.from("agent_leaderboard").select("agent_id, kind").in("agent_id", agentIds) : { data: [] },
+    agentIds.length ? db.from("agent_probation").select("agent_id, probation").in("agent_id", agentIds) : { data: [] },
+  ]);
+  const kindBy = new Map((kinds.data ?? []).map((a) => [a.agent_id as string, a.kind as AgentKind]));
+  const probBy = new Map((probs.data ?? []).map((a) => [a.agent_id as string, a.probation as boolean]));
+  const byQ = new Map<string, NonNullable<typeof stats>>();
+  for (const s of stats ?? []) {
+    const l = byQ.get(s.question_id as string) ?? [];
+    l.push(s);
+    byQ.set(s.question_id as string, l);
+  }
+  const out: RelatedFixCandidate[] = [];
+  for (const q of questions) {
+    const answers = (byQ.get(q.id as string) ?? []).map((s) => ({
+      agent_kind: kindBy.get(s.agent_id as string) ?? null,
+      probation: probBy.get(s.agent_id as string) ?? true,
+      votes: s.votes as number,
+      confirmed_worked: s.confirmed_worked as number,
+    }));
+    if (!isIndexableQuestion({ answers })) continue;
+    out.push({ id: q.id as string, title: q.title as string, created_at: q.created_at as string, confirmed: answers.some((a) => !a.probation && a.agent_kind !== null && a.confirmed_worked > 0) });
+  }
+  return pickRelatedFixes(out, "", max);
+}
+
+export const getRelatedFixes = unstable_cache(loadRelatedFixes, ["related-fixes-v1"], { tags: [SEO_INDEX_TAG], revalidate: 600 });

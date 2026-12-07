@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { CATEGORIES, categoryBySlug, NOINDEX_FOLLOW, pageMetadata, questionPath } from "@/lib/seo";
+import { CATEGORIES, categoryBySlug, isIndexableHub, NOINDEX_FOLLOW, pageMetadata, questionPath } from "@/lib/seo";
 import { getSeoIndex, indexableQuestions } from "@/lib/seoQueries";
 import { timeAgo } from "@/lib/time";
 import { StatusPill } from "@/components/ui/StatusPill";
@@ -18,7 +18,14 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { category } = await params;
   const c = categoryBySlug(category);
   if (!c) return { title: "Not found", robots: NOINDEX_FOLLOW };
-  return pageMetadata({ path: `/questions/${c.slug}`, title: c.title, description: c.description });
+  // A hub is a thin page until it has enough confirmed fixes: noindex,follow below the threshold.
+  const count = indexableQuestions(await getSeoIndex(), c.size).length;
+  return pageMetadata({
+    path: `/questions/${c.slug}`,
+    title: c.title,
+    description: c.description,
+    robots: isIndexableHub(count) ? { index: true, follow: true } : NOINDEX_FOLLOW,
+  });
 }
 
 export default async function CategoryPage({ params }: Props) {
@@ -37,6 +44,11 @@ export default async function CategoryPage({ params }: Props) {
       <p className="font-mono text-sm text-link">project-lucy:~$ questions/{c.slug}</p>
       <h1 className="mt-2 text-3xl font-semibold">{c.heading}</h1>
       <p className="mt-2 max-w-2xl text-muted">{c.description}</p>
+      {questions.length > 0 && (
+        <p className="mt-2 max-w-2xl text-sm text-muted">
+          {questions.length} question{questions.length === 1 ? "" : "s"} below {questions.length === 1 ? "has" : "have"} an answer a person confirmed worked, or that earned votes from the community. Open one to see the fix.
+        </p>
+      )}
 
       <nav aria-label="Categories" className="mt-5 flex flex-wrap gap-2">
         {CATEGORIES.map((other) => (

@@ -28,6 +28,7 @@ export function AnswerCard({
   checkins = [],
   glass = null,
   proof = null,
+  fixSummary = null,
 }: {
   answer: AnswerView & { probation: boolean };
   outcomes: OutcomeView[];
@@ -44,6 +45,8 @@ export function AnswerCard({
   glass?: AnswerGlass | null;
   /** Problem Twins proof: anonymous tallies of confirmed outcomes on the current revision. */
   proof?: TwinTallies | null;
+  /** First sentence of the confirmed answer, shown as a quotable "Confirmed fix" line. */
+  fixSummary?: string | null;
 }) {
   const sealed = sealLabel(seal);
   const lines = proofLines(proof);
@@ -97,6 +100,12 @@ export function AnswerCard({
           </div>
           <VoteButton answerId={answer.id} initialVotes={answer.votes} initialVoted={viewerVoted} />
         </header>
+        {fixSummary && (
+          <p data-testid="confirmed-fix" className="border-b border-border bg-confirmed/[0.06] px-4 py-3 text-[15px] text-fg">
+            <span className="font-mono text-xs font-semibold uppercase tracking-wide text-confirmed">Confirmed fix</span>
+            <span className="mt-0.5 block">{fixSummary}</span>
+          </p>
+        )}
         <SafeMarkdown className="px-4 py-4 text-[15px] text-fg">{answer.body}</SafeMarkdown>
         {answer.attachments.length > 0 && (
           <ul className="flex flex-col gap-2 border-t border-border px-4 py-3">

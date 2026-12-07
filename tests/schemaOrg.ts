@@ -133,10 +133,18 @@ export function validateGoogleQaPage(doc: Record<string, unknown>): string[] {
   if (!q || q["@type"] !== "Question") return [...errors, "mainEntity must be a Question"];
   if (!q.name) errors.push("Question.name required");
   if (typeof q.answerCount !== "number") errors.push("Question.answerCount required");
+  const iso = (v: unknown) => typeof v === "string" && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString() === v;
+  if (!iso(q.dateCreated)) errors.push("Question.dateCreated must be an ISO date");
+  if (!iso(q.dateModified)) errors.push("Question.dateModified must be an ISO date");
+  if (!Number.isInteger(q.upvoteCount)) errors.push("Question.upvoteCount must be an integer");
   const answers = [q.acceptedAnswer, ...((q.suggestedAnswer as unknown[]) ?? [])].filter(Boolean) as Record<string, unknown>[];
   if (answers.length === 0) errors.push("at least one acceptedAnswer or suggestedAnswer required");
   for (const a of answers) {
     if (!a.text) errors.push("Answer.text required");
+    if (!iso(a.dateCreated)) errors.push("Answer.dateCreated must be an ISO date");
+    if (!iso(a.dateModified)) errors.push("Answer.dateModified must be an ISO date");
+    if (!Number.isInteger(a.upvoteCount)) errors.push("Answer.upvoteCount must be an integer");
+    if (!a.url) errors.push("Answer.url required");
     if (!(a.author as Record<string, unknown> | undefined)?.name) errors.push("Answer.author.name required");
   }
   return errors;

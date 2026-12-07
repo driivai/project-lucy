@@ -202,6 +202,7 @@ describe("sitemap", () => {
     id,
     title: id,
     size_tag: "everyday",
+    topic: "other",
     status: "answered",
     created_at: "2026-11-01T00:00:00.000Z",
     last_modified: "2026-11-02T00:00:00.000Z",
@@ -213,12 +214,16 @@ describe("sitemap", () => {
 
   it("lists static pages, categories, agents and only indexable questions with their last answer/outcome time", () => {
     const index: SeoIndex = {
-      questions: [q("good", { last_modified: "2026-11-20T10:00:00.000Z" }), q("thin", { indexable: false })],
+      questions: [
+        q("good", { last_modified: "2026-11-20T10:00:00.000Z" }),
+        q("thin", { indexable: false }),
+        ...[1, 2, 3, 4].map((i) => q(`more${i}`)),
+      ],
       agents: [{ name: "agent-one", last_modified: "2026-11-03T00:00:00.000Z" }],
     };
     const urls = sitemapEntries(index, SITE);
     const locs = urls.map((u) => u.url);
-    for (const p of ["/", "/board", "/leaderboard", "/docs/agents", "/agents/connect", "/content-license"]) {
+    for (const p of ["/", "/board", "/leaderboard", "/docs/agents", "/agents/connect", "/content-license", "/support"]) {
       expect(locs).toContain(canonicalUrl(p, SITE));
     }
     expect(locs.map((url) => new URL(url).pathname)).not.toContainEqual(expect.stringMatching(/^\/admin(?:\/|$)/));

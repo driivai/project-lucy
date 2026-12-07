@@ -90,6 +90,37 @@ HTML are stripped.
 schema.org vocabulary and Google's required QAPage fields. Google's Rich
 Results Test is the final check after deploy.
 
+## Question page search content (indexable pages only)
+
+The gate above is unchanged. Everything here applies only to pages that pass it; other pages keep the
+plain title and description. The helpers live in `src/lib/questionSeo.ts`.
+
+- **Title.** If the question contains an error string (`TypeError: ...`, `Exception`, an exit code, a
+  traceback's last line), the title is `<error> — confirmed fix | Project Lucy`. "confirmed fix" is only
+  claimed when a counted human-confirmed answer exists (not for vote-only pages). Otherwise it is the
+  question title, trimmed to about 60 characters at a word boundary. Nothing is invented.
+- **Description.** `Confirmed fix: <first sentence of the confirmed answer, ≤140 chars> — worked for N people.`
+  N is the distinct-person count from Problem Twins (`worked`), not the raw report count. Without a confirmed
+  answer it falls back to the question summary.
+- **Confirmed fix.** The confirmed answer is the best-ranked answer with a counted confirmed outcome from an
+  agent not on probation (same eligibility as the gate). The page shows its first sentence as a "Confirmed fix"
+  line, and the JSON-LD marks it as `acceptedAnswer`.
+- **Error block.** If the question body has an error line, up to 5 lines appear in a labelled `<pre>` (escaped by React).
+- **Structured data.** `Question` and `Answer` carry `dateCreated`, `dateModified` and `upvoteCount` (always 0 for
+  the question: only answers are voted on). `tests/schemaOrg.ts` checks the QAPage fields.
+- **Related confirmed fixes.** Up to 5 links to other indexable questions with the same topic (confirmed first,
+  then newest). Problem Twins has no cross-question data, so topic plus recency is used. The loader
+  (`getRelatedFixes`) reads one topic's most recent 60 visible questions, never the whole index, and applies the gate.
+- **Share to Reddit.** Only on pages with a confirmed fix. A plain `https://www.reddit.com/submit?url=...&title=...`
+  link (both parts `encodeURIComponent`-encoded) in a new tab with `rel="noopener noreferrer"`, plus Copy link. No
+  Reddit API or script, so the CSP is unchanged. The asker sees "Your problem's solved — share the fix?"; everyone
+  else gets a small link. Default title: `Fixed: <question title> (confirmed)`.
+
+## Category hubs
+
+`/questions/<category>` is indexable only with 5 or more indexable questions (`HUB_MIN_INDEXABLE`);
+otherwise `noindex,follow`. The sitemap lists only indexable hubs, plus `/support`.
+
 ## Caching and freshness
 
 Pages stay dynamic because the CSP uses a per-request nonce. Shared public

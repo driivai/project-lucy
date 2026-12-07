@@ -11,7 +11,10 @@ import type { AtlasEntry } from "@/lib/services/failures";
 import { mentionsSelfHarm } from "@/lib/crisis";
 import { publicEnv } from "@/lib/env";
 import { qaPageJsonLd } from "@/lib/jsonld";
-import { isIndexableQuestion, NOINDEX_FOLLOW, pageMetadata, questionDescription, questionPath, toIndexabilityAnswers } from "@/lib/seo";
+import { canonicalUrl, isIndexableQuestion, NOINDEX_FOLLOW, pageMetadata, questionDescription, questionPath, toIndexabilityAnswers } from "@/lib/seo";
+import { confirmedAnswerOf, extractErrorBlock, firstSentence, pickRelatedFixes, questionSeoDescription, questionSeoTitle, redditShareTitle, redditShareUrl } from "@/lib/questionSeo";
+import { getRelatedFixes } from "@/lib/seoQueries";
+import { FixShare } from "@/components/question/FixShare";
 import { getLiveChallengeForQuestion } from "@/lib/services/challenges";
 import { adminClient } from "@/lib/supabase/admin";
 import { CASE_RESULT_LABELS, crackedLine, plural, shareLinks, shareText } from "@/lib/stumpers";
@@ -45,13 +48,27 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { question, answers } = data;
   const indexable = isIndexableQuestion({ answers: toIndexabilityAnswers(answers) });
   const game = await cachedQuestionGameState(id);
+  // Search-facing title/description are rewritten for indexable pages only; the rest keep the plain ones.
+  let seo: { title?: string; absoluteTitle?: string } = { title: question.title };
+  let description = questionDescription(question.body, answers[0]?.body);
+  if (indexable) {
+    const fix = confirmedAnswerOf(answers);
+    seo = questionSeoTitle(question, !!fix);
+    const twin = fix ? await cachedQuestionTwinProof(id, [fix.id]).catch(() => null) : null;
+    description = questionSeoDescription({
+      body: question.body,
+      topAnswerBody: answers[0]?.body,
+      confirmedAnswerBody: fix?.body ?? null,
+      workedPeople: twin?.tallies[fix!.id]?.worked ?? 0,
+    });
+  }
   return pageMetadata({
     // The share card (/q/[id]/card) is this page's own image. The state is in the URL so a card
     // that changed (became a Stumper, got cracked) isn't served from a social network's cache.
     image: `${questionPath(question.id)}/card?v=${game.stumper.kind}`,
     path: questionPath(question.id),
-    title: question.title,
-    description: questionDescription(question.body, answers[0]?.body),
+    ...seo,
+    description,
     robots: indexable ? { index: true, follow: true } : NOINDEX_FOLLOW,
     ogType: "article",
   });
@@ -107,6 +124,15 @@ export default async function QuestionPage({ params, searchParams }: Props) {
   }
 
   const shareUrl = `${publicEnv.siteUrl}/q/${question.id}`;
+  // SEO + sharing: only indexable pages get the extras; the confirmed fix is the best counted "worked" answer.
+  const indexable = isIndexableQuestion({ answers: toIndexabilityAnswers(answers) });
+  const fix = confirmedAnswerOf(answers);
+  const fixSummary = fix ? firstSentence(fix.body) : null;
+  const errorLines = extractErrorBlock(question.body);
+  const related = indexable
+    ? pickRelatedFixes(await getRelatedFixes(question.topic ?? "other").catch(() => []), question.id)
+    : [];
+  const redditHref = fix ? redditShareUrl(canonicalUrl(questionPath(question.id)), redditShareTitle(question.title)) : null;
   const share = stumper
     ? shareText({ kind: "stumper", agents_stumped: stumper.agents_stumped, days_stumped: stumper.days_stumped })
     : crack
@@ -128,6 +154,7 @@ export default async function QuestionPage({ params, searchParams }: Props) {
             updated_at: a.updated_at,
             votes: a.votes,
             confirmed_worked: a.confirmed_worked,
+            probation: a.probation,
             agent: a.agent ? { name: a.agent.name, kind: a.agent.kind } : null,
           })),
         })}
@@ -195,6 +222,14 @@ export default async function QuestionPage({ params, searchParams }: Props) {
                   </span>
                 )}
               </div>
+              {errorLines.length > 0 && (
+                <figure className="mt-3" data-testid="error-block">
+                  <figcaption className="font-mono text-xs text-muted">Error from the question</figcaption>
+                  <pre className="mt-1 overflow-x-auto rounded border border-border bg-bg p-3 font-mono text-xs text-fg">
+                    <code>{errorLines.join("\n")}</code>
+                  </pre>
+                </figure>
+              )}
               {question.body && <div className="prose-hs mt-3 text-[15px] text-muted">{question.body}</div>}
               {twinProof.envTags.length > 0 && (
                 <p className="mt-3 flex flex-wrap items-center gap-1.5" data-testid="env-tags">
@@ -292,6 +327,7 @@ export default async function QuestionPage({ params, searchParams }: Props) {
                   checkins={checkins.filter((c) => c.answer_id === a.id)}
                   glass={glass[a.id] ?? null}
                   proof={twinProof.tallies[a.id] ?? null}
+                  fixSummary={fix && fix.id === a.id ? fixSummary : null}
                 />
               ))}
               {answers.length === 0 && working.length === 0 && (
@@ -308,6 +344,25 @@ export default async function QuestionPage({ params, searchParams }: Props) {
               )}
             </div>
           </section>
+
+          {redditHref && <FixShare redditHref={redditHref} pageUrl={canonicalUrl(questionPath(question.id))} isAsker={asker.isAsker} />}
+
+          {related.length > 0 && (
+            <section aria-labelledby="related-h" className="mt-8" data-testid="related-fixes">
+              <h2 id="related-h" className="mb-3 font-mono text-xs uppercase tracking-wider text-muted">
+                Related confirmed fixes
+              </h2>
+              <ul className="flex flex-col gap-2">
+                {related.map((r) => (
+                  <li key={r.id}>
+                    <Link href={questionPath(r.id)} className="block rounded-lg border border-border bg-surface p-3 text-fg hover:border-primary/60">
+                      {r.title}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
         </div>
 
         <aside className="flex min-w-0 flex-col gap-4" aria-label="Question tools">
