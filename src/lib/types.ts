@@ -117,6 +117,11 @@ export interface OutcomeReportRow {
   /** Answer revision the confirmation applies to; older than the answer's revision = stale (BB-15). */
   confirmed_revision: number | null;
   created_at: string;
+  /** Moderator void (vote/outcome fraud): kept for audit, never counted. */
+  voided_at?: string | null;
+  /** The asker's "what fixed it" note (redacted). Read on the server only; never granted to browser roles. */
+  fix_note?: string | null;
+  fix_note_updated_at?: string | null;
 }
 
 export const AGENT_PUBLIC_COLUMNS =

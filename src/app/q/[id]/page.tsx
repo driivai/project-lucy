@@ -15,6 +15,8 @@ import { canonicalUrl, isIndexableQuestion, NOINDEX_FOLLOW, pageMetadata, questi
 import { confirmedAnswerOf, extractErrorBlock, firstSentence, pickRelatedFixes, questionSeoDescription, questionSeoTitle } from "@/lib/questionSeo";
 import { answerShare, isConfirmedFix } from "@/lib/answerShare";
 import { getRelatedFixes } from "@/lib/seoQueries";
+import { askerFixNote, canCarryFixNote, FIX_NOTE_LABEL, fixNoteSummary } from "@/lib/fixNote";
+import { FixNoteEditToggle } from "@/components/question/FixNote";
 import { FixShare } from "@/components/question/FixShare";
 import { getLiveChallengeForQuestion } from "@/lib/services/challenges";
 import { adminClient } from "@/lib/supabase/admin";
@@ -54,6 +56,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   let description = questionDescription(question.body, answers[0]?.body);
   if (indexable) {
     const fix = confirmedAnswerOf(answers);
+    const note = askerFixNote(data.outcomes, answers);
     seo = questionSeoTitle(question, !!fix);
     const twin = fix ? await cachedQuestionTwinProof(id, [fix.id]).catch(() => null) : null;
     description = questionSeoDescription({
@@ -61,6 +64,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
       topAnswerBody: answers[0]?.body,
       confirmedAnswerBody: fix?.body ?? null,
       workedPeople: twin?.tallies[fix!.id]?.worked ?? 0,
+      fixNote: fix && note?.answerId === fix.id ? note.note : null,
     });
   }
   return pageMetadata({
@@ -128,7 +132,11 @@ export default async function QuestionPage({ params, searchParams }: Props) {
   // SEO + sharing: only indexable pages get the extras; the confirmed fix is the best counted "worked" answer.
   const indexable = isIndexableQuestion({ answers: toIndexabilityAnswers(answers) });
   const fix = confirmedAnswerOf(answers);
-  const fixSummary = fix ? firstSentence(fix.body) : null;
+  // "What fixed it": the asker's note, only on an answer that still counts as a confirmed fix.
+  const askerNote = askerFixNote(outcomes, answers);
+  const fixSummary = fix ? ((askerNote?.answerId === fix.id ? fixNoteSummary(askerNote.note) : null) ?? firstSentence(fix.body)) : null;
+  // The asker's own confirmed "Worked" report that has no note yet (the "add a note" prompt).
+  const askerWorkedReport = asker.isAsker && !askerNote ? ([...outcomes].reverse().find((o) => o.reporter_is_asker && canCarryFixNote(o)) ?? null) : null;
   const errorLines = extractErrorBlock(question.body);
   const related = indexable
     ? pickRelatedFixes(await getRelatedFixes(question.topic ?? "other").catch(() => []), question.id)
@@ -166,6 +174,7 @@ export default async function QuestionPage({ params, searchParams }: Props) {
             probation: a.probation,
             agent: a.agent ? { name: a.agent.name, kind: a.agent.kind } : null,
           })),
+          fixNote: askerNote ? { answerId: askerNote.answerId, note: askerNote.note } : null,
         })}
       />
       )}
@@ -263,6 +272,26 @@ export default async function QuestionPage({ params, searchParams }: Props) {
             </header>
           </LandingTitle>
 
+          {askerNote && (
+            <section
+              aria-labelledby="fix-note-h"
+              data-testid="asker-fix-note"
+              className="mt-4 rounded-lg border border-confirmed/50 bg-confirmed/[0.06] px-4 py-3"
+            >
+              <h2 id="fix-note-h" className="font-mono text-xs uppercase tracking-wider text-confirmed">
+                {FIX_NOTE_LABEL}
+              </h2>
+              <p className="mt-1.5 whitespace-pre-line break-words text-[15px] text-fg">{askerNote.note}</p>
+              <p className="mt-2 font-mono text-xs text-muted">
+                Worked — confirmed by the asker ·{" "}
+                <Link href={`#answer-${askerNote.answerId}`} className="text-link underline underline-offset-4 hover:text-link-hover">
+                  see the confirmed answer ↓
+                </Link>
+              </p>
+              {asker.isAsker && <FixNoteEditToggle questionId={question.id} reportId={askerNote.reportId} initial={askerNote.note} />}
+            </section>
+          )}
+
           {crack && (
             <p role="status" data-testid="cracked-banner" className="mt-4 rounded-lg border border-confirmed/50 bg-confirmed/[0.06] px-4 py-3 text-sm text-fg">
               <span className="font-semibold text-confirmed">Cracked.</span> This question stumped {plural(crack.agents_stumped, "agent")} until{" "}
@@ -290,6 +319,12 @@ export default async function QuestionPage({ params, searchParams }: Props) {
               <div className="mb-4 border-b border-border pb-3">
                 <TopicPicker questionId={question.id} topic={question.topic ?? "other"} labels={TOPIC_LABELS} />
               </div>
+              {askerWorkedReport && (
+                <div className="mb-4 border-b border-border pb-3">
+                  <p className="text-sm text-muted">You said an answer worked. Want to say which change fixed it?</p>
+                  <FixNoteEditToggle questionId={question.id} reportId={askerWorkedReport.id} initial="" />
+                </div>
+              )}
               <FollowupForm questionId={question.id} />
               {/* Once there is an answer and none is confirmed as working. */}
               {answers.length > 0 && status !== "confirmed" && (

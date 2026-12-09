@@ -36,6 +36,8 @@ const TYPES: Record<string, TypeDef> = {
       about: ["Thing"],
       mainEntity: ["Thing"],
       interactionStatistic: ["InteractionCounter"],
+      comment: ["Comment"],
+      commentCount: ["Integer"],
     },
   },
   WebPage: { parent: "CreativeWork", props: { breadcrumb: ["Text"] } },

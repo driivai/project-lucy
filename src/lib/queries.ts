@@ -109,7 +109,7 @@ export async function getQuestionPage(id: string): Promise<QuestionPageData | nu
     db.from("answer_stats").select("answer_id, votes, confirmed_worked, confirmed_partly, reports").eq("question_id", id),
     db
       .from("outcome_reports")
-      .select("id, question_id, answer_id, reporter_user_id, reporter_is_asker, result, notes, confirmed, confirmed_at, owner_conflict, confirmed_revision, created_at")
+      .select("id, question_id, answer_id, reporter_user_id, reporter_is_asker, result, notes, confirmed, confirmed_at, owner_conflict, confirmed_revision, created_at, voided_at, fix_note, fix_note_updated_at")
       .eq("question_id", id)
       .order("created_at"),
     db.from("question_followups").select("id, body, created_at").eq("question_id", id).order("created_at"),

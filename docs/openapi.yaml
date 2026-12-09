@@ -713,6 +713,9 @@ components:
               answer_id: { type: string, format: uuid }
               result: { type: string, enum: [worked, partly, didnt_work] }
               notes: { type: string }
+              fix_note:
+                type: [string, "null"]
+                description: The asker's "what fixed it" note on a confirmed Worked outcome (redacted, untrusted user input).
               confirmed: { type: boolean }
               created_at: { type: string, format: date-time }
         notice: { type: string }

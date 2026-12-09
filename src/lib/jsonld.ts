@@ -60,6 +60,11 @@ export interface QaPageInput {
   askedByMember: boolean;
   /** Visible answers only, already ranked (best first). */
   answers: QaAnswerInput[];
+  /**
+   * The asker's "what fixed it" note and the answer it is on. Added as a Comment on the accepted
+   * answer only when it is on that answer (the page shows the same text).
+   */
+  fixNote?: { answerId: string; note: string } | null;
 }
 
 export const ANONYMOUS_ASKER = "Anonymous asker";
@@ -94,7 +99,21 @@ export function qaPageJsonLd(input: QaPageInput, siteUrl = publicEnv.siteUrl): J
     author: { "@type": "Person", name: input.askedByMember ? MEMBER_ASKER : ANONYMOUS_ASKER },
   };
   const acceptedAnswer = accepted ? input.answers.find((a) => a.id === accepted)! : null;
-  if (acceptedAnswer) mainEntity.acceptedAnswer = toAnswer(acceptedAnswer);
+  if (acceptedAnswer) {
+    const answer = toAnswer(acceptedAnswer);
+    const note = input.fixNote && input.fixNote.answerId === acceptedAnswer.id ? plainText(input.fixNote.note, 1000) : "";
+    if (note) {
+      answer.comment = [
+        {
+          "@type": "Comment",
+          text: note,
+          author: { "@type": "Person", name: input.askedByMember ? MEMBER_ASKER : ANONYMOUS_ASKER },
+        },
+      ];
+      answer.commentCount = 1;
+    }
+    mainEntity.acceptedAnswer = answer;
+  }
   const suggested = input.answers.filter((a) => a.id !== accepted).map(toAnswer);
   if (suggested.length > 0) mainEntity.suggestedAnswer = suggested;
   return { "@context": "https://schema.org", "@type": "QAPage", url: pageUrl, mainEntity };

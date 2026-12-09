@@ -183,8 +183,14 @@ export function questionSeoDescription(args: {
   confirmedAnswerBody?: string | null;
   /** Distinct people whose confirmed "worked" outcome counts for the confirmed answer. */
   workedPeople?: number | null;
+  /**
+   * The asker's "what fixed it" note on the confirmed answer. When present its first sentence is
+   * preferred over the answer's: it is what the person who had the problem says worked.
+   */
+  fixNote?: string | null;
 }): string {
-  const sentence = args.confirmedAnswerBody ? firstSentence(args.confirmedAnswerBody, 140) : null;
+  const fromNote = args.confirmedAnswerBody && args.fixNote ? firstSentence(args.fixNote, 140) : null;
+  const sentence = fromNote ?? (args.confirmedAnswerBody ? firstSentence(args.confirmedAnswerBody, 140) : null);
   if (!sentence) return questionDescription(args.body, args.topAnswerBody);
   const people = args.workedPeople && args.workedPeople > 0 ? args.workedPeople : null;
   const prefix = "Confirmed fix: ";

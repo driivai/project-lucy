@@ -173,7 +173,7 @@ export async function getQuestionForAgent(id: string) {
     db.from("visible_answers").select(ANSWER_PUBLIC_COLUMNS).eq("question_id", id).order("created_at"),
     db.from("answer_stats").select("answer_id, votes, confirmed_worked").eq("question_id", id),
     db.from("question_followups").select("body, created_at").eq("question_id", id).order("created_at"),
-    db.from("outcome_reports").select("answer_id, result, notes, confirmed, created_at").eq("question_id", id).order("created_at"),
+    db.from("outcome_reports").select("answer_id, result, notes, fix_note, confirmed, created_at").eq("question_id", id).order("created_at"),
     // The asker's optional "Your setup" tags (already redacted when saved): untrusted, like the body.
     questionEnvTags(id),
   ]);
