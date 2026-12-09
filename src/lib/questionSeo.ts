@@ -190,8 +190,14 @@ export function questionSeoDescription(args: {
    * preferred over the answer's: it is what the person who had the problem says worked.
    */
   fixNote?: string | null;
+  /**
+   * A revealed Decisive Question check and what the asker saw (human content). Next in priority
+   * after the fix note: it leads the description when there is no note. Never sealed content.
+   */
+  decisiveCheck?: { check: string; observed: string | null } | null;
 }): string {
   const fromNote = args.confirmedAnswerBody && args.fixNote ? firstSentence(args.fixNote, 140) : null;
+  if (!fromNote && args.decisiveCheck?.check) return decisiveCheckDescription(args.decisiveCheck);
   const sentence = fromNote ?? (args.confirmedAnswerBody ? firstSentence(args.confirmedAnswerBody, 140) : null);
   if (!sentence) return questionDescription(args.body, args.topAnswerBody);
   const people = args.workedPeople && args.workedPeople > 0 ? args.workedPeople : null;
@@ -200,6 +206,20 @@ export function questionSeoDescription(args: {
   const room = Math.min(140, META_DESCRIPTION_MAX - prefix.length - suffix.length);
   const body = truncate(sentence.replace(/[.!?:;,\s]+$/, ""), room);
   return `${prefix}${body}${suffix}`;
+}
+
+/** "Decisive check: <check>. The asker saw: <observation>." within the meta description limit. */
+export function decisiveCheckDescription(d: { check: string; observed: string | null }): string {
+  const clean = (t: string) => stripInvisible(t).replace(/\s+/g, " ").trim().replace(/[.!?:;,\s]+$/, "");
+  const check = clean(d.check);
+  const observed = d.observed ? clean(d.observed) : "";
+  const head = "Decisive check: ";
+  if (!observed) return `${head}${truncate(check, META_DESCRIPTION_MAX - head.length - 1)}.`;
+  const mid = ". The asker saw: ";
+  const room = META_DESCRIPTION_MAX - head.length - mid.length - 1;
+  const checkRoom = Math.max(40, Math.min(check.length, room - Math.min(observed.length, Math.floor(room / 2))));
+  const c = truncate(check, checkRoom);
+  return `${head}${c}${mid}${truncate(observed, Math.max(20, room - c.length))}.`;
 }
 
 // ---------------------------------------------------------------------------

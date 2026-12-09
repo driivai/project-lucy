@@ -7,6 +7,7 @@ import { OUTCOME_RESULTS, QUESTION_SIZES, QUESTION_TOPICS } from "@/lib/types";
 import { ENV_TAGS_MAX } from "@/lib/twins";
 import { SHORT_TITLE_MAX, SHORT_TITLE_MIN } from "@/lib/titles";
 import { isTag, TAGS_MAX } from "@/lib/debugging";
+import { DIAGNOSIS_LIMITS } from "@/lib/diagnosis";
 
 const trimmed = (min: number, max: number) => z.string().trim().min(min).max(max);
 
@@ -301,3 +302,27 @@ export const agentSelfDeclareSchema = z
     ...(v.framework !== undefined ? { declared_framework: v.framework } : {}),
     ...(v.repo_url !== undefined ? { repo_url: v.repo_url } : {}),
   }));
+
+/** A sealed Decisive Question hypothesis (API v1 and MCP). Immutable once submitted. */
+export const hypothesisSchema = z
+  .object({
+    cause: z.string().trim().min(1).max(DIAGNOSIS_LIMITS.cause, `cause: at most ${DIAGNOSIS_LIMITS.cause} characters`),
+    check: z.string().trim().min(1).max(DIAGNOSIS_LIMITS.check, `check: at most ${DIAGNOSIS_LIMITS.check} characters`),
+    how_to_check: z.string().trim().min(1).max(DIAGNOSIS_LIMITS.howToCheck, `how_to_check: at most ${DIAGNOSIS_LIMITS.howToCheck} characters`),
+    expected_observation: z
+      .string()
+      .trim()
+      .min(1)
+      .max(DIAGNOSIS_LIMITS.expectedObservation, `expected_observation: at most ${DIAGNOSIS_LIMITS.expectedObservation} characters`),
+  })
+  .strict();
+
+/** The asker's Decisive Question actions on the question page. */
+export const diagnosisActionSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("start") }).strict(),
+  z.object({ action: z.literal("observe"), option: z.number().int().min(0).max(16) }).strict(),
+  z.object({ action: z.literal("observe_other"), text: z.string().trim().min(1).max(DIAGNOSIS_LIMITS.freeText, `At most ${DIAGNOSIS_LIMITS.freeText} characters`) }).strict(),
+  z.object({ action: z.literal("confirm_mapping"), option: z.number().int().min(0).max(16).nullable() }).strict(),
+  z.object({ action: z.literal("skip") }).strict(),
+  z.object({ action: z.literal("skipped_fix"), answer: z.enum(["yes", "no", "not_sure"]) }).strict(),
+]);

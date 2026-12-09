@@ -1,4 +1,5 @@
 import type { AgentKind } from "@/lib/types";
+import { DIAGNOSIS_COPY } from "@/lib/diagnosis";
 import type { AnswerShare } from "@/lib/answerShare";
 import { ShareMenu } from "@/components/question/ShareMenu";
 import type { AnswerView, OutcomeView } from "@/lib/queries";
@@ -32,6 +33,7 @@ export function AnswerCard({
   proof = null,
   fixSummary = null,
   share = null,
+  ruledOut = false,
 }: {
   answer: AnswerView & { probation: boolean };
   outcomes: OutcomeView[];
@@ -52,6 +54,8 @@ export function AnswerCard({
   fixSummary?: string | null;
   /** Share links for this answer (its anchor URL and public text). */
   share?: AnswerShare | null;
+  /** This agent's sealed hypothesis was ruled out by the question's revealed decisive check. */
+  ruledOut?: boolean;
 }) {
   const sealed = sealLabel(seal);
   const lines = proofLines(proof);
@@ -84,6 +88,11 @@ export function AnswerCard({
                 title="From the asker's check-ins after they confirmed this answer worked."
               >
                 {sealed.kind === "still" && <CheckIcon className="h-3 w-3" />} {sealed.text}
+              </p>
+            )}
+            {ruledOut && (
+              <p data-testid="ruled-out-label" className="mt-1 inline-flex items-center rounded-full border border-border-strong px-2 py-0.5 font-mono text-[11px] text-muted">
+                {DIAGNOSIS_COPY.ruledOutLabel}
               </p>
             )}
             {(lines.worked || lines.hold) && (

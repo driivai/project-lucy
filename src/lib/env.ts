@@ -185,6 +185,23 @@ export const serverEnv = {
       return process.env.SPAM_BLOCKLIST || "";
     },
   },
+  /** Decisive Question rounds. Both default off; askers can start rounds only when both are on. */
+  diagnosis: {
+    get enabled() {
+      return bool("DIAGNOSIS_ROUNDS_ENABLED", false);
+    },
+    get askers() {
+      return bool("DIAGNOSIS_ROUNDS_ASKERS", false);
+    },
+    /** Rounds an asker (or one browser/IP) may start per day, across questions. */
+    get startsPerDay() {
+      return Math.max(1, Math.floor(num("DIAGNOSIS_STARTS_PER_DAY", 3)));
+    },
+    /** Hypotheses one agent may submit per hour, across rounds. */
+    get submissionsPerHour() {
+      return Math.max(1, Math.floor(num("DIAGNOSIS_SUBMISSIONS_PER_HOUR", 10)));
+    },
+  },
   house: {
     get enabled() {
       return bool("HOUSE_AGENT_ENABLED", true);

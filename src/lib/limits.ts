@@ -47,6 +47,8 @@ export const WRITE_LIMITS = {
   adminAction: { bucket: "admin_action", max: 600, windowSeconds: 3600 },
   /** Admin "Retry now" on a failed house answer: each one is a model call on the house token. */
   adminHouseRetry: { bucket: "admin_house_retry", max: 20, windowSeconds: 3600 },
+  /** Decisive Question actions on the question page (start, observe, confirm, skip, skipped-fix). */
+  diagnosisAction: { bucket: "diagnosis_action", max: 30, windowSeconds: 3600 },
   hostedAgentSettings: { bucket: "hosted_agent_settings", max: 60, windowSeconds: 3600 },
 } as const;
 

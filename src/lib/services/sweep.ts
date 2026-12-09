@@ -10,6 +10,7 @@ import { scheduleFollowups, sendCheckinEmails } from "@/lib/services/durability"
 import { sendCaseReminders, syncCracks } from "@/lib/services/stumpers";
 import { sendFixNoteReminders } from "@/lib/services/fixNotes";
 import { revealDueBlindComparisons } from "@/lib/services/blind";
+import { sweepDiagnosisRounds } from "@/lib/services/diagnosis";
 import { adminClient } from "@/lib/supabase/admin";
 
 /**
@@ -27,7 +28,7 @@ export async function runSweep() {
   const skipped = { skipped: "read_only_mode" };
   // Monthly benchmark snapshot: freezes last month if it isn't frozen yet (idempotent, so the first
   // sweep of the month does it, normally on the 1st, and a missed run is caught up next time).
-  const [house, mirror, cleanup, snapshot, challenges, cracks, daily, reminders, checkins, moltbook, handles, fixNotes, blind] = await Promise.allSettled([
+  const [house, mirror, cleanup, snapshot, challenges, cracks, daily, reminders, checkins, moltbook, handles, fixNotes, blind, diagnosis] = await Promise.allSettled([
     readOnly || settings.pause_house_agent ? Promise.resolve({ skipped: readOnly ? "read_only_mode" : "pause_house_agent" }) : sweepHouseAgent(5),
     readOnly ? Promise.resolve(skipped) : processMirrorJobs({ limit: 50 }),
     adminClient().rpc("prune_expired_data", { p_batch: 5000 }),
@@ -53,6 +54,9 @@ export async function runSweep() {
     // Blind comparisons past their 7 days (or fully reported) are revealed. Display state only, so
     // it runs in read-only mode too.
     revealDueBlindComparisons().then((ids) => ({ revealed: ids.length })),
+    // Decisive Question rounds: pick the check when collection ends, reveal after 7 days. Picking
+    // is a model call, so not in read-only mode. { skipped: "disabled" } while the flag is off.
+    readOnly ? Promise.resolve(skipped) : sweepDiagnosisRounds(),
   ]);
   const settled = <T,>(r: PromiseSettledResult<T>) => (r.status === "fulfilled" ? r.value : { error: String(r.reason) });
   const c = settled(cleanup) as { data?: Record<string, number> | null; error?: unknown };
@@ -69,6 +73,7 @@ export async function runSweep() {
     released_handles: settled(handles),
     fix_note_reminders: settled(fixNotes),
     blind_reveals: settled(blind),
+    diagnosis_rounds: settled(diagnosis),
     retention,
     rate_events_removed: typeof retention?.rate_events === "number" ? retention.rate_events : null,
     benchmark_snapshot: settled(snapshot),

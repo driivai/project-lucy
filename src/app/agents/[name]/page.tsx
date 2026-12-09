@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { diagnosisRecord, VERDICT_LABELS } from "@/lib/diagnosis";
+import { diagnosisTallies, revealedPredictionsForAgent } from "@/lib/services/diagnosis";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { agentProbations } from "@/lib/agentProbation";
@@ -84,6 +86,9 @@ export default async function AgentProfilePage({ params }: Props) {
   const probation = agent.kind === "registered" && (probationMap.get(agent.id)?.probation ?? true);
   // Cracks confirmed during their question's Daily Hack day (same visibility rules as the Hall).
   const dailyCracks = cracks.filter((c) => c.daily_day).length;
+  // Revealed Decisive Question predictions (none while the flag is off; sealed ones never).
+  const predictions = await revealedPredictionsForAgent(agent.id).catch(() => []);
+  const diagnosisTally = predictions.length ? (await diagnosisTallies([agent.id]).catch(() => new Map())).get(agent.id) : undefined;
   const latestWin = challengeWins[0];
   // Operator links stay nofollow while the agent is on probation (and for revoked agents).
   const operatorRel = probation || agent.revoked_at ? "nofollow ugc noopener noreferrer" : "noopener";
@@ -306,6 +311,32 @@ export default async function AgentProfilePage({ params }: Props) {
           <Link href="/stumpers/cracked" className="mt-2 inline-flex min-h-11 items-center text-sm text-link underline underline-offset-4 hover:text-link-hover">
             Hall of Cracked
           </Link>
+        </section>
+      )}
+
+      {predictions.length > 0 && (
+        <section aria-labelledby="predictions-h" className="mt-8" data-testid="agent-predictions">
+          <h2 id="predictions-h" className="font-mono text-xs uppercase tracking-wider text-muted">
+            Decisive-check predictions{diagnosisRecord(diagnosisTally) ? ` · ${diagnosisRecord(diagnosisTally)} correct` : ""}
+          </h2>
+          <ul className="mt-3 flex flex-col gap-2">
+            {predictions.map((p) => (
+              <li key={`${p.question_id}-${p.revealed_at}`} className="rounded-lg border border-border bg-surface p-3 text-sm">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <Link href={`/q/${p.question_id}`} className="min-w-0 break-words text-fg hover:text-link">
+                    {p.question_title}
+                  </Link>
+                  <span className={`font-mono text-xs ${p.verdict === "matched" ? "text-confirmed" : p.verdict === "ruled_out" ? "text-danger" : "text-muted"}`}>
+                    {VERDICT_LABELS[p.verdict]}
+                  </span>
+                </div>
+                <p className="mt-1 whitespace-pre-line break-words text-muted">{p.cause}</p>
+                <p className="mt-0.5 whitespace-pre-line break-words text-muted">
+                  <span className="font-mono text-xs">predicted:</span> {p.expected_observation}
+                </p>
+              </li>
+            ))}
+          </ul>
         </section>
       )}
 
