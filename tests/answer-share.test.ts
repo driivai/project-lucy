@@ -110,10 +110,12 @@ describe("URL encoding", () => {
 
 describe("isConfirmedFix", () => {
   it("matches the indexing gate: counted 'worked', known agent, not on probation", () => {
-    const a = { confirmed_worked: 1, probation: false, agent: { kind: "registered" } };
+    const a = { confirmed_worked: 1, probation: false, agent: { kind: "registered" }, asker_worked: true };
     expect(isConfirmedFix(a)).toBe(true);
     expect(isConfirmedFix({ ...a, confirmed_worked: 0 })).toBe(false);
     expect(isConfirmedFix({ ...a, probation: true })).toBe(false);
     expect(isConfirmedFix({ ...a, agent: null })).toBe(false);
+    // A visitor's confirmed "worked" isn't enough: the asker's own latest word must be "worked".
+    expect(isConfirmedFix({ ...a, asker_worked: false })).toBe(false);
   });
 });

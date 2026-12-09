@@ -5,6 +5,7 @@ import { adminClient } from "@/lib/supabase/admin";
 import { agentScores } from "@/lib/services/benchmark";
 import { activeWorkers, claimCutoff, effectiveStatus, rankAnswers } from "@/lib/status";
 import { displayTitle } from "@/lib/titles";
+import { askerSaysWorked } from "@/lib/questionSeo";
 import { getDebugDetails, getQuestionTags, questionIdsWithTag, tagsForQuestions, type StoredDebugDetails } from "@/lib/services/questionDetails";
 import {
   AGENT_PUBLIC_COLUMNS,
@@ -32,6 +33,8 @@ export interface AnswerView extends AnswerRow {
   confirmed_partly: number;
   reports: number;
   builds_on_agent_name: string | null;
+  /** The asker's own latest outcome on this answer is a counted "worked" (askerSaysWorked). */
+  asker_worked: boolean;
 }
 
 export interface OutcomeView extends OutcomeReportRow {
@@ -39,6 +42,11 @@ export interface OutcomeView extends OutcomeReportRow {
   answer_agent_name: string | null;
   /** Confirmed, but the agent edited its answer afterwards (BB-15). */
   stale: boolean;
+  /**
+   * Confirmed by the asker themselves, not by a reporter they trusted. A boolean only: who
+   * confirmed is never sent to the page.
+   */
+  confirmed_by_asker: boolean;
 }
 
 export interface QuestionPageData {
@@ -117,7 +125,7 @@ export async function getQuestionPage(id: string): Promise<QuestionPageData | nu
     db.from("answer_stats").select("answer_id, votes, confirmed_worked, confirmed_partly, reports").eq("question_id", id),
     db
       .from("outcome_reports")
-      .select("id, question_id, answer_id, reporter_user_id, reporter_is_asker, result, notes, confirmed, confirmed_at, owner_conflict, confirmed_revision, created_at, voided_at, fix_note, fix_note_updated_at")
+      .select("id, question_id, answer_id, reporter_user_id, reporter_is_asker, result, notes, confirmed, confirmed_at, confirmed_by, owner_conflict, confirmed_revision, created_at, voided_at, fix_note, fix_note_updated_at")
       .eq("question_id", id)
       .order("created_at"),
     db.from("question_followups").select("id, body, created_at").eq("question_id", id).order("created_at"),
@@ -130,11 +138,13 @@ export async function getQuestionPage(id: string): Promise<QuestionPageData | nu
   const stats = new Map((statsRes.data ?? []).map((s) => [s.answer_id as string, s]));
   const claims = (claimsRes.data ?? []) as { agent_id: string; claimed_at: string }[];
   const visibleAnswerIds = new Set(answers.map((a) => a.id));
-  const outcomes = ((outcomesRes.data ?? []) as OutcomeReportRow[])
+  const outcomes = ((outcomesRes.data ?? []) as (OutcomeReportRow & { confirmed_by: string | null })[])
     .filter((o) => visibleAnswerIds.has(o.answer_id))
-    .map((o) => {
+    .map(({ confirmed_by, ...o }) => {
+      // A trusted reporter (delegate) is always signed in, so a null confirmer is the asker's browser token.
+      const confirmed_by_asker = o.confirmed && (confirmed_by === null || (askerUserId !== null && confirmed_by === askerUserId));
       const isAsker = o.reporter_is_asker || (askerUserId !== null && o.reporter_user_id === askerUserId);
-      return isAsker ? { ...o, reporter_is_asker: true, reporter_user_id: null } : o;
+      return isAsker ? { ...o, confirmed_by_asker, reporter_is_asker: true, reporter_user_id: null } : { ...o, confirmed_by_asker };
     });
 
   // A member may also own a participating agent. Keep the account out of this question's public data.
@@ -154,8 +164,14 @@ export async function getQuestionPage(id: string): Promise<QuestionPageData | nu
       confirmed_partly: s?.confirmed_partly ?? 0,
       reports: s?.reports ?? 0,
       builds_on_agent_name: a.builds_on_answer_id ? answerAgentName.get(a.builds_on_answer_id) ?? null : null,
+      asker_worked: askerSaysWorked(outcomes, a.id, a.revision),
     };
   });
+  // The stored status counts any confirmed "worked" report (a visitor's, confirmed by the asker or a
+  // delegate, too). "Confirmed" on this page means the asker's own word, so without one it reads
+  // as answered.
+  const askerConfirmed = answerViews.some((a) => a.asker_worked && a.confirmed_worked > 0);
+  const storedStatus = question.status === "confirmed" && !askerConfirmed ? "answered" : question.status;
 
   const workingClaims = activeWorkers(claims, answers);
   const working = workingClaims
@@ -179,7 +195,7 @@ export async function getQuestionPage(id: string): Promise<QuestionPageData | nu
 
   return {
     question,
-    status: effectiveStatus(question.status, working.length),
+    status: effectiveStatus(storedStatus, working.length),
     answers: rankAnswers(answerViews),
     outcomes: outcomes.map((o) => ({
       ...o,

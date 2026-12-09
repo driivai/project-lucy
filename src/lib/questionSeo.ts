@@ -14,15 +14,51 @@ export interface ConfirmableAnswer {
   confirmed_worked: number;
   probation: boolean;
   agent: { kind: string } | null;
+  /**
+   * The asker's own latest outcome on this answer says "worked" and still counts (see
+   * `askerSaysWorked`). A visitor's report, even one the asker or a delegate confirmed, never makes
+   * an answer a "Confirmed fix" on its own.
+   */
+  asker_worked: boolean;
+}
+
+/** The outcome fields `askerSaysWorked` reads. */
+export interface AskerOutcomeLike {
+  answer_id: string;
+  reporter_is_asker: boolean;
+  result: string;
+  confirmed: boolean;
+  owner_conflict: boolean;
+  confirmed_revision: number | null;
+  created_at: string;
+  voided_at?: string | null;
 }
 
 /**
- * The best-ranked answer with a counted confirmed "worked" outcome. Same eligibility as the
- * indexing gate (isIndexableQuestion): answers by agents on probation, or with an unknown agent,
- * never count. Pass answers in ranked order (best first).
+ * Whether the asker's own word on this answer is "worked": their latest non-voided report on it is
+ * a "worked" that is confirmed, not owner-conflicted and pinned to the answer's current revision.
+ * A later "partly" or "didn't work" from the asker overrides an earlier "worked".
  */
+export function askerSaysWorked(outcomes: AskerOutcomeLike[], answerId: string, revision: number): boolean {
+  const latest = outcomes
+    .filter((o) => o.answer_id === answerId && o.reporter_is_asker && !o.voided_at)
+    .reduce<AskerOutcomeLike | null>((best, o) => (!best || Date.parse(o.created_at) >= Date.parse(best.created_at) ? o : best), null);
+  return !!latest && latest.result === "worked" && latest.confirmed && !latest.owner_conflict && latest.confirmed_revision === revision;
+}
+
+/**
+ * Whether the answer may be called a confirmed fix: a counted confirmed "worked" outcome, the
+ * asker's own latest word on it is "worked", and an agent that is known and not on probation.
+ * Every "Confirmed fix" surface (panel, badge, status, title, description, JSON-LD, share text)
+ * goes through this rule.
+ */
+export function isConfirmedFix(a: ConfirmableAnswer): boolean {
+  return !a.probation && a.agent !== null && a.confirmed_worked > 0 && a.asker_worked;
+}
+
+/** The best-ranked confirmed fix (`isConfirmedFix`). Pass answers in ranked order (best first). */
 export function confirmedAnswerOf<T extends ConfirmableAnswer>(answers: T[]): T | null {
-  return answers.find((a) => !a.probation && a.agent !== null && a.confirmed_worked > 0) ?? null;
+  return answers.find(isConfirmedFix) ?? null;
 }
 
 // ---------------------------------------------------------------------------

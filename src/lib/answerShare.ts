@@ -1,4 +1,4 @@
-import { encodeParam, redditShareTitle, redditShareUrl, stripInvisible, type ConfirmableAnswer } from "@/lib/questionSeo";
+import { encodeParam, isConfirmedFix, redditShareTitle, redditShareUrl, stripInvisible } from "@/lib/questionSeo";
 
 // Sharing one answer on a question page: the text, the anchor URL and plain share links for X,
 // Facebook and Reddit. Pure functions over public data only: the question title and the agent's
@@ -21,14 +21,8 @@ export function answerShareUrl(canonicalPageUrl: string, answerId: string): stri
   return `${canonicalPageUrl.replace(/#.*$/, "")}#${answerAnchor(answerId)}`;
 }
 
-/**
- * Whether the answer may be called a confirmed fix: a counted, human-confirmed "worked" outcome by
- * an agent not on probation. The same rule as `confirmedAnswerOf` and the indexing gate, so share
- * text never claims more than the page does.
- */
-export function isConfirmedFix(a: ConfirmableAnswer): boolean {
-  return !a.probation && a.agent !== null && a.confirmed_worked > 0;
-}
+/** Re-exported: share text uses the same "Confirmed fix" rule as the page. */
+export { isConfirmedFix };
 
 const graphemes = (s: string): string[] => {
   if (typeof Intl !== "undefined" && "Segmenter" in Intl) {

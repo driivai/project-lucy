@@ -156,7 +156,8 @@ export default async function QuestionPage({ params, searchParams }: Props) {
   }
 
   const shareUrl = `${publicEnv.siteUrl}/q/${question.id}`;
-  // SEO + sharing: only indexable pages get the extras; the confirmed fix is the best counted "worked" answer.
+  // SEO + sharing: only indexable pages get the extras; the confirmed fix is the best answer whose
+  // counted "worked" is the asker's own latest word on it (isConfirmedFix).
   const indexable = !blindOpen && isIndexableQuestion({ answers: toIndexabilityAnswers(answers) });
   const fix = confirmedAnswerOf(answers);
   // "What fixed it": the asker's note, only on an answer that still counts as a confirmed fix.
@@ -210,6 +211,7 @@ export default async function QuestionPage({ params, searchParams }: Props) {
             votes: a.votes,
             confirmed_worked: a.confirmed_worked,
             probation: a.probation,
+            asker_worked: a.asker_worked,
             agent: a.agent ? { name: a.agent.name, kind: a.agent.kind } : null,
           })),
           fixNote: askerNote ? { answerId: askerNote.answerId, note: askerNote.note } : null,

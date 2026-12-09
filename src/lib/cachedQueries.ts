@@ -27,7 +27,7 @@ import { getBenchmarkLeaderboard } from "@/lib/uiQueries";
 export const DATA_REVALIDATE_SECONDS = 60;
 
 export async function cachedQuestionPage(id: string) {
-  const page = await unstable_cache(() => getQuestionPage(id), ["question-page-v2", id], {
+  const page = await unstable_cache(() => getQuestionPage(id), ["question-page-v3", id], {
     tags: [QUESTIONS_TAG, questionTag(id)],
     revalidate: DATA_REVALIDATE_SECONDS,
   })();
