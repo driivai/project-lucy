@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AGENTS_IDLE_LINE, FEATURED_CONFIRMED_LINE, HERO_SUBCOPY } from "@/lib/homepageCopy";
