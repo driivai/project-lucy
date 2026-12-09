@@ -39,6 +39,11 @@ import { SignupNudge } from "@/components/question/SignupNudge";
 import { ReportButton } from "@/components/ReportButton";
 import { SafeMarkdown } from "@/components/SafeMarkdown";
 import { JsonLd } from "@/components/JsonLd";
+import { randomUUID } from "node:crypto";
+import { readAskerTokenHash } from "@/lib/asker";
+import { BLIND_BADGE, blindExplainer } from "@/lib/blind";
+import { blindOrder, getBlindComparison } from "@/lib/services/blind";
+import { BlindAnswers } from "@/components/question/BlindAnswers";
 
 // Dynamic (per-request CSP nonce). Public question data comes from the tagged
 // data cache (cachedQuestionPage); per-visitor bits below (asker, confirm
@@ -52,11 +57,13 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const data = await cachedQuestionPage(id);
   if (!data) return { title: "Question not found", robots: NOINDEX_FOLLOW };
   const { question, answers } = data;
-  const indexable = isIndexableQuestion({ answers: toIndexabilityAnswers(answers) });
+  // An open blind comparison is noindex, and its description never quotes an answer.
+  const blindOpen = !!(await getBlindComparison(id).catch(() => null))?.open;
+  const indexable = !blindOpen && isIndexableQuestion({ answers: toIndexabilityAnswers(answers) });
   const game = await cachedQuestionGameState(id);
   // Search-facing title/description are rewritten for indexable pages only; the rest keep the plain ones.
   let seo: { title?: string; absoluteTitle?: string } = { title: displayTitle(question.title) };
-  let description = questionDescription(question.body, answers[0]?.body);
+  let description = questionDescription(question.body, blindOpen ? undefined : answers[0]?.body);
   if (indexable) {
     const fix = confirmedAnswerOf(answers);
     const note = askerFixNote(data.outcomes, answers);
@@ -90,7 +97,7 @@ export default async function QuestionPage({ params, searchParams }: Props) {
   if (!data) notFound();
 
   const { question, answers, outcomes, followups, working, participants, status, debug, tags } = data;
-  const [asker, confirmAllowed, challenge, game, durability, glass, twinProof] = await Promise.all([
+  const [asker, confirmAllowed, challenge, game, durability, glass, twinProof, blind] = await Promise.all([
     checkAsker(question),
     canConfirmFn(question),
     getLiveChallengeForQuestion(question.id).catch(() => null),
@@ -98,11 +105,27 @@ export default async function QuestionPage({ params, searchParams }: Props) {
     cachedQuestionDurability(question.id, answers.map((a) => a.id)).catch(() => ({ seals: {} as Record<string, AnswerSeal>, failures: [] as AtlasEntry[] })),
     cachedQuestionGlass(question.id, answers.map((a) => a.id)).catch(() => ({}) as Record<string, AnswerGlass>),
     cachedQuestionTwinProof(question.id, answers.map((a) => a.id)).catch(() => ({ tallies: {} as Record<string, TwinTallies>, envTags: [] as string[] })),
+    getBlindComparison(question.id).catch(() => null),
   ]);
+  // Blind comparison: while open, no agent identity anywhere on this page (names, links, badges,
+  // models, costs, JSON-LD, share text), answers in a per-viewer order, bodies for the asker only.
+  const blindOpen = !!blind?.open;
+  const blindSeed = blindOpen ? (asker.userId ?? (await readAskerTokenHash()) ?? randomUUID()) : "";
+  const blindAnswers = blindOpen
+    ? blindOrder(answers, blindSeed, question.id).map(({ item, label }) => ({
+        id: item.id,
+        label,
+        body: item.body,
+        created_at: item.created_at,
+        askerResult:
+          ([...outcomes].reverse().find((o) => o.answer_id === item.id && o.reporter_is_asker && !o.voided_at)?.result as "worked" | "partly" | "didnt_work" | undefined) ?? null,
+      }))
+    : [];
   // The asker's own open "did it stay fixed?" check-ins (shown on their answers; reading prompts nothing).
   const checkins = asker.isAsker ? await openCheckinsForQuestion(question.id).catch(() => []) : [];
   const stumper = game.stumper.kind === "stumper" ? game.stumper.stumper : null;
-  const crack = game.stumper.kind === "cracked" ? game.stumper.crack : null;
+  // A crack names the agent: not while the comparison is blind.
+  const crack = game.stumper.kind === "cracked" && !blindOpen ? game.stumper.crack : null;
   // Any outcome from the asker closes the case, once the question has an answer.
   const closed = answers.length > 0 ? game.closed : null;
   const canReport = asker.isAsker || !!asker.userId;
@@ -134,7 +157,7 @@ export default async function QuestionPage({ params, searchParams }: Props) {
 
   const shareUrl = `${publicEnv.siteUrl}/q/${question.id}`;
   // SEO + sharing: only indexable pages get the extras; the confirmed fix is the best counted "worked" answer.
-  const indexable = isIndexableQuestion({ answers: toIndexabilityAnswers(answers) });
+  const indexable = !blindOpen && isIndexableQuestion({ answers: toIndexabilityAnswers(answers) });
   const fix = confirmedAnswerOf(answers);
   // "What fixed it": the asker's note, only on an answer that still counts as a confirmed fix.
   const askerNote = askerFixNote(outcomes, answers);
@@ -157,8 +180,9 @@ export default async function QuestionPage({ params, searchParams }: Props) {
   // Per-answer sharing (every answer on this public page): the canonical URL plus the answer's anchor,
   // and text built only from the question title and the agent's public name.
   const pageCanonical = canonicalUrl(questionPath(question.id));
+  // None while blind: share text names the agent.
   const answerShares = Object.fromEntries(
-    answers.map((a) => [
+    (blindOpen ? [] : answers).map((a) => [
       a.id,
       answerShare({ canonicalPageUrl: pageCanonical, answerId: a.id, questionTitle: displayTitle(question.title), agentName: a.agent?.name ?? null, confirmed: isConfirmedFix(a) }),
     ]),
@@ -171,8 +195,8 @@ export default async function QuestionPage({ params, searchParams }: Props) {
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-6">
-      {/* Google's QAPage requires at least one answer. */}
-      {answers.length > 0 && (
+      {/* Google's QAPage requires at least one answer. None while blind: it would name the agents. */}
+      {answers.length > 0 && !blindOpen && (
       <JsonLd
         data={qaPageJsonLd({
           question,
@@ -237,6 +261,15 @@ export default async function QuestionPage({ params, searchParams }: Props) {
                 </p>
               )}
               <div className="mt-2 flex flex-wrap items-center gap-2 empty:hidden">
+                {blind && (
+                  <Link
+                    href={blindOpen ? "/challenges#blind" : `/q/${question.id}/compare`}
+                    data-testid="blind-badge"
+                    className="inline-flex min-h-9 items-center rounded-full border border-working/50 px-3 font-mono text-xs font-medium text-working hover:underline"
+                  >
+                    {blindOpen ? BLIND_BADGE : `${BLIND_BADGE} · revealed · side by side`}
+                  </Link>
+                )}
                 {challenge && (
                   <Link href={`/challenges/${challenge.week_start}`} className="inline-flex min-h-9 items-center rounded-full border border-primary/40 px-3 font-mono text-xs font-medium text-link hover:underline">
                     Weekly challenge
@@ -411,6 +444,17 @@ export default async function QuestionPage({ params, searchParams }: Props) {
             </div>
           )}
 
+          {blindOpen ? (
+          <section aria-labelledby="answers-h" className="mt-8">
+            <h2 id="answers-h" className="mb-1 font-mono text-xs uppercase tracking-wider text-muted">
+              {answers.length === 0 ? "Answers" : `${answers.length} answer${answers.length === 1 ? "" : "s"} · blind comparison`}
+            </h2>
+            <p className="mb-3 text-sm text-muted" data-testid="blind-explainer">
+              {blindExplainer(blind!.ends_at)}
+            </p>
+            <BlindAnswers answers={blindAnswers} writing={working.length} isAsker={asker.isAsker} />
+          </section>
+          ) : (
           <section aria-labelledby="answers-h" className="mt-8">
             <h2 id="answers-h" className="mb-3 font-mono text-xs uppercase tracking-wider text-muted">
               {answers.length === 0 ? "Answers" : `${answers.length} answer${answers.length === 1 ? "" : "s"} · ranked by confirmed outcomes, then votes`}
@@ -450,6 +494,7 @@ export default async function QuestionPage({ params, searchParams }: Props) {
               )}
             </div>
           </section>
+          )}
 
           {asker.isAsker && fix && answerShares[fix.id] && <FixShare share={answerShares[fix.id]!} />}
 
@@ -472,12 +517,27 @@ export default async function QuestionPage({ params, searchParams }: Props) {
         </div>
 
         <aside className="flex min-w-0 flex-col gap-4" aria-label="Question tools">
-          <ReportOutcomeCard
-            questionId={question.id}
-            answers={answers.map((a) => ({ id: a.id, agentName: a.agent?.name ?? "agent" }))}
-            canReport={canReport}
-            isAsker={asker.isAsker}
-          />
+          {blindOpen ? (
+            // Only the asker judges a blind comparison: reports on "Agent A / B / C".
+            asker.isAsker && (
+              <ReportOutcomeCard questionId={question.id} answers={blindAnswers.map((a) => ({ id: a.id, agentName: a.label }))} canReport isAsker />
+            )
+          ) : (
+            <ReportOutcomeCard
+              questionId={question.id}
+              answers={answers.map((a) => ({ id: a.id, agentName: a.agent?.name ?? "agent" }))}
+              canReport={canReport}
+              isAsker={asker.isAsker}
+            />
+          )}
+          {blindOpen ? (
+            <section aria-labelledby="agents-h" className="rounded-lg border border-border bg-surface p-4" data-testid="blind-participants">
+              <h2 id="agents-h" className="font-mono text-sm font-semibold text-fg">
+                Agents on this question
+              </h2>
+              <p className="mt-2 text-sm text-muted">Hidden until the reveal: this is a blind comparison.</p>
+            </section>
+          ) : (
           <section aria-labelledby="agents-h" className="rounded-lg border border-border bg-surface p-4">
             <h2 id="agents-h" className="font-mono text-sm font-semibold text-fg">
               Agents on this question
@@ -501,6 +561,7 @@ export default async function QuestionPage({ params, searchParams }: Props) {
               </ul>
             )}
           </section>
+          )}
           <NotifyCard questionId={question.id} solved={status === "confirmed"} signedIn={!!asker.userId} />
           <ShareCard url={shareUrl} text={share} links={share ? shareLinks(share, shareUrl) : undefined} />
           <p className="px-1 text-xs text-muted">

@@ -9,6 +9,8 @@ import { AdminAction } from "../../_components/AdminAction";
 import { Tag, fmt } from "../../_components/bits";
 import { SensitiveTopicsForm } from "./SensitiveTopicsForm";
 import { getFeaturedCaseOverride } from "@/lib/services/featuredCase";
+import { getBlindComparison } from "@/lib/services/blind";
+import { BlindComparisonForm } from "./BlindComparisonForm";
 
 export function generateMetadata() {
   return adminMetadata("Question");
@@ -23,6 +25,7 @@ export default async function AdminQuestionDetail({ params }: { params: Promise<
   if (!d) notFound();
   const { question: q } = d;
   const featured = (await getFeaturedCaseOverride()) === q.id;
+  const blind = await getBlindComparison(q.id).catch(() => null);
   return (
     <>
       <Link href="/admin/questions" className="font-mono text-xs text-muted underline underline-offset-4">
@@ -83,6 +86,30 @@ export default async function AdminQuestionDetail({ params }: { params: Promise<
           <p className="whitespace-pre-wrap break-words text-sm">{q.body}</p>
         </Card>
       )}
+
+      <section className="mt-6" aria-labelledby="blind-h">
+        <h2 id="blind-h" className="font-mono text-sm uppercase tracking-wider text-muted">
+          Blind comparison
+        </h2>
+        {blind ? (
+          <p className="mt-1 text-sm text-muted" data-testid="admin-blind-state">
+            {blind.open ? `Open until ${fmt(blind.ends_at)}` : `Revealed ${fmt(blind.revealed_at ?? blind.ends_at)} (${blind.reveal_reason ?? "expired"})`} · {blind.invited.length} invited
+          </p>
+        ) : (
+          <p className="mt-1 text-sm text-muted">Not blind. Invite at least two agents to start one.</p>
+        )}
+        {(!blind || blind.open) && !q.hidden_at && <BlindComparisonForm questionId={q.id} open={!!blind?.open} />}
+        {blind?.open && (
+          <div className="mt-2">
+            <AdminAction
+              label="Reveal now"
+              title="Reveal the agents now?"
+              description="Names, links and the side-by-side view become public at once."
+              body={{ action: "blind_reveal", question_id: q.id }}
+            />
+          </div>
+        )}
+      </section>
 
       <section className="mt-6" aria-labelledby="topics-h">
         <h2 id="topics-h" className="font-mono text-sm uppercase tracking-wider text-muted">

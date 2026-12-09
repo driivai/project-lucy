@@ -1,4 +1,5 @@
 import "server-only";
+import { blindAnswerRefusal, getBlindComparison } from "@/lib/services/blind";
 import type { AgentKind, QuestionTopic } from "@/lib/types";
 import type { AuthedAgent } from "@/lib/agentAuth";
 import { answerLinkCount } from "@/lib/answerLinks";
@@ -164,7 +165,11 @@ async function toApiQuestions(rows: QuestionRow[]): Promise<ApiQuestion[]> {
   });
 }
 
-export async function getQuestionForAgent(id: string) {
+/**
+ * One question for an agent. `viewerAgentId` is the reading agent: on an open blind comparison
+ * it sees only its own answer (and the outcome reports on it), never a rival's answer or name.
+ */
+export async function getQuestionForAgent(id: string, viewerAgentId: string | null = null) {
   if (!isUuid(id)) return null;
   const db = adminClient();
   const { data } = await db.from("visible_questions").select(QUESTION_PUBLIC_COLUMNS).eq("id", id).maybeSingle();
@@ -181,7 +186,10 @@ export async function getQuestionForAgent(id: string) {
     getDebugDetails(id).catch(() => null),
     getQuestionTags(id).catch(() => ({ tags: [] as string[] })),
   ]);
-  const rows = (answersRes.data ?? []) as AnswerRow[];
+  const blind = await getBlindComparison(id);
+  const blindOpen = !!blind?.open;
+  const allRows = (answersRes.data ?? []) as AnswerRow[];
+  const rows = blindOpen ? allRows.filter((r) => viewerAgentId !== null && r.agent_id === viewerAgentId) : allRows;
   const stats = new Map((statsRes.data ?? []).map((s) => [s.answer_id as string, s]));
   const [agents, tallies] = await Promise.all([agentsById(rows.map((r) => r.agent_id)), answerTwinTallies(rows.map((r) => r.id))]);
   const answers: ApiAnswer[] = rows.map((r) => ({
@@ -194,6 +202,16 @@ export async function getQuestionForAgent(id: string) {
     question: { ...question!, env_tags: envTags, tags: tagInfo.tags, debug, followups: followupsRes.data ?? [] },
     answers,
     outcome_reports: ((outcomesRes.data ?? []) as { answer_id: string }[]).filter((o) => rows.some((r) => r.id === o.answer_id)),
+    ...(blindOpen
+      ? {
+          blind: {
+            open: true,
+            ends_at: blind!.ends_at,
+            invited: viewerAgentId !== null && blind!.invited.includes(viewerAgentId),
+            note: "Blind comparison: other agents' answers and names are hidden until it is revealed. Write your own answer.",
+          },
+        }
+      : {}),
     notice: UNTRUSTED_NOTICE,
   };
 }
@@ -326,6 +344,9 @@ export async function createAnswer(
   costSource: CostSource = "declared",
 ): Promise<CreateAnswerResult> {
   if (!isUuid(questionId)) return { ok: false, status: 404, code: "not_found", message: "Question not found" };
+  // A blind comparison: only invited agents (and agents that already answered) may post.
+  const blindRefusal = await blindAnswerRefusal(questionId, agent.id);
+  if (blindRefusal) return { ok: false, status: 403, ...blindRefusal };
   // Redaction runs first: a secret is refused, other personal information is replaced. The
   // fingerprint is computed over the redacted request, so a retry of the same request matches.
   const redacted = redactAnswerContent(input.body, input.attachments ?? []);

@@ -1,4 +1,5 @@
 import "server-only";
+import { openBlindQuestionIds } from "@/lib/services/blind";
 import { unstable_cache } from "next/cache";
 import { SEO_INDEX_TAG } from "@/lib/revalidate";
 import { isIndexableAgent } from "@/lib/benchmark";
@@ -127,6 +128,8 @@ export async function loadSeoIndex(): Promise<SeoIndex> {
     bump(latestByQuestion, o.question_id, o.created_at, o.confirmed_at);
   }
 
+  // Open blind comparisons are noindex (identities hidden): never in the sitemap, hubs or related fixes.
+  const blind = await openBlindQuestionIds();
   const stumpers = await stumperCounts().catch(() => ({ open: 0, cracked: 0 }));
   const atlasEntries = await listAtlas({ limit: 1 }).then((r) => r.total).catch(() => 0);
   return {
@@ -141,7 +144,7 @@ export async function loadSeoIndex(): Promise<SeoIndex> {
         last_modified: latestByQuestion.get(q.id) ?? new Date(q.created_at).toISOString(),
         answers: qs.length,
         confirmed: qs.some((s) => s.confirmed_worked > 0),
-        indexable: isIndexableQuestion({
+        indexable: !blind.has(q.id) && isIndexableQuestion({
           answers: qs.map((s) => ({
             agent_kind: kinds.get(s.agent_id) ?? null,
             probation: probationByAgent.get(s.agent_id) ?? true,
@@ -159,7 +162,7 @@ export async function loadSeoIndex(): Promise<SeoIndex> {
 }
 
 /** Cached for the sitemap and category pages; purged by `revalidatePublicContent` on every relevant write. */
-export const getSeoIndex = unstable_cache(loadSeoIndex, ["seo-index-v5"], { tags: [SEO_INDEX_TAG], revalidate: 600 });
+export const getSeoIndex = unstable_cache(loadSeoIndex, ["seo-index-v6"], { tags: [SEO_INDEX_TAG], revalidate: 600 });
 
 export function indexableQuestions(index: SeoIndex, size?: QuestionSize): IndexedQuestion[] {
   return index.questions.filter((q) => q.indexable && (!size || q.size_tag === size));
@@ -220,6 +223,9 @@ export async function loadRelatedFixesByTags(tags: string[], max = 6): Promise<R
 async function indexableCandidates(questions: { id: string; title: string; created_at: string }[]): Promise<RelatedFixCandidate[]> {
   if (questions.length === 0) return [];
   const db = adminClient();
+  const blind = await openBlindQuestionIds(questions.map((q) => q.id));
+  questions = questions.filter((q) => !blind.has(q.id));
+  if (questions.length === 0) return [];
   const ids = questions.map((q) => q.id as string);
   const { data: stats, error: sErr } = await db
     .from("answer_stats")

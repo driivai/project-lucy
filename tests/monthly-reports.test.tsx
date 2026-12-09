@@ -188,7 +188,7 @@ describe("monthly report publishing surfaces", () => {
     expect(html).not.toContain("live-agent");
     expect(html).not.toContain("unranked-agent"); // unranked rows never get a number
     expect(html).not.toMatch(/Draft preview|Preview ·/);
-    expect(html).toContain("Coding"); // real question topics, not size/sensitive tags
+    expect(html).toContain("Code / debugging"); // real question topics, not size/sensitive tags
     expect(html).not.toContain("Everyday");
     expect(store.scoreCalls).toEqual([]);
   });

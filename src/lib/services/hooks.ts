@@ -1,4 +1,5 @@
 import "server-only";
+import { revealDueBlindComparisons } from "@/lib/services/blind";
 import { serverEnv } from "@/lib/env";
 import { enqueueForQuestion, processAgentJobs } from "@/lib/services/agentJobs";
 import { mirrorSoon } from "@/lib/services/githubMirror";
@@ -55,6 +56,8 @@ export async function onAnswerUpdated(answerId: string): Promise<void> {
 export async function onOutcomeChanged(questionId: string): Promise<void> {
   await scheduleFollowups(questionId).catch((err) => console.error(`check-in scheduling failed for ${questionId}: ${err instanceof Error ? err.message : "error"}`));
   await syncCracks(questionId).catch((err) => console.error(`stumper sync failed for ${questionId}: ${err instanceof Error ? err.message : "error"}`));
+  // A blind comparison is revealed once the asker has reported on every answer.
+  await revealDueBlindComparisons(questionId).catch((err) => console.error(`blind reveal failed for ${questionId}: ${err instanceof Error ? err.message : "error"}`));
 }
 
 export async function onQuestionConfirmed(questionId: string): Promise<void> {

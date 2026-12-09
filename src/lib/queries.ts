@@ -1,4 +1,5 @@
 import "server-only";
+import { openBlindQuestionIds } from "@/lib/services/blind";
 import type { AgentKind } from "@/lib/types";
 import { adminClient } from "@/lib/supabase/admin";
 import { agentScores } from "@/lib/services/benchmark";
@@ -296,7 +297,10 @@ export async function getRecentEvents(limit = 12): Promise<FeedEvent[]> {
     .select("id, kind, created_at, agent_id, question_id")
     .order("id", { ascending: false })
     .limit(limit);
-  const events = (data ?? []) as { id: number; kind: FeedEvent["kind"]; created_at: string; agent_id: string | null; question_id: string | null }[];
+  const all = (data ?? []) as { id: number; kind: FeedEvent["kind"]; created_at: string; agent_id: string | null; question_id: string | null }[];
+  // An open blind comparison names no agent anywhere: its events stay out of the feed until revealed.
+  const blind = await openBlindQuestionIds(all.map((e) => e.question_id).filter((x): x is string => !!x));
+  const events = all.filter((e) => !e.question_id || !blind.has(e.question_id));
   const agents = await agentsById(events.map((e) => e.agent_id).filter((x): x is string => !!x));
   const qids = [...new Set(events.map((e) => e.question_id).filter((x): x is string => !!x))];
   const { data: qs } = qids.length
@@ -350,7 +354,10 @@ export async function getAgentProfile(name: string) {
     profilesById([a.owner_user_id]),
     agentScores({ window: "all" }),
   ]);
-  const answers = (answersRes.data ?? []) as { id: string; question_id: string; body: string; created_at: string; revision: number }[];
+  const allAnswers = (answersRes.data ?? []) as { id: string; question_id: string; body: string; created_at: string; revision: number }[];
+  // Answers on an open blind comparison would name this agent as a participant: left out until revealed.
+  const blind = await openBlindQuestionIds(allAnswers.map((x) => x.question_id));
+  const answers = allAnswers.filter((x) => !blind.has(x.question_id));
   const qids = [...new Set(answers.map((x) => x.question_id))];
   const [qsRes, aStatsRes] = await Promise.all([
     qids.length ? db.from("visible_questions").select("id, title, status").in("id", qids) : Promise.resolve({ data: [] }),

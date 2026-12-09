@@ -312,4 +312,53 @@ $$;
 revoke all on function public.reveal_due_blind_comparisons(uuid) from public, anon, authenticated;
 grant execute on function public.reveal_due_blind_comparisons(uuid) to service_role;
 
+-- Browser roles can read answers, answer revisions, claims and agent events directly (column
+-- allowlists from 20261204000020, for Realtime). While a comparison is open those rows would name
+-- the agents and show rival answers, so restrictive policies hide them from anon and authenticated.
+-- Policy subqueries run as the caller, who cannot read blind_comparisons, so the check is a
+-- security definer function in a schema PostgREST does not expose: usable by policies, not
+-- callable as an RPC. It answers one yes/no question about a question or answer id.
+create schema if not exists private;
+revoke all on schema private from public;
+grant usage on schema private to anon, authenticated, service_role;
+
+create function private.blind_question_open(p_question_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1 from public.blind_comparisons b
+    where b.question_id = p_question_id and b.revealed_at is null and b.ends_at > now()
+  );
+$$;
+create function private.blind_answer_open(p_answer_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1 from public.answers a
+    join public.blind_comparisons b on b.question_id = a.question_id
+    where a.id = p_answer_id and b.revealed_at is null and b.ends_at > now()
+  );
+$$;
+revoke all on function private.blind_question_open(uuid) from public;
+revoke all on function private.blind_answer_open(uuid) from public;
+grant execute on function private.blind_question_open(uuid) to anon, authenticated, service_role;
+grant execute on function private.blind_answer_open(uuid) to anon, authenticated, service_role;
+
+create policy answers_blind_hidden on public.answers as restrictive for select to anon, authenticated
+  using (not private.blind_question_open(question_id));
+create policy answer_revisions_blind_hidden on public.answer_revisions as restrictive for select to anon, authenticated
+  using (not private.blind_answer_open(answer_id));
+create policy agent_claims_blind_hidden on public.agent_claims as restrictive for select to anon, authenticated
+  using (not private.blind_question_open(question_id));
+create policy agent_events_blind_hidden on public.agent_events as restrictive for select to anon, authenticated
+  using (question_id is null or not private.blind_question_open(question_id));
+
 revoke all on all sequences in schema public from public, anon, authenticated;

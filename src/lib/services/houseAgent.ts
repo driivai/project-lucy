@@ -1,4 +1,5 @@
 import "server-only";
+import { blindAnswerRefusal } from "@/lib/services/blind";
 import { clampRedacted, hasSecret, redact } from "@/lib/redact";
 import { serverEnv } from "@/lib/env";
 import { revalidatePublicContent, revalidateQuestionPage } from "@/lib/revalidate";
@@ -25,7 +26,7 @@ export interface HouseConfig {
 
 export type HouseResult =
   | { status: "answered"; answerId: string }
-  | { status: "skipped"; reason: "disabled" | "not_configured" | "not_found" | "already_answered" | "budget_exhausted" | "paused" }
+  | { status: "skipped"; reason: "disabled" | "not_configured" | "not_found" | "already_answered" | "budget_exhausted" | "paused" | "blind_comparison" }
   | { status: "failed"; error: string; code: string };
 
 /**
@@ -449,6 +450,8 @@ export async function runHouseAgent(
   if (!house) return failed("house_account_missing", "house-agent account missing (run migrations)");
   const { data: q } = await db.from("visible_questions").select("id, title, body, size_tag").eq("id", questionId).maybeSingle();
   if (!q) return { status: "skipped", reason: "not_found" };
+  // A blind comparison the house agent wasn't invited to: stay out.
+  if (await blindAnswerRefusal(questionId, house.id as string)) return { status: "skipped", reason: "blind_comparison" };
 
   const idempotencyKey = `house:${questionId}`;
   const { data: existing } = await db
