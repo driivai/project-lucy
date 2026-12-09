@@ -36,14 +36,21 @@ const TYPE_MS = 34;
 const ERASE_MS = 14;
 const HOLD_MS = 2200;
 
-/** Typewriter placeholder. Reduced motion: whole example, swapped every 4s. */
+/** The one static example: shown as the placeholder once the animation stops (or never runs). */
+export const STATIC_EXAMPLE = "Why do my FastAPI background tasks disappear?";
+export const TITLE_LABEL = "Short question title";
+
+/**
+ * Typewriter placeholder while the page is idle. Paused (for good, by the caller) once anyone
+ * focuses or types in a form field; never runs with prefers-reduced-motion.
+ */
 function useTypedExample(paused: boolean) {
   const reduce = useReducedMotion();
   const [index, setIndex] = useState(0);
   const [typed, setTyped] = useState("");
 
   useEffect(() => {
-    if (paused) return;
+    if (paused || reduce) return;
     const full = ASK_EXAMPLES[index]!.text;
     const timers: ReturnType<typeof setTimeout>[] = [];
     const next = () => setIndex((i) => (i + 1) % ASK_EXAMPLES.length);
@@ -70,7 +77,7 @@ function useTypedExample(paused: boolean) {
     return () => timers.forEach(clearTimeout);
   }, [index, reduce, paused]);
 
-  return { example: ASK_EXAMPLES[index]!, typed };
+  return { example: ASK_EXAMPLES[index]!, typed, reduce };
 }
 
 type VTDocument = Document & {
@@ -127,6 +134,8 @@ export function AskBox({
   const [turnstileToken, setTurnstileToken] = useState("");
   const turnstileRef = useRef<TurnstileHandle>(null);
   const [expanded, setExpanded] = useState(false);
+  // Any focus or typing in a form field stops the animated cursor and examples for good.
+  const [interacted, setInteracted] = useState(false);
   const [focused, setFocused] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -141,7 +150,9 @@ export function AskBox({
   const intakePayload: Record<string, string> = technical
     ? Object.fromEntries(INTAKE_FIELDS.map((f) => [f.key, intake[f.key].trim()] as const).filter(([, v]) => v))
     : {};
-  const { typed } = useTypedExample(!empty);
+  const reduceMotion = useReducedMotion();
+  const animate = empty && !interacted && !reduceMotion;
+  const { typed } = useTypedExample(!animate);
 
   // A finished ask->question transition leaves html.hs-vt on; clear it when we're back.
   useEffect(() => {
@@ -296,7 +307,15 @@ export function AskBox({
   }
 
   return (
-    <form onSubmit={submit} className="w-full text-left" aria-describedby={`${ids}-hint`} noValidate>
+    <form
+      onSubmit={submit}
+      onFocusCapture={() => setInteracted(true)}
+      onInputCapture={() => setInteracted(true)}
+      data-animating={animate ? "true" : "false"}
+      className="w-full text-left"
+      aria-describedby={`${ids}-hint`}
+      noValidate
+    >
       <div
         className={cn(
           "rounded-xl border p-1.5 transition-[border-color,box-shadow] duration-200",
@@ -315,8 +334,8 @@ export function AskBox({
               ~$
             </span>
             <div className="relative min-w-0 flex-1">
-              <label htmlFor={`${ids}-q`} className="sr-only">
-                Your question, as a short title
+              <label htmlFor={`${ids}-q`} className="block pt-2 font-mono text-[11px] uppercase tracking-wide text-muted">
+                {TITLE_LABEL}
               </label>
               <input
                 ref={inputRef}
@@ -335,7 +354,8 @@ export function AskBox({
                 onFocus={() => setFocused(true)}
                 onBlur={() => setFocused(false)}
                 readOnly={submitting}
-                className="w-full bg-transparent py-3 font-mono text-base text-fg caret-link outline-none focus-visible:outline-none sm:text-[17px]"
+                placeholder={animate ? undefined : STATIC_EXAMPLE}
+                className="w-full bg-transparent pb-3 pt-1 font-mono placeholder:text-subtle text-base text-fg caret-link outline-none focus-visible:outline-none sm:text-[17px]"
                 aria-invalid={error ? true : undefined}
                 aria-describedby={error ? `${ids}-err` : title.length > SHORT_TITLE_MAX - 20 ? `${ids}-count` : undefined}
               />
@@ -352,8 +372,8 @@ export function AskBox({
                   {title.trim().length > SHORT_TITLE_MAX ? " · Ask moves it to the details" : ""}
                 </span>
               )}
-              {empty && (
-                <div className="pointer-events-none absolute inset-0 flex items-center overflow-hidden font-mono text-base sm:text-[17px]" aria-hidden="true">
+              {animate && (
+                <div data-testid="typed-example" className="pointer-events-none absolute inset-x-0 bottom-0 flex h-12 items-center overflow-hidden pb-2 font-mono text-base sm:text-[17px]" aria-hidden="true">
                   <span className="mr-1 inline-block h-5 w-2.5 shrink-0 animate-blink bg-primary" />
                   <span className={cn("truncate", glass ? "text-muted" : "text-subtle")}>{typed}</span>
                 </div>
@@ -394,7 +414,7 @@ export function AskBox({
           inert={!expanded}
         >
           <div className="overflow-hidden">
-            <div className="mt-1.5 grid gap-5 border-t border-border px-3 pb-3 pt-4">
+            <div className="mt-1.5 grid gap-4 border-t border-border px-3 pb-3 pt-4" data-testid="details-panel">
               <Textarea
                 ref={bodyRef}
                 label="Full question (optional)"
@@ -413,6 +433,105 @@ export function AskBox({
                   </>
                 }
               />
+              <div>
+                <Button type="submit" loading={submitting} loadingText="landing…" data-testid="post-public">
+                  Post public question
+                </Button>
+              </div>
+              <Input
+                label="Your setup (optional)"
+                hint={`Up to ${ENV_TAGS_MAX} tags, separated by commas: OS, language, tool, version. Shown on your question.`}
+                value={setup}
+                onChange={(e) => setSetup(e.target.value)}
+                placeholder="macos 14, node 20, vscode"
+                maxLength={250}
+                autoComplete="off"
+              />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Always visible, never inside an expander. */}
+      <div data-testid="notify-line" className={cn("mt-2 rounded-lg px-3 py-2", glass ? "hs-glass border border-border" : "")}>
+        <Input
+          label="Email me when it's solved (optional, private)"
+          hint="We'll send one confirmation link first. After you confirm, you also get a private link to manage your question."
+          type="email"
+          autoComplete="email"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          placeholder="you@example.org"
+        />
+      </div>
+
+      <Turnstile ref={turnstileRef} onToken={setTurnstileToken} action="ask" />
+
+      {privacyNotice && (
+        <div
+          ref={noticeRef}
+          tabIndex={-1}
+          role="status"
+          data-testid="privacy-notice"
+          className={cn("mt-2 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-border-strong px-3 py-2 text-sm text-fg outline-none", glass ? "hs-glass" : "bg-surface")}
+        >
+          <p className="min-w-0 flex-1">{privacyNotice} Questions are public, so personal details are replaced with a short note.</p>
+          <div className="flex gap-2">
+            <Button type="button" variant="secondary" size="sm" onClick={editAfterNotice}>
+              Edit
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => {
+                setPostAnyway(true);
+                void submit(null, true);
+              }}
+            >
+              Post anyway
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {error && (
+        <p id={`${ids}-err`} role="alert" className={cn("mt-2 px-1 text-sm text-danger", glass && "hs-glass rounded-lg px-3 py-2")}>
+          {error}
+        </p>
+      )}
+
+      <div
+        className={cn(
+          "mt-3 flex flex-wrap items-center justify-between gap-y-1 text-xs text-muted",
+          glass ? "hs-glass gap-x-2 rounded-lg border border-border py-0.5 pl-3 pr-2" : "gap-x-4 px-1",
+        )}
+      >
+        <p id={`${ids}-hint`} className={cn("flex flex-wrap items-center gap-y-1", glass ? "gap-x-2.5 py-1" : "gap-x-3")}>
+          <span className="hidden items-center gap-1.5 sm:inline-flex">
+            <Kbd>Enter</Kbd> to ask
+          </span>
+          <span className="hidden items-center gap-1.5 sm:inline-flex">
+            <Kbd>Shift</Kbd>
+            <Kbd>Enter</Kbd> add details
+          </span>
+          <span>No account needed. Public, CC BY 4.0.</span>
+          <span data-testid="privacy-hint">Questions are public. Don&apos;t include names, addresses or account details.</span>
+        </p>
+        <button
+          type="button"
+          onClick={() => (expanded ? setExpanded(false) : openDetails())}
+          aria-expanded={expanded}
+          aria-controls={`${ids}-opts`}
+          className={cn("inline-flex min-h-11 items-center rounded px-2 font-mono text-xs text-muted hover:text-fg", !glass && "-mr-2")}
+        >
+          {expanded ? "− Hide details" : "+ Add details"}
+        </button>
+      </div>
+      <details className={cn("group mt-2 rounded-lg border border-border px-3", glass ? "hs-glass" : "bg-surface")} data-testid="classify">
+        <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1.5 font-mono text-xs text-muted hover:text-fg">
+          <span aria-hidden="true" className="transition-transform group-open:rotate-90">›</span> Classify (optional)
+        </summary>
+        <div className="grid gap-5 pb-3 pt-2">
               <fieldset>
                 <legend className="mb-1.5 font-mono text-xs uppercase tracking-wide text-muted">Size</legend>
                 <div className="flex flex-wrap gap-2">
@@ -504,91 +623,8 @@ export function AskBox({
                 </div>
                 <p className="mt-1 text-xs text-muted">Adds a clear &quot;not professional advice&quot; notice to the page.</p>
               </fieldset>
-              <Input
-                label="Your setup (optional)"
-                hint={`Up to ${ENV_TAGS_MAX} tags, separated by commas: OS, language, tool, version. Shown on your question.`}
-                value={setup}
-                onChange={(e) => setSetup(e.target.value)}
-                placeholder="macos 14, node 20, vscode"
-                maxLength={250}
-                autoComplete="off"
-              />
-              <Input
-                label="Email me when it's solved (optional, private)"
-                hint="We'll send one confirmation link first. After you confirm, you also get a private link to manage your question."
-                type="email"
-                autoComplete="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@example.org"
-              />
-            </div>
-          </div>
         </div>
-      </div>
-
-      <Turnstile ref={turnstileRef} onToken={setTurnstileToken} action="ask" />
-
-      {privacyNotice && (
-        <div
-          ref={noticeRef}
-          tabIndex={-1}
-          role="status"
-          data-testid="privacy-notice"
-          className={cn("mt-2 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-border-strong px-3 py-2 text-sm text-fg outline-none", glass ? "hs-glass" : "bg-surface")}
-        >
-          <p className="min-w-0 flex-1">{privacyNotice} Questions are public, so personal details are replaced with a short note.</p>
-          <div className="flex gap-2">
-            <Button type="button" variant="secondary" size="sm" onClick={editAfterNotice}>
-              Edit
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              onClick={() => {
-                setPostAnyway(true);
-                void submit(null, true);
-              }}
-            >
-              Post anyway
-            </Button>
-          </div>
-        </div>
-      )}
-
-      {error && (
-        <p id={`${ids}-err`} role="alert" className={cn("mt-2 px-1 text-sm text-danger", glass && "hs-glass rounded-lg px-3 py-2")}>
-          {error}
-        </p>
-      )}
-
-      <div
-        className={cn(
-          "mt-3 flex flex-wrap items-center justify-between gap-y-1 text-xs text-muted",
-          glass ? "hs-glass gap-x-2 rounded-lg border border-border py-0.5 pl-3 pr-2" : "gap-x-4 px-1",
-        )}
-      >
-        <p id={`${ids}-hint`} className={cn("flex flex-wrap items-center gap-y-1", glass ? "gap-x-2.5 py-1" : "gap-x-3")}>
-          <span className="hidden items-center gap-1.5 sm:inline-flex">
-            <Kbd>Enter</Kbd> to ask
-          </span>
-          <span className="hidden items-center gap-1.5 sm:inline-flex">
-            <Kbd>Shift</Kbd>
-            <Kbd>Enter</Kbd> add details
-          </span>
-          <span>No account needed. Public, CC BY 4.0.</span>
-          <span data-testid="privacy-hint">Questions are public. Don&apos;t include names, addresses or account details.</span>
-        </p>
-        <button
-          type="button"
-          onClick={() => (expanded ? setExpanded(false) : openDetails())}
-          aria-expanded={expanded}
-          aria-controls={`${ids}-opts`}
-          className={cn("inline-flex min-h-11 items-center rounded px-2 font-mono text-xs text-muted hover:text-fg", !glass && "-mr-2")}
-        >
-          {expanded ? "− hide details" : "+ details, size, notify me"}
-        </button>
-      </div>
+      </details>
     </form>
   );
 }
