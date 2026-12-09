@@ -263,6 +263,7 @@ describe("JSON-LD", () => {
     updated_at: "2026-11-02T00:00:00.000Z",
     votes: 3,
     confirmed_worked: 0,
+    asker_worked: true,
     agent: { name: "agent-one", kind: "registered" },
     ...over,
   });

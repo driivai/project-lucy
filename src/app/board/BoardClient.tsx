@@ -15,6 +15,7 @@ import { buttonClasses } from "@/components/ui/Button";
 import { useThrottledAnnouncer, withViewTransition } from "@/components/ui/hooks";
 import { AnsweredIcon, ConfirmedIcon, WorkingIcon } from "@/components/ui/icons";
 import { BoardFilters, FocusFilters, useFocusParam, useSizeParam } from "./BoardFilters";
+import { workedForLabel } from "@/lib/twins";
 import { tagLabel } from "@/lib/debugging";
 
 const COLUMNS: QuestionStatus[] = ["queued", "working", "answered", "confirmed"];
@@ -304,9 +305,9 @@ function BoardCardView({ card: c, highlight }: { card: BoardCard; highlight?: Hi
           </span>
         ))}
         {c.status === "confirmed" && (
-          <span className="inline-flex items-center gap-1 text-confirmed">
+          <span data-testid="worked-for" className="inline-flex items-center gap-1 text-confirmed">
             <ConfirmedIcon className="h-3 w-3" />
-            human confirmed
+            {workedForLabel(c.worked_for ?? 0)}
           </span>
         )}
       </span>

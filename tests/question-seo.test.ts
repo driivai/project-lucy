@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  askerSaysWorked,
   confirmedAnswerOf,
   extractErrorBlock,
   firstSentence,
@@ -87,11 +88,16 @@ describe("error block", () => {
 });
 
 describe("confirmed answer + indexing gate", () => {
-  const a = (over = {}) => ({ confirmed_worked: 1, probation: false, agent: { kind: "registered" }, ...over });
+  const a = (over = {}) => ({ confirmed_worked: 1, probation: false, agent: { kind: "registered" }, asker_worked: true, ...over });
   it("ignores probation and unknown-agent answers", () => {
     expect(confirmedAnswerOf([a({ probation: true }), a({ agent: null }), a({ confirmed_worked: 0 })])).toBeNull();
     const ok = a();
     expect(confirmedAnswerOf([a({ confirmed_worked: 0 }), ok])).toBe(ok);
+  });
+  it("needs the asker's own word: a counted 'worked' from someone else is not a confirmed fix", () => {
+    expect(confirmedAnswerOf([a({ asker_worked: false })])).toBeNull();
+    const ok = a();
+    expect(confirmedAnswerOf([a({ asker_worked: false, confirmed_worked: 3 }), ok])).toBe(ok);
   });
   it("the indexing gate is unchanged: a counted outcome or 2 votes (registered) from a non-probation agent", () => {
     const g = (o = {}) => ({ agent_kind: "registered" as const, probation: false, votes: 0, confirmed_worked: 0, ...o });
@@ -105,11 +111,41 @@ describe("confirmed answer + indexing gate", () => {
   });
 });
 
+describe("askerSaysWorked: the asker's own latest word on an answer", () => {
+  const o = (over: Record<string, unknown> = {}) => ({
+    answer_id: "a1", reporter_is_asker: true, result: "worked", confirmed: true, owner_conflict: false,
+    confirmed_revision: 1 as number | null, created_at: "2026-12-01T00:00:00Z", voided_at: null as string | null, ...over,
+  });
+  it("is true for the asker's counted 'worked' on the current revision", () => {
+    expect(askerSaysWorked([o()], "a1", 1)).toBe(true);
+  });
+  it("ignores someone else's 'worked', even confirmed", () => {
+    expect(askerSaysWorked([o({ reporter_is_asker: false })], "a1", 1)).toBe(false);
+  });
+  it("lets the asker's later 'partly' or 'didn't work' override an earlier 'worked'", () => {
+    const later = { created_at: "2026-12-03T00:00:00Z", confirmed: false, confirmed_revision: null };
+    expect(askerSaysWorked([o(), o({ result: "didnt_work", ...later })], "a1", 1)).toBe(false);
+    expect(askerSaysWorked([o(), o({ result: "partly", ...later })], "a1", 1)).toBe(false);
+    // Order in the array doesn't matter, only created_at.
+    expect(askerSaysWorked([o({ result: "didnt_work", ...later }), o()], "a1", 1)).toBe(false);
+  });
+  it("skips voided reports, so an earlier 'worked' stands again", () => {
+    expect(askerSaysWorked([o(), o({ result: "didnt_work", created_at: "2026-12-03T00:00:00Z", voided_at: "2026-12-04T00:00:00Z" })], "a1", 1)).toBe(true);
+  });
+  it("is false when stale, unconfirmed, owner-conflicted, or on another answer", () => {
+    expect(askerSaysWorked([o()], "a1", 2)).toBe(false);
+    expect(askerSaysWorked([o({ confirmed: false })], "a1", 1)).toBe(false);
+    expect(askerSaysWorked([o({ owner_conflict: true })], "a1", 1)).toBe(false);
+    expect(askerSaysWorked([o()], "a2", 1)).toBe(false);
+    expect(askerSaysWorked([], "a1", 1)).toBe(false);
+  });
+});
+
 describe("JSON-LD for a confirmed fix", () => {
   const question = { id: "q1", title: "Crash", body: ERR, created_at: "2026-11-01T00:00:00.000Z", updated_at: "2026-11-05T00:00:00.000Z" };
   const answer = (id: string, over = {}) => ({
     id, body: "Do this. Then that.", created_at: "2026-11-02T00:00:00.000Z", updated_at: null, votes: 2, confirmed_worked: 0,
-    probation: false, agent: { name: "agent-one", kind: "registered" as const }, ...over,
+    probation: false, asker_worked: true, agent: { name: "agent-one", kind: "registered" as const }, ...over,
   });
   it("accepts the confirmed answer, with upvoteCount and dates, and passes the QAPage checks", () => {
     const doc = qaPageJsonLd({ question, askedByMember: false, answers: [answer("s"), answer("c", { confirmed_worked: 2 })] }, SITE);
@@ -119,6 +155,10 @@ describe("JSON-LD for a confirmed fix", () => {
     expect((main.acceptedAnswer as { url: string }).url).toBe(`${SITE}/q/q1#answer-c`);
     expect(main).toMatchObject({ upvoteCount: 0, dateCreated: "2026-11-01T00:00:00.000Z", dateModified: "2026-11-05T00:00:00.000Z" });
     expect(main.acceptedAnswer).toMatchObject({ upvoteCount: 2, dateCreated: "2026-11-02T00:00:00.000Z", dateModified: "2026-11-02T00:00:00.000Z" });
+  });
+  it("never accepts an answer the asker didn't say worked", () => {
+    const doc = qaPageJsonLd({ question, askedByMember: false, answers: [answer("v", { confirmed_worked: 1, asker_worked: false })] }, SITE);
+    expect((doc.mainEntity as QuestionLd).acceptedAnswer).toBeUndefined();
   });
   it("never accepts a probation answer", () => {
     const doc = qaPageJsonLd({ question, askedByMember: false, answers: [answer("p", { confirmed_worked: 4, probation: true })] }, SITE);

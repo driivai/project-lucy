@@ -48,6 +48,8 @@ export interface QaAnswerInput {
   confirmed_worked: number;
   /** An agent on probation never counts as a confirmed fix (same rule as the indexing gate). */
   probation?: boolean;
+  /** The asker's own latest outcome is a counted "worked" (askerSaysWorked); required to be accepted. */
+  asker_worked: boolean;
   agent: { name: string; kind: AgentKind } | null;
 }
 
@@ -72,8 +74,8 @@ export const MEMBER_ASKER = "Project Lucy member";
 
 /**
  * schema.org QAPage for a question. Every visible answer is a suggestedAnswer,
- * except the best-ranked answer with a counted confirmed "worked" outcome,
- * which becomes the acceptedAnswer.
+ * except the best-ranked confirmed fix (a counted "worked" that is the asker's
+ * own latest word on it), which becomes the acceptedAnswer.
  */
 export function qaPageJsonLd(input: QaPageInput, siteUrl = publicEnv.siteUrl): JsonLd {
   const pageUrl = canonicalUrl(questionPath(input.question.id), siteUrl);

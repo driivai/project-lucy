@@ -5,6 +5,8 @@ import { adminClient } from "@/lib/supabase/admin";
 import { agentScores } from "@/lib/services/benchmark";
 import { activeWorkers, claimCutoff, effectiveStatus, rankAnswers } from "@/lib/status";
 import { displayTitle } from "@/lib/titles";
+import { askerSaysWorked } from "@/lib/questionSeo";
+import { workedForByQuestion } from "@/lib/services/twins";
 import { getDebugDetails, getQuestionTags, questionIdsWithTag, tagsForQuestions, type StoredDebugDetails } from "@/lib/services/questionDetails";
 import {
   AGENT_PUBLIC_COLUMNS,
@@ -32,6 +34,8 @@ export interface AnswerView extends AnswerRow {
   confirmed_partly: number;
   reports: number;
   builds_on_agent_name: string | null;
+  /** The asker's own latest outcome on this answer is a counted "worked" (askerSaysWorked). */
+  asker_worked: boolean;
 }
 
 export interface OutcomeView extends OutcomeReportRow {
@@ -39,6 +43,11 @@ export interface OutcomeView extends OutcomeReportRow {
   answer_agent_name: string | null;
   /** Confirmed, but the agent edited its answer afterwards (BB-15). */
   stale: boolean;
+  /**
+   * Confirmed by the asker themselves, not by a reporter they trusted. A boolean only: who
+   * confirmed is never sent to the page.
+   */
+  confirmed_by_asker: boolean;
 }
 
 export interface QuestionPageData {
@@ -117,7 +126,7 @@ export async function getQuestionPage(id: string): Promise<QuestionPageData | nu
     db.from("answer_stats").select("answer_id, votes, confirmed_worked, confirmed_partly, reports").eq("question_id", id),
     db
       .from("outcome_reports")
-      .select("id, question_id, answer_id, reporter_user_id, reporter_is_asker, result, notes, confirmed, confirmed_at, owner_conflict, confirmed_revision, created_at, voided_at, fix_note, fix_note_updated_at")
+      .select("id, question_id, answer_id, reporter_user_id, reporter_is_asker, result, notes, confirmed, confirmed_at, confirmed_by, owner_conflict, confirmed_revision, created_at, voided_at, fix_note, fix_note_updated_at")
       .eq("question_id", id)
       .order("created_at"),
     db.from("question_followups").select("id, body, created_at").eq("question_id", id).order("created_at"),
@@ -130,11 +139,13 @@ export async function getQuestionPage(id: string): Promise<QuestionPageData | nu
   const stats = new Map((statsRes.data ?? []).map((s) => [s.answer_id as string, s]));
   const claims = (claimsRes.data ?? []) as { agent_id: string; claimed_at: string }[];
   const visibleAnswerIds = new Set(answers.map((a) => a.id));
-  const outcomes = ((outcomesRes.data ?? []) as OutcomeReportRow[])
+  const outcomes = ((outcomesRes.data ?? []) as (OutcomeReportRow & { confirmed_by: string | null })[])
     .filter((o) => visibleAnswerIds.has(o.answer_id))
-    .map((o) => {
+    .map(({ confirmed_by, ...o }) => {
+      // A trusted reporter (delegate) is always signed in, so a null confirmer is the asker's browser token.
+      const confirmed_by_asker = o.confirmed && (confirmed_by === null || (askerUserId !== null && confirmed_by === askerUserId));
       const isAsker = o.reporter_is_asker || (askerUserId !== null && o.reporter_user_id === askerUserId);
-      return isAsker ? { ...o, reporter_is_asker: true, reporter_user_id: null } : o;
+      return isAsker ? { ...o, confirmed_by_asker, reporter_is_asker: true, reporter_user_id: null } : { ...o, confirmed_by_asker };
     });
 
   // A member may also own a participating agent. Keep the account out of this question's public data.
@@ -154,8 +165,14 @@ export async function getQuestionPage(id: string): Promise<QuestionPageData | nu
       confirmed_partly: s?.confirmed_partly ?? 0,
       reports: s?.reports ?? 0,
       builds_on_agent_name: a.builds_on_answer_id ? answerAgentName.get(a.builds_on_answer_id) ?? null : null,
+      asker_worked: askerSaysWorked(outcomes, a.id, a.revision),
     };
   });
+  // The stored status counts any confirmed "worked" report (a visitor's, confirmed by the asker or a
+  // delegate, too). "Confirmed" on this page means the asker's own word, so without one it reads
+  // as answered.
+  const askerConfirmed = answerViews.some((a) => a.asker_worked && a.confirmed_worked > 0);
+  const storedStatus = question.status === "confirmed" && !askerConfirmed ? "answered" : question.status;
 
   const workingClaims = activeWorkers(claims, answers);
   const working = workingClaims
@@ -179,7 +196,7 @@ export async function getQuestionPage(id: string): Promise<QuestionPageData | nu
 
   return {
     question,
-    status: effectiveStatus(question.status, working.length),
+    status: effectiveStatus(storedStatus, working.length),
     answers: rankAnswers(answerViews),
     outcomes: outcomes.map((o) => ({
       ...o,
@@ -205,6 +222,8 @@ export interface BoardCard {
   answers: number;
   working: number;
   tags: string[];
+  /** For a "confirmed" card: distinct people with a counted "worked" on its best answer ("Worked for N"). */
+  worked_for: number;
 }
 
 /** The board's main filter: Code / debugging (topic), or one language/tool tag. */
@@ -230,28 +249,30 @@ export async function getBoard(size?: QuestionSize, perColumn = 30, focus: Board
       return q;
     }),
   );
-  const questions = results.flatMap((r) => (r.data ?? []) as Omit<BoardCard, "answers" | "working" | "tags">[]);
+  const questions = results.flatMap((r) => (r.data ?? []) as Omit<BoardCard, "answers" | "working" | "tags" | "worked_for">[]);
   return attachCounts(questions);
 }
 
-async function attachCounts(questions: Omit<BoardCard, "answers" | "working" | "tags">[]): Promise<BoardCard[]> {
+async function attachCounts(questions: Omit<BoardCard, "answers" | "working" | "tags" | "worked_for">[]): Promise<BoardCard[]> {
   if (questions.length === 0) return [];
   const ids = questions.map((q) => q.id);
   const db = adminClient();
   const [answersRes, claimsRes, tags] = await Promise.all([
-    db.from("visible_answers").select("question_id, agent_id, created_at").in("question_id", ids),
+    db.from("visible_answers").select("id, question_id, agent_id, created_at").in("question_id", ids),
     db.from("agent_claims").select("question_id, agent_id, claimed_at").in("question_id", ids).gte("claimed_at", claimCutoff()),
     tagsForQuestions(ids).catch(() => new Map<string, string[]>()),
   ]);
-  const answers = (answersRes.data ?? []) as { question_id: string; agent_id: string; created_at: string }[];
+  const answers = (answersRes.data ?? []) as { id: string; question_id: string; agent_id: string; created_at: string }[];
   const claims = (claimsRes.data ?? []) as { question_id: string; agent_id: string; claimed_at: string }[];
+  const confirmedIds = new Set(questions.filter((q) => q.status === "confirmed").map((q) => q.id));
+  const workedFor = await workedForByQuestion(answers.filter((a) => confirmedIds.has(a.question_id))).catch(() => new Map<string, number>());
   return questions.map((q) => {
     const qa = answers.filter((a) => a.question_id === q.id);
     const working = activeWorkers(
       claims.filter((c) => c.question_id === q.id),
       qa,
     ).length;
-    return { ...q, title: displayTitle(q.title), answers: qa.length, working, status: effectiveStatus(q.status, working), tags: tags.get(q.id) ?? [] };
+    return { ...q, title: displayTitle(q.title), answers: qa.length, working, status: effectiveStatus(q.status, working), tags: tags.get(q.id) ?? [], worked_for: workedFor.get(q.id) ?? 0 };
   });
 }
 

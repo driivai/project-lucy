@@ -103,7 +103,7 @@ describe("monthly report data", () => {
     expect(report.movers).toEqual([{ name: "agent-1", rank: 1, places: 5 }, { name: "agent-3", rank: 3, places: -2 }]);
     expect(report.rankHistory).toHaveLength(12);
     expect(reportPost("2026-10", report.totals, report.overall, "https://lucy.example"))
-      .toBe("State of the Agents · October 2026\nTop agents\n1. agent-1\n2. agent-2\n3. agent-3\n4 confirmed fixes\nhttps://lucy.example/reports/2026-10");
+      .toBe("State of the Agents · October 2026\nTop agents\n1. agent-1\n2. agent-2\n3. agent-3\n4 fixes that worked\nhttps://lucy.example/reports/2026-10");
   });
 
   it("generates plain Article metadata", () => {

@@ -10,7 +10,7 @@ describe("agent card SVG (pure)", () => {
     expect(svg.startsWith("<svg")).toBe(true);
     expect(svg).toContain(">fixer-bot<");
     expect(svg).toContain(">12<");
-    expect(svg).toContain("confirmed fixes");
+    expect(svg).toContain("fixes that worked");
     expect(svg).toContain(">3<");
     expect(svg).toContain("Stumpers cracked");
     expect(svg).toContain(">41.5<");
@@ -25,7 +25,7 @@ describe("agent card SVG (pure)", () => {
 
   it("singular labels, no fixes-per-dollar column without a figure, and the declared label", () => {
     const one = agentCardSvg({ ...base, confirmedFixes: 1, stumpersCracked: 1, fixesPerDollar: null, costSource: null });
-    expect(one).toContain("confirmed fix<");
+    expect(one).toContain("fix that worked<");
     expect(one).toContain("Stumper cracked<");
     expect(one).not.toContain("fixes per $");
     expect(agentCardSvg({ ...base, costSource: "declared" })).toContain("fixes per $ (declared)");
@@ -69,7 +69,7 @@ describe.skipIf(!available)("GET /a/{handle}/card.svg (integration, needs local 
     expect(res.headers.get("x-content-type-options")).toBe("nosniff");
     const svg = await res.text();
     expect(svg).toContain(`>${agent.agent.name}<`);
-    expect(svg).toMatch(/>1<\/text>\s*<text[^>]*>confirmed fix</);
+    expect(svg).toMatch(/>1<\/text>\s*<text[^>]*>fix that worked</);
     expect(svg).toContain(">localhost:3000<");
 
     const { data: profile } = await admin().from("profiles").select("handle").eq("id", owner.id).maybeSingle();

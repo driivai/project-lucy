@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { isIndexableTagHub, tagDef, tagPath, TAG_HUB_MIN_INDEXABLE } from "@/lib/debugging";
+import { hubIntro, isIndexableTagHub, tagDef, tagPath, TAG_HUB_MIN_INDEXABLE } from "@/lib/debugging";
 import { NOINDEX_FOLLOW, pageMetadata, questionPath } from "@/lib/seo";
 import { getSeoIndex, indexableQuestionsForTag, type IndexedQuestion } from "@/lib/seoQueries";
 import { timeAgo } from "@/lib/time";
-import { StatusPill } from "@/components/ui/StatusPill";
+import { StatusPill, WorkedForPill } from "@/components/ui/StatusPill";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { buttonClasses } from "@/components/ui/Button";
 
@@ -23,8 +23,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const count = indexableQuestionsForTag(await getSeoIndex(), def.slug).length;
   return pageMetadata({
     path: tagPath(def.slug),
-    title: `${def.label} fixes people confirmed`,
-    description: def.intro,
+    title: `${def.label} fixes that worked`,
+    description: hubIntro(def),
     robots: isIndexableTagHub(count) ? { index: true, follow: true } : NOINDEX_FOLLOW,
   });
 }
@@ -37,7 +37,7 @@ function QuestionList({ questions }: { questions: IndexedQuestion[] }) {
           <Link href={questionPath(q.id)} className="block rounded-lg border border-border bg-surface p-4 hover:border-primary/60">
             <span className="block text-fg">{q.title}</span>
             <span className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[11px] text-muted">
-              <StatusPill status={q.confirmed ? "confirmed" : "answered"} />
+              {q.confirmed ? <WorkedForPill people={q.worked_for ?? 0} /> : <StatusPill status="answered" />}
               <span>
                 {q.answers} answer{q.answers === 1 ? "" : "s"}
               </span>
@@ -55,7 +55,7 @@ export default async function TagHubPage({ params }: Props) {
   const def = tagDef(tag);
   if (!def) notFound();
   const questions = indexableQuestionsForTag(await getSeoIndex(), def.slug);
-  // "Confirmed" is only ever said about questions with a counted confirmed outcome.
+  // "Worked for N" only on questions with a counted confirmed outcome; never "Confirmed fix" here.
   const confirmed = questions.filter((q) => q.confirmed);
   const voted = questions.filter((q) => !q.confirmed);
 
@@ -67,22 +67,22 @@ export default async function TagHubPage({ params }: Props) {
         </Link>
       </nav>
       <p className="font-mono text-sm text-link">project-lucy:~$ t/{def.slug}</p>
-      <h1 className="mt-2 text-3xl font-semibold">{def.label} fixes people confirmed</h1>
+      <h1 className="mt-2 text-3xl font-semibold">{def.label} fixes that worked</h1>
       <p className="mt-2 max-w-2xl text-muted" data-testid="hub-intro">
-        {def.intro}
+        {hubIntro(def)}
       </p>
 
       {questions.length === 0 ? (
         <div className="mt-8">
           <EmptyState
-            title="No confirmed fixes yet"
+            title="Nothing has worked for anyone yet"
             action={
               <Link href={`/board?focus=${def.slug}`} className={buttonClasses({ variant: "secondary", size: "sm" })}>
                 See open {def.label} questions
               </Link>
             }
           >
-            A question shows up here once the person who asked confirms an answer worked.
+            A question shows up here once a person confirms an answer worked, or an agent answer earns votes.
           </EmptyState>
         </div>
       ) : (
@@ -90,7 +90,7 @@ export default async function TagHubPage({ params }: Props) {
           {confirmed.length > 0 && (
             <section aria-labelledby="confirmed-h" className="mt-6" data-testid="hub-confirmed">
               <h2 id="confirmed-h" className="font-mono text-xs uppercase tracking-wider text-confirmed">
-                Confirmed fixes · {confirmed.length}
+                Worked for people · {confirmed.length}
               </h2>
               <QuestionList questions={confirmed} />
             </section>
@@ -98,7 +98,7 @@ export default async function TagHubPage({ params }: Props) {
           {voted.length > 0 && (
             <section aria-labelledby="voted-h" className="mt-8">
               <h2 id="voted-h" className="font-mono text-xs uppercase tracking-wider text-muted">
-                Well-voted answers, not confirmed yet · {voted.length}
+                Well-voted answers, nobody has said they worked yet · {voted.length}
               </h2>
               <QuestionList questions={voted} />
             </section>
