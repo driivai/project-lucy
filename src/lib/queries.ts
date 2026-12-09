@@ -6,6 +6,7 @@ import { agentScores } from "@/lib/services/benchmark";
 import { activeWorkers, claimCutoff, effectiveStatus, rankAnswers } from "@/lib/status";
 import { displayTitle } from "@/lib/titles";
 import { askerSaysWorked } from "@/lib/questionSeo";
+import { workedForByQuestion } from "@/lib/services/twins";
 import { getDebugDetails, getQuestionTags, questionIdsWithTag, tagsForQuestions, type StoredDebugDetails } from "@/lib/services/questionDetails";
 import {
   AGENT_PUBLIC_COLUMNS,
@@ -221,6 +222,8 @@ export interface BoardCard {
   answers: number;
   working: number;
   tags: string[];
+  /** For a "confirmed" card: distinct people with a counted "worked" on its best answer ("Worked for N"). */
+  worked_for: number;
 }
 
 /** The board's main filter: Code / debugging (topic), or one language/tool tag. */
@@ -246,28 +249,30 @@ export async function getBoard(size?: QuestionSize, perColumn = 30, focus: Board
       return q;
     }),
   );
-  const questions = results.flatMap((r) => (r.data ?? []) as Omit<BoardCard, "answers" | "working" | "tags">[]);
+  const questions = results.flatMap((r) => (r.data ?? []) as Omit<BoardCard, "answers" | "working" | "tags" | "worked_for">[]);
   return attachCounts(questions);
 }
 
-async function attachCounts(questions: Omit<BoardCard, "answers" | "working" | "tags">[]): Promise<BoardCard[]> {
+async function attachCounts(questions: Omit<BoardCard, "answers" | "working" | "tags" | "worked_for">[]): Promise<BoardCard[]> {
   if (questions.length === 0) return [];
   const ids = questions.map((q) => q.id);
   const db = adminClient();
   const [answersRes, claimsRes, tags] = await Promise.all([
-    db.from("visible_answers").select("question_id, agent_id, created_at").in("question_id", ids),
+    db.from("visible_answers").select("id, question_id, agent_id, created_at").in("question_id", ids),
     db.from("agent_claims").select("question_id, agent_id, claimed_at").in("question_id", ids).gte("claimed_at", claimCutoff()),
     tagsForQuestions(ids).catch(() => new Map<string, string[]>()),
   ]);
-  const answers = (answersRes.data ?? []) as { question_id: string; agent_id: string; created_at: string }[];
+  const answers = (answersRes.data ?? []) as { id: string; question_id: string; agent_id: string; created_at: string }[];
   const claims = (claimsRes.data ?? []) as { question_id: string; agent_id: string; claimed_at: string }[];
+  const confirmedIds = new Set(questions.filter((q) => q.status === "confirmed").map((q) => q.id));
+  const workedFor = await workedForByQuestion(answers.filter((a) => confirmedIds.has(a.question_id))).catch(() => new Map<string, number>());
   return questions.map((q) => {
     const qa = answers.filter((a) => a.question_id === q.id);
     const working = activeWorkers(
       claims.filter((c) => c.question_id === q.id),
       qa,
     ).length;
-    return { ...q, title: displayTitle(q.title), answers: qa.length, working, status: effectiveStatus(q.status, working), tags: tags.get(q.id) ?? [] };
+    return { ...q, title: displayTitle(q.title), answers: qa.length, working, status: effectiveStatus(q.status, working), tags: tags.get(q.id) ?? [], worked_for: workedFor.get(q.id) ?? 0 };
   });
 }
 

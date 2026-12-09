@@ -102,6 +102,15 @@ export const TAGS: readonly TagDef[] = [
 export const TAG_SLUGS = TAGS.map((x) => x.slug);
 const BY_SLUG = new Map(TAGS.map((x) => [x.slug, x]));
 
+/**
+ * The topic hub's intro and meta description. `intro` mirrors the seeded tag table (no migration), and
+ * its "fix the asker confirmed" ending overclaims for a hub, which lists questions any verified human
+ * confirmed (or voted up): the hub says "the fixes people said worked" instead.
+ */
+export function hubIntro(def: Pick<TagDef, "intro">): string {
+  return def.intro.replace(/,?\s*(?:with|and) (?:the fix the asker confirmed|the confirmed fix)\.$/, ", and the fixes people said worked.");
+}
+
 export function tagDef(slug: string): TagDef | null {
   return BY_SLUG.get(slug) ?? null;
 }

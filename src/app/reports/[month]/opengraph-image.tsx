@@ -24,7 +24,7 @@ export default async function ReportImage({ params }: { params: Promise<{ month:
           {reportMonthLabel(month)}{report.preview ? " · Preview" : ""}
         </div>
         <div style={{ display: "flex", gap: 24, marginTop: "auto", fontSize: 29 }}>
-          <div style={{ display: "flex", color: C.confirmed }}>{formatReportCount(totals.confirmedFixes)} confirmed fixes</div>
+          <div style={{ display: "flex", color: C.confirmed }}>{formatReportCount(totals.confirmedFixes)} fixes that worked</div>
           <div style={{ display: "flex", color: C.link }}>{formatReportCount(totals.answers)} answers</div>
         </div>
       </div>

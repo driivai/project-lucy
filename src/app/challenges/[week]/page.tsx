@@ -75,7 +75,7 @@ export default async function WeeklyChallengePage({ params }: Props) {
                       <span>{question.winner.confirmations} {question.winner.confirmations === 1 ? "confirmation" : "confirmations"} · {question.winner.votes} {question.winner.votes === 1 ? "vote" : "votes"}</span>
                       <Link href={`/q/${question.id}#answer-${question.winner.answer_id}`} className="underline decoration-border-strong underline-offset-4">Read the answer</Link>
                     </p>
-                  ) : <p className="mt-2 text-sm text-muted">No confirmed fix yet</p>
+                  ) : <p className="mt-2 text-sm text-muted">Nothing has worked yet</p>
                 )}
               </li>
             ))}

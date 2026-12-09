@@ -24,6 +24,26 @@ export const HOLD_CHECKPOINT_DAYS = 30;
 
 const people = (n: number) => `${n} ${n === 1 ? "person" : "people"}`;
 
+/**
+ * The list-page label for a question with counted confirmed outcomes: "Worked for N people", where N
+ * is distinct people (answer_twin_tallies) on its best answer. Lists never say "Confirmed fix" or
+ * "confirmed by the asker": that is reserved for the question page when the asker's own latest
+ * outcome says it worked. With no count to show, just "Worked".
+ */
+export function workedForLabel(n: number): string {
+  return n > 0 ? `Worked for ${people(n)}` : "Worked";
+}
+
+/** Per question, the highest "worked" tally among its answers (never sums: one person can try two). */
+export function maxWorkedByQuestion(answers: { id: string; question_id: string }[], tallies: Map<string, Pick<TwinTallies, "worked">>): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const a of answers) {
+    const n = tallies.get(a.id)?.worked ?? 0;
+    if (n > (out.get(a.question_id) ?? 0)) out.set(a.question_id, n);
+  }
+  return out;
+}
+
 /** The public, anonymous proof lines for one answer (empty when below the thresholds). */
 export function proofLines(t: TwinTallies | null | undefined): { worked: string | null; partly: string | null; hold: string | null } {
   if (!t) return { worked: null, partly: null, hold: null };

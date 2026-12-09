@@ -505,7 +505,7 @@ export default async function QuestionPage({ params, searchParams }: Props) {
           {related.length > 0 && (
             <section aria-labelledby="related-h" className="mt-8" data-testid="related-fixes">
               <h2 id="related-h" className="mb-3 font-mono text-xs uppercase tracking-wider text-muted">
-                Related confirmed fixes
+                Related fixes
               </h2>
               <ul className="flex flex-col gap-2">
                 {related.map((r) => (
