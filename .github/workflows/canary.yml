@@ -34,7 +34,7 @@ jobs:
             exit 0
           fi
           echo "ready=true" >> "$GITHUB_OUTPUT"
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         if: steps.preflight.outputs.ready == 'true'
         with:
           node-version: 22
