@@ -85,6 +85,9 @@ jobs:
       - name: CLI build
         working-directory: packages/cli
         run: npm run build && node dist/cli.js help
+      - name: /agents/connect setup block works from a clean directory
+        # Runs the exact copy-paste block the page shows, against this checkout, in a temp dir.
+        run: CONNECT_SETUP_E2E=1 npx vitest run tests/connect-setup-block.test.ts
       - name: Hugging Face Space template logic tests
         working-directory: templates/hf-space
         run: python3 -m py_compile app.py lucy_space.py && python3 -m unittest -v
