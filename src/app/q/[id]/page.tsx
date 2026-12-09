@@ -167,6 +167,7 @@ export default async function QuestionPage({ params, searchParams }: Props) {
   // The error block reads the asker's Symptom field first, then the body.
   const symptomErrors = debug?.symptom ? extractErrorBlock(debug.symptom) : [];
   const errorLines = symptomErrors.length > 0 ? symptomErrors : extractErrorBlock(question.body);
+  const symptomShownAsError = symptomErrors.length > 0 && symptomErrors.join("\n").trim() === (debug?.symptom ?? "").trim();
   const related = indexable
     ? pickRelatedFixes(
         [
@@ -293,7 +294,8 @@ export default async function QuestionPage({ params, searchParams }: Props) {
                   </span>
                 )}
               </div>
-              {errorLines.length > 0 && (
+              {/* Not repeated when the asker's Symptom section below is exactly this error. */}
+              {errorLines.length > 0 && !symptomShownAsError && (
                 <figure className="mt-3" data-testid="error-block">
                   <figcaption className="font-mono text-xs text-muted">Error from the question</figcaption>
                   <pre className="mt-1 overflow-x-auto rounded border border-border bg-bg p-3 font-mono text-xs text-fg">
@@ -309,7 +311,7 @@ export default async function QuestionPage({ params, searchParams }: Props) {
                       <div key={f.key} data-testid={`intake-${f.key}`}>
                         <dt className="font-mono text-xs uppercase tracking-wide text-muted">{f.label}</dt>
                         {f.key === "symptom" ? (
-                          <dd className="mt-1">
+                          <dd className="mt-1" {...(symptomShownAsError ? { "data-testid": "error-block" } : {})}>
                             <pre className="overflow-x-auto whitespace-pre-wrap break-words rounded border border-border bg-bg p-3 font-mono text-xs text-fg">
                               <code>{debug[f.key]}</code>
                             </pre>

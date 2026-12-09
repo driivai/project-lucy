@@ -180,6 +180,8 @@ describe.skipIf(!available)("intake and tags (integration, needs local Supabase)
     expect(html).toContain('data-testid="intake-symptom"');
     expect(html).toContain('data-testid="error-block"');
     expect(html).toContain("TypeError: Cannot read properties of undefined (reading &#x27;map&#x27;)");
+    // Shown once: the Symptom section doubles as the error block instead of repeating it.
+    expect(html.split("TypeError: Cannot read properties of undefined").length - 1).toBe(1);
     expect(html).toContain('href="/t/javascript"');
     expect(html).toContain('href="/t/react"');
   });
