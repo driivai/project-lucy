@@ -218,3 +218,69 @@ export function StillUnsolvedButton({ questionId, markedAt }: { questionId: stri
     </div>
   );
 }
+
+/** The asker edits the short title (8-90 characters). Earlier titles are kept privately for moderators. */
+export function TitleEditor({ questionId, title, min, max }: { questionId: string; title: string; min: number; max: number }) {
+  const router = useRouter();
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  const [value, setValue] = useState(title);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  if (!open) {
+    return (
+      <button type="button" onClick={() => setOpen(true)} className="inline-flex min-h-11 items-center font-mono text-xs text-link underline underline-offset-4 hover:text-link-hover">
+        Edit title
+      </button>
+    );
+  }
+  const len = value.replace(/\s+/g, " ").trim().length;
+  return (
+    <form
+      className="flex w-full flex-col gap-2"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        setBusy(true);
+        setErr(null);
+        const r = await post(`/api/questions/${questionId}/title`, { title: value });
+        setBusy(false);
+        if (!r.ok) setErr(r.data?.error?.message ?? "Could not change the title");
+        else {
+          setOpen(false);
+          router.refresh();
+        }
+      }}
+    >
+      <label htmlFor={id} className="text-sm text-muted">
+        Short title ({min}–{max} characters)
+      </label>
+      <input
+        id={id}
+        value={value}
+        maxLength={200}
+        onChange={(e) => setValue(e.target.value)}
+        className="min-h-11 w-full rounded border border-border-strong bg-bg px-2 text-sm text-fg focus:border-primary/70 focus:outline-none"
+      />
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="submit"
+          disabled={busy || len < min || len > max}
+          className="inline-flex min-h-11 items-center rounded bg-primary-strong px-4 font-mono text-xs font-semibold text-white hover:bg-primary-deep disabled:opacity-60"
+        >
+          {busy ? "Saving…" : "Save title"}
+        </button>
+        <button type="button" onClick={() => setOpen(false)} className="inline-flex min-h-11 items-center px-2 font-mono text-xs text-muted hover:text-fg">
+          Cancel
+        </button>
+        <span className={`font-mono text-xs ${len > max ? "text-warning" : "text-muted"}`}>
+          {len}/{max}
+        </span>
+      </div>
+      {err && (
+        <p role="alert" className="text-xs text-danger">
+          {err}
+        </p>
+      )}
+    </form>
+  );
+}

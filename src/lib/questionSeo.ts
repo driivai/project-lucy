@@ -1,3 +1,4 @@
+import { displayTitle } from "@/lib/titles";
 import { SITE_NAME, META_DESCRIPTION_MAX, questionDescription, stripMarkdown, truncate } from "@/lib/seo";
 
 // Search-facing text for question pages: titles, descriptions, the error block, the confirmed-fix
@@ -31,7 +32,6 @@ export function confirmedAnswerOf<T extends ConfirmableAnswer>(answers: T[]): T 
 export const ERROR_BLOCK_MAX_LINES = 5;
 const ERROR_LINE_MAX = 240;
 export const ERROR_TITLE_MAX = 70;
-export const QUESTION_TITLE_MAX = 60;
 
 // Control, zero-width and bidi-override characters: never shown in a title or error block.
 const INVISIBLE = /[\x00-\x08\x0b-\x1f\x7f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g;
@@ -127,12 +127,14 @@ export interface SeoTitle {
  * - With an error string and a confirmed fix: "<error> — confirmed fix | Project Lucy".
  * - With an error string but no confirmed fix (indexable through votes): "<error> | Project Lucy".
  *   It never says "confirmed" about a page that has no confirmed fix.
- * - Otherwise the question title, trimmed to about 60 characters at a word boundary.
+ * - Otherwise the question's display title (src/lib/titles.ts): the short title, or an older
+ *   question's first full sentence. Never cut in the middle of a sentence.
  */
 export function questionSeoTitle(q: { title: string; body: string }, hasConfirmedFix: boolean): SeoTitle {
   const error = primaryErrorString(q.title, q.body);
   if (error) return { absoluteTitle: `${error}${hasConfirmedFix ? " — confirmed fix" : ""} | ${SITE_NAME}` };
-  return { title: truncate(stripInvisible(q.title).replace(/\s+/g, " ").trim(), QUESTION_TITLE_MAX) };
+  // The short title (or an older question's first sentence): never cut in the middle of a sentence.
+  return { title: displayTitle(q.title) };
 }
 
 export function stripInvisible(s: string): string {

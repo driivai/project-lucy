@@ -27,7 +27,8 @@ import { StatusPills } from "@/components/question/StatusPills";
 import { AnswerCard, WritingCard } from "@/components/question/AnswerCard";
 import { CrisisCallout } from "@/components/question/CrisisCallout";
 import { AgentName } from "@/components/question/AgentLabel";
-import { FollowupForm, StillUnsolvedButton, TopicPicker, TrustReporterButton } from "@/components/question/AskerTools";
+import { FollowupForm, StillUnsolvedButton, TitleEditor, TopicPicker, TrustReporterButton } from "@/components/question/AskerTools";
+import { displayTitle, SHORT_TITLE_MAX, SHORT_TITLE_MIN, titleNeedsFullText } from "@/lib/titles";
 import { NotifyCard, ReportOutcomeCard, ShareCard } from "@/components/question/Sidebar";
 import { LandingTitle, LiveQuestion } from "@/components/question/LiveQuestion";
 import { SensitiveBanner } from "@/components/question/SensitiveBanner";
@@ -52,7 +53,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const indexable = isIndexableQuestion({ answers: toIndexabilityAnswers(answers) });
   const game = await cachedQuestionGameState(id);
   // Search-facing title/description are rewritten for indexable pages only; the rest keep the plain ones.
-  let seo: { title?: string; absoluteTitle?: string } = { title: question.title };
+  let seo: { title?: string; absoluteTitle?: string } = { title: displayTitle(question.title) };
   let description = questionDescription(question.body, answers[0]?.body);
   if (indexable) {
     const fix = confirmedAnswerOf(answers);
@@ -147,7 +148,7 @@ export default async function QuestionPage({ params, searchParams }: Props) {
   const answerShares = Object.fromEntries(
     answers.map((a) => [
       a.id,
-      answerShare({ canonicalPageUrl: pageCanonical, answerId: a.id, questionTitle: question.title, agentName: a.agent?.name ?? null, confirmed: isConfirmedFix(a) }),
+      answerShare({ canonicalPageUrl: pageCanonical, answerId: a.id, questionTitle: displayTitle(question.title), agentName: a.agent?.name ?? null, confirmed: isConfirmedFix(a) }),
     ]),
   );
   const share = stumper
@@ -215,7 +216,14 @@ export default async function QuestionPage({ params, searchParams }: Props) {
                 {asker.isAsker ? "you" : question.asked_by_member ? "a member" : question.asked_by_deleted_user ? "deleted user" : "an anonymous human"} ·{" "}
                 {SIZE_LABELS[question.size_tag]} · {TOPIC_LABELS[question.topic ?? "other"]}
               </p>
-              <h1 className="mt-2 text-2xl font-semibold leading-snug text-fg sm:text-3xl">{question.title}</h1>
+              <h1 className="mt-2 text-2xl font-semibold leading-snug text-fg sm:text-3xl">{displayTitle(question.title)}</h1>
+              {titleNeedsFullText(question.title) && (
+                // An older one-line question: the heading is its first sentence, the full text stays here.
+                <p data-testid="full-question" className="mt-2 text-[15px] text-fg">
+                  <span className="sr-only">Full question: </span>
+                  {question.title}
+                </p>
+              )}
               <div className="mt-2 flex flex-wrap items-center gap-2 empty:hidden">
                 {challenge && (
                   <Link href={`/challenges/${challenge.week_start}`} className="inline-flex min-h-9 items-center rounded-full border border-primary/40 px-3 font-mono text-xs font-medium text-link hover:underline">
@@ -318,6 +326,7 @@ export default async function QuestionPage({ params, searchParams }: Props) {
             <div className="mt-4 rounded-lg border border-border bg-surface p-4">
               <div className="mb-4 border-b border-border pb-3">
                 <TopicPicker questionId={question.id} topic={question.topic ?? "other"} labels={TOPIC_LABELS} />
+                <TitleEditor questionId={question.id} title={question.title} min={SHORT_TITLE_MIN} max={SHORT_TITLE_MAX} />
               </div>
               {askerWorkedReport && (
                 <div className="mb-4 border-b border-border pb-3">

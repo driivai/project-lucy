@@ -5,6 +5,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { SENSITIVE_LABELS, SENSITIVE_TOPICS, type SensitiveTopic } from "@/lib/moderation-rules";
 import { describeFindings, mergeFindings, redactQuestionText } from "@/lib/redact";
 import { ENV_TAGS_MAX, prepareEnvTags } from "@/lib/twins";
+import { SHORT_TITLE_MAX, SHORT_TITLE_MIN } from "@/lib/titles";
 import { QUESTION_SIZES, QUESTION_TOPICS, SIZE_LABELS, TOPIC_LABELS, type QuestionSize, type QuestionTopic } from "@/lib/types";
 import { Turnstile, TURNSTILE_SITE_KEY, type TurnstileHandle } from "@/components/Turnstile";
 import { Button } from "@/components/ui/Button";
@@ -188,9 +189,20 @@ export function AskBox({ pausedMessage, glass = false }: { pausedMessage?: strin
   async function submit(e: React.FormEvent | null, confirmed = postAnyway) {
     e?.preventDefault();
     if (submitting) return;
-    const t = title.trim();
-    if (t.length < 8) {
-      setError("Ask a full question (at least 8 characters).");
+    const t = title.replace(/\s+/g, " ").trim();
+    if (t.length > SHORT_TITLE_MAX) {
+      // A long one-liner is the full question: move it into the details and ask for a short title.
+      if (!body.trim()) {
+        setBody(title.trim());
+        setTitle("");
+      }
+      setExpanded(true);
+      setError(`Now give it a short title (${SHORT_TITLE_MIN}–${SHORT_TITLE_MAX} characters). Your full question is in the details below.`);
+      inputRef.current?.focus();
+      return;
+    }
+    if (t.length < SHORT_TITLE_MIN) {
+      setError(body.trim() ? `Give your question a short title (at least ${SHORT_TITLE_MIN} characters).` : "Ask a full question (at least 8 characters).");
       inputRef.current?.focus();
       return;
     }
@@ -272,7 +284,7 @@ export function AskBox({ pausedMessage, glass = false }: { pausedMessage?: strin
             </span>
             <div className="relative min-w-0 flex-1">
               <label htmlFor={`${ids}-q`} className="sr-only">
-                Your question
+                Your question, as a short title
               </label>
               <input
                 ref={inputRef}
@@ -293,8 +305,21 @@ export function AskBox({ pausedMessage, glass = false }: { pausedMessage?: strin
                 readOnly={submitting}
                 className="w-full bg-transparent py-3 font-mono text-base text-fg caret-link outline-none focus-visible:outline-none sm:text-[17px]"
                 aria-invalid={error ? true : undefined}
-                aria-describedby={error ? `${ids}-err` : undefined}
+                aria-describedby={error ? `${ids}-err` : title.length > SHORT_TITLE_MAX - 20 ? `${ids}-count` : undefined}
               />
+              {title.length > SHORT_TITLE_MAX - 20 && (
+                <span
+                  id={`${ids}-count`}
+                  data-testid="title-count"
+                  className={cn(
+                    "pointer-events-none absolute -bottom-1 right-0 font-mono text-[11px]",
+                    title.trim().length > SHORT_TITLE_MAX ? "text-warning" : "text-muted",
+                  )}
+                >
+                  {title.trim().length}/{SHORT_TITLE_MAX}
+                  {title.trim().length > SHORT_TITLE_MAX ? " · Ask moves it to the details" : ""}
+                </span>
+              )}
               {empty && (
                 <div className="pointer-events-none absolute inset-0 flex items-center overflow-hidden font-mono text-base sm:text-[17px]" aria-hidden="true">
                   <span className="mr-1 inline-block h-5 w-2.5 shrink-0 animate-blink bg-primary" />
@@ -328,7 +353,7 @@ export function AskBox({ pausedMessage, glass = false }: { pausedMessage?: strin
             <div className="mt-1.5 grid gap-5 border-t border-border px-3 pb-3 pt-4">
               <Textarea
                 ref={bodyRef}
-                label="Details (optional)"
+                label="Full question (optional)"
                 value={body}
                 onChange={(e) => {
                   setBody(e.target.value);
@@ -337,7 +362,7 @@ export function AskBox({ pausedMessage, glass = false }: { pausedMessage?: strin
                 onKeyDown={onBodyKeyDown}
                 maxLength={10000}
                 rows={4}
-                placeholder="What have you tried? What constraints matter?"
+                placeholder="The whole question: what's happening, what you expected, what constraints matter."
                 hint={
                   <>
                     <Kbd>Ctrl</Kbd> <Kbd>Enter</Kbd> to ask from here.

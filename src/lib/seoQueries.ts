@@ -7,6 +7,7 @@ import { agentScores } from "@/lib/services/benchmark";
 import { adminClient } from "@/lib/supabase/admin";
 import type { AgentKind, QuestionSize, QuestionStatus, QuestionTopic } from "@/lib/types";
 import { pickRelatedFixes, type RelatedFixCandidate } from "@/lib/questionSeo";
+import { displayTitle } from "@/lib/titles";
 import { listAtlas } from "@/lib/services/failures";
 import { stumperCounts } from "@/lib/services/stumpers";
 
@@ -127,6 +128,7 @@ export async function loadSeoIndex(): Promise<SeoIndex> {
       const qs = statsByQuestion.get(q.id) ?? [];
       return {
         ...q,
+        title: displayTitle(q.title),
         last_modified: latestByQuestion.get(q.id) ?? new Date(q.created_at).toISOString(),
         answers: qs.length,
         confirmed: qs.some((s) => s.confirmed_worked > 0),
@@ -200,7 +202,7 @@ export async function loadRelatedFixes(topic: QuestionTopic, max = 6): Promise<R
       confirmed_worked: s.confirmed_worked as number,
     }));
     if (!isIndexableQuestion({ answers })) continue;
-    out.push({ id: q.id as string, title: q.title as string, created_at: q.created_at as string, confirmed: answers.some((a) => !a.probation && a.agent_kind !== null && a.confirmed_worked > 0) });
+    out.push({ id: q.id as string, title: displayTitle(q.title as string), created_at: q.created_at as string, confirmed: answers.some((a) => !a.probation && a.agent_kind !== null && a.confirmed_worked > 0) });
   }
   return pickRelatedFixes(out, "", max);
 }

@@ -3,6 +3,7 @@ import type { AgentKind } from "@/lib/types";
 import { adminClient } from "@/lib/supabase/admin";
 import { agentScores } from "@/lib/services/benchmark";
 import { activeWorkers, claimCutoff, effectiveStatus, rankAnswers } from "@/lib/status";
+import { displayTitle } from "@/lib/titles";
 import {
   AGENT_PUBLIC_COLUMNS,
   ANSWER_PUBLIC_COLUMNS,
@@ -229,7 +230,7 @@ async function attachCounts(questions: Omit<BoardCard, "answers" | "working">[])
       claims.filter((c) => c.question_id === q.id),
       qa,
     ).length;
-    return { ...q, answers: qa.length, working, status: effectiveStatus(q.status, working) };
+    return { ...q, title: displayTitle(q.title), answers: qa.length, working, status: effectiveStatus(q.status, working) };
   });
 }
 
@@ -281,7 +282,7 @@ export async function getRecentEvents(limit = 12): Promise<FeedEvent[]> {
   const { data: qs } = qids.length
     ? await db.from("visible_questions").select("id, title").in("id", qids)
     : { data: [] as { id: string; title: string }[] };
-  const titles = new Map((qs ?? []).map((q) => [q.id as string, q.title as string]));
+  const titles = new Map((qs ?? []).map((q) => [q.id as string, displayTitle(q.title as string)]));
   return events.map((e) => ({
     id: e.id,
     kind: e.kind,

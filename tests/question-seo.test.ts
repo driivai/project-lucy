@@ -24,12 +24,14 @@ describe("question title", () => {
     expect(questionSeoTitle({ title: "List crashes", body }, true)).toEqual({ absoluteTitle: `${ERR} — confirmed fix | Project Lucy` });
     expect(questionSeoTitle({ title: "List crashes", body }, false)).toEqual({ absoluteTitle: `${ERR} | Project Lucy` });
   });
-  it("falls back to the question title, trimmed to ~60 chars at a word boundary", () => {
-    const t = questionSeoTitle({ title: "How can our food bank schedule volunteer deliveries more fairly across weeks?", body: "no error" }, true);
+  it("falls back to the question's display title, never cut mid-sentence", () => {
+    const short = "How can our food bank schedule volunteer deliveries more fairly across weeks?";
+    const t = questionSeoTitle({ title: short, body: "no error" }, true);
     expect(t.absoluteTitle).toBeUndefined();
-    expect(t.title!.length).toBeLessThanOrEqual(61);
-    expect(t.title).toMatch(/…$/);
-    expect(t.title).not.toMatch(/\s…$/);
+    expect(t.title).toBe(short); // a short title (<= 90) is used whole
+    // An older long one-line question: its first full sentence, no ellipsis.
+    const long = "My food bank needs a fairer volunteer rota. We have forty drivers, three vans and deliveries every weekday across two towns.";
+    expect(questionSeoTitle({ title: long, body: "" }, false).title).toBe("My food bank needs a fairer volunteer rota.");
     expect(questionSeoTitle({ title: "Short one", body: "" }, false)).toEqual({ title: "Short one" });
   });
   it("never invents an error: ordinary prose about errors is not an error string", () => {
