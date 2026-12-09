@@ -48,7 +48,7 @@
     "@types/pg": "^8.23.1",
     "@types/react": "^19",
     "@types/react-dom": "^19",
-    "eslint": "^9",
+    "eslint": "^10",
     "eslint-config-next": "15.5.29",
     "jsdom": "^26.1.0",
     "pg": "^8.23.1",
