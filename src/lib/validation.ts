@@ -5,11 +5,27 @@ import { SENSITIVE_TOPICS } from "@/lib/moderation-rules";
 import { isReservedName } from "@/lib/reserved";
 import { OUTCOME_RESULTS, QUESTION_SIZES, QUESTION_TOPICS } from "@/lib/types";
 import { ENV_TAGS_MAX } from "@/lib/twins";
+import { SHORT_TITLE_MAX, SHORT_TITLE_MIN } from "@/lib/titles";
+import { isTag, TAGS_MAX } from "@/lib/debugging";
 
 const trimmed = (min: number, max: number) => z.string().trim().min(min).max(max);
 
+export const questionTagsSchema = z
+  .array(z.string().refine((t) => isTag(t), "Pick tags from the list"))
+  .max(TAGS_MAX, `At most ${TAGS_MAX} tags`)
+  .refine((tags) => new Set(tags).size === tags.length, "Each tag once");
+
 export const askQuestionSchema = z.object({
-  title: trimmed(8, 200),
+  /** The short title (new questions). Older questions may have up to 200 characters; see src/lib/titles.ts. */
+  title: z
+    .string()
+    .transform((t) => t.replace(/\s+/g, " ").trim())
+    .pipe(
+      z
+        .string()
+        .min(SHORT_TITLE_MIN, `Give your question a short title (at least ${SHORT_TITLE_MIN} characters)`)
+        .max(SHORT_TITLE_MAX, `Keep the title to ${SHORT_TITLE_MAX} characters and put the full question in the details`),
+    ),
   body: z.string().trim().max(10000).optional().default(""),
   size_tag: z.enum(QUESTION_SIZES).optional().default("everyday"),
   sensitive_topics: z.array(z.enum(SENSITIVE_TOPICS)).max(4).optional().default([]),
@@ -22,8 +38,22 @@ export const askQuestionSchema = z.object({
     .union([z.literal(""), z.string().trim().toLowerCase().email().max(320)])
     .optional()
     .transform((v) => (v ? v : undefined)),
+  /** Optional debugging intake (Code / debugging questions). Redacted by the server like the body. */
+  debug: z
+    .object({
+      symptom: z.string().max(4000).optional(),
+      tried: z.string().max(4000).optional(),
+      done_when: z.string().max(1000).optional(),
+    })
+    .strict()
+    .optional(),
+  /** Up to 3 language/tool tags from the curated list (src/lib/debugging.ts). */
+  tags: questionTagsSchema.optional(),
 });
 export type AskQuestionInput = z.infer<typeof askQuestionSchema>;
+
+/** The asker's title edit: the same 8-90 character rule as a new question. */
+export const editTitleSchema = z.object({ title: askQuestionSchema.shape.title }).strict();
 
 export const attachmentSchema = z
   .object({

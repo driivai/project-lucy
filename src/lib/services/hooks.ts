@@ -1,8 +1,9 @@
 import "server-only";
+import { revealDueBlindComparisons } from "@/lib/services/blind";
 import { serverEnv } from "@/lib/env";
 import { enqueueForQuestion, processAgentJobs } from "@/lib/services/agentJobs";
 import { mirrorSoon } from "@/lib/services/githubMirror";
-import { classifyQuestionTopic, runHouseAgent } from "@/lib/services/houseAgent";
+import { classifyQuestionTopic, runHouseAgent, suggestQuestionTags } from "@/lib/services/houseAgent";
 import { notifySubscribers } from "@/lib/services/notify";
 import { scheduleFollowups } from "@/lib/services/durability";
 import { syncCracks } from "@/lib/services/stumpers";
@@ -15,6 +16,7 @@ export async function onQuestionCreated(questionId: string): Promise<void> {
   // the house reply and a first batch of jobs side by side. The sweep (/api/internal/agent-jobs)
   // drains whatever is left.
   await classifyQuestionTopic(questionId).catch((err) => console.error(`topic classification failed for ${questionId}`, err));
+  await suggestQuestionTags(questionId).catch((err) => console.error(`tag suggestion failed for ${questionId}`, err));
   await mirrorSoon("question", questionId);
   const queued = await enqueueForQuestion(questionId).catch((err) => {
     console.error(`agent jobs: enqueue failed for ${questionId}: ${err instanceof Error ? err.message : "error"}`);
@@ -54,6 +56,8 @@ export async function onAnswerUpdated(answerId: string): Promise<void> {
 export async function onOutcomeChanged(questionId: string): Promise<void> {
   await scheduleFollowups(questionId).catch((err) => console.error(`check-in scheduling failed for ${questionId}: ${err instanceof Error ? err.message : "error"}`));
   await syncCracks(questionId).catch((err) => console.error(`stumper sync failed for ${questionId}: ${err instanceof Error ? err.message : "error"}`));
+  // A blind comparison is revealed once the asker has reported on every answer.
+  await revealDueBlindComparisons(questionId).catch((err) => console.error(`blind reveal failed for ${questionId}: ${err instanceof Error ? err.message : "error"}`));
 }
 
 export async function onQuestionConfirmed(questionId: string): Promise<void> {

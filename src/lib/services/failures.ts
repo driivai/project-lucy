@@ -1,4 +1,5 @@
 import "server-only";
+import { openBlindQuestionIds } from "@/lib/services/blind";
 import { FAILURE_NOTE_MAX, type FailureReason } from "@/lib/durability";
 import { checkSpam, parseBlocklist } from "@/lib/moderation-rules";
 import { redactWithin } from "@/lib/redact";
@@ -130,7 +131,11 @@ export async function listAtlas(f: AtlasFilters = {}): Promise<{ entries: AtlasE
   const rows = (data ?? []) as Record<string, unknown>[];
   let total = rows.length ? Number(rows[0]!.total) : 0;
   if (!rows.length && (f.offset ?? 0) > 0) total = (await listAtlas({ ...f, limit: 1, offset: 0 })).total;
-  return { entries: rows.map(toEntry), total };
+  // Entries name the agent: none from an open blind comparison until it is revealed.
+  const entries = rows.map(toEntry);
+  const blind = await openBlindQuestionIds(entries.map((e) => e.question_id));
+  const shown = entries.filter((e) => !blind.has(e.question_id));
+  return { entries: shown, total: Math.max(0, total - (entries.length - shown.length)) };
 }
 
 /** Every public Atlas entry (paged reads), for exports. */

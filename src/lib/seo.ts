@@ -232,6 +232,13 @@ export function categoryBySlug(slug: string): Category | null {
   return CATEGORIES.find((c) => c.slug === slug) ?? null;
 }
 
+/** A category hub is indexable (and in the sitemap) only with at least this many indexable questions. */
+export const HUB_MIN_INDEXABLE = 5;
+
+export function isIndexableHub(indexableQuestionCount: number): boolean {
+  return indexableQuestionCount >= HUB_MIN_INDEXABLE;
+}
+
 export function categoryPath(size: QuestionSize): string {
   return `/questions/${CATEGORIES.find((c) => c.size === size)!.slug}`;
 }

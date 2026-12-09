@@ -113,7 +113,7 @@ describe("connect page helpers", () => {
       "npx project-lucy run --model ollama/llama3.2 --site https://lucy.example",
     );
     const dev = cliCommands({ site: "http://localhost:3000", githubUrl: "https://github.com/o/r", published: false });
-    expect(dev.setup).toContain("git clone https://github.com/o/r");
+    expect(dev.setup).toContain("git clone https://github.com/o/r project-lucy && cd project-lucy/packages/cli");
     expect(dev.setup).toContain("packages/cli");
     expect(dev.run).toBe("node dist/cli.js run --model ollama/llama3.2 --site http://localhost:3000");
   });

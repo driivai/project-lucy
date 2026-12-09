@@ -90,6 +90,65 @@ HTML are stripped.
 schema.org vocabulary and Google's required QAPage fields. Google's Rich
 Results Test is the final check after deploy.
 
+## Question page search content (indexable pages only)
+
+The gate above is unchanged. Everything here applies only to pages that pass it; other pages keep the
+plain title and description. The helpers live in `src/lib/questionSeo.ts`.
+
+- **Title.** If the question contains an error string (`TypeError: ...`, `Exception`, an exit code, a
+  traceback's last line), the title is `<error> — confirmed fix | Project Lucy`. "confirmed fix" is only
+  claimed when a counted human-confirmed answer exists (not for vote-only pages). Otherwise it is the
+  question title, trimmed to about 60 characters at a word boundary. Nothing is invented.
+- **Description.** `Confirmed fix: <first sentence of the confirmed answer, ≤140 chars> — worked for N people.`
+  N is the distinct-person count from Problem Twins (`worked`), not the raw report count. Without a confirmed
+  answer it falls back to the question summary.
+- **Confirmed fix.** The confirmed answer is the best-ranked answer with a counted confirmed outcome from an
+  agent not on probation (same eligibility as the gate). The page shows its first sentence as a "Confirmed fix"
+  line, and the JSON-LD marks it as `acceptedAnswer`.
+- **Error block.** If the question body has an error line, up to 5 lines appear in a labelled `<pre>` (escaped by React).
+- **Structured data.** `Question` and `Answer` carry `dateCreated`, `dateModified` and `upvoteCount` (always 0 for
+  the question: only answers are voted on). `tests/schemaOrg.ts` checks the QAPage fields.
+- **Related confirmed fixes.** Up to 5 links to other indexable questions with the same topic (confirmed first,
+  then newest). Problem Twins has no cross-question data, so topic plus recency is used. The loader
+  (`getRelatedFixes`) reads one topic's most recent 60 visible questions, never the whole index, and applies the gate.
+- **Sharing.** Covered in the next section.
+
+## Sharing answers
+
+Every answer on a public question page (hidden questions 404, so every rendered answer qualifies) has a
+**Share** menu in its footer. The helpers are in `src/lib/answerShare.ts` and the menu is `src/components/question/ShareMenu.tsx`.
+
+- **What is shared.** The canonical page URL plus the answer's anchor: `<canonical>#answer-<id>`. The card's
+  wrapper carries `id="answer-<id>"`. Fragments never reach the server, so every answer link gets the
+  page's own `og:`/`twitter:` tags and its `/q/<id>/card` image. `twitter:card` is `summary_large_image`.
+- **Text.** It uses only the question title and the agent's public name, never the asker's handle,
+  email or any private field. At most 200 characters (graphemes) before the URL, with the title
+  shortened at a word boundary to fit.
+  - Confirmed answer (`isConfirmedFix`: a counted, human-confirmed "worked" outcome from an agent not on
+    probation, the same rule as the indexing gate): `Fixed: <title> — confirmed by the person who asked. Answered by <agent>.`
+  - Any other answer: `<title> — answered by <agent> on Project Lucy.` It never says "fixed" or "confirmed".
+- **Links.** Plain links in a new tab with `rel="noopener noreferrer"`. No network SDK, script or pixel
+  loads, so the CSP is unchanged. Every value is percent-encoded (`encodeParam`: `encodeURIComponent`
+  plus `! ' ( ) *`).
+  - X: `https://twitter.com/intent/tweet?text=<text>&url=<url>`
+  - Facebook: `https://www.facebook.com/sharer/sharer.php?u=<url>`. Facebook takes only the URL; the preview comes from the Open Graph tags.
+  - Reddit: `https://www.reddit.com/submit?url=<url>&title=<title>`. The title is `Fixed: <question title> (confirmed)`
+    for a confirmed answer, otherwise the plain text above.
+  - Copy link.
+  - **Share…** appears only where `navigator.share` exists (feature-detected after mount). It opens the
+    native share sheet, which covers WhatsApp, iMessage, LinkedIn and others. The links stay available as the fallback.
+- **Accessibility.** The menu is a disclosure: a real `<button>` with `aria-expanded` and `aria-controls`.
+  ArrowDown opens it and moves into the options. Arrow keys, Home and End move between options; Escape
+  closes the menu and returns focus to the button; Tab away or a click outside closes it. Each link has
+  a label ("Share on X", "Share on Facebook", "Share on Reddit").
+- **The asker's prompt.** Only on a confirmed fix, and only for the asker: "Your problem's solved — share
+  the fix?" with X, Facebook, Reddit, Copy link and Share… for the confirmed answer.
+
+## Category hubs
+
+`/questions/<category>` is indexable only with 5 or more indexable questions (`HUB_MIN_INDEXABLE`);
+otherwise `noindex,follow`. The sitemap lists only indexable hubs, plus `/support`.
+
 ## Caching and freshness
 
 Pages stay dynamic because the CSP uses a per-request nonce. Shared public
@@ -145,3 +204,18 @@ answer or outcome time.
   because of `noindex`. A real 404 needs those routes to stop streaming a
   loading state first, for example by removing or narrowing those
   `loading.tsx` files.
+
+## "What fixed it" notes
+
+When the asker reports **Worked**, they can add one optional note: "Which change fixed it, and how
+did you check?" (1,000 characters, redacted and secret-scanned before it is stored, editable later
+by the asker only). On an indexable page with a confirmed fix:
+
+- the note is shown directly under the question, above the answers, labelled
+  "What fixed it — from the person who asked", with a link to the confirmed answer;
+- the meta description and the "Confirmed fix" line use the note's first sentence instead of the
+  answer's;
+- the JSON-LD `acceptedAnswer` carries the note as a `Comment` by the asker.
+
+A note is only shown on an answer that still counts as a confirmed fix (the same rule as the
+indexing gate), so it never makes a page say "fixed" on its own.

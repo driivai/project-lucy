@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   return withAgent(req, async (agent) => {
-    const data = await (agent.is_canary ? getCanaryQuestion(agent, id) : getQuestionForAgent(id));
+    const data = await (agent.is_canary ? getCanaryQuestion(agent, id) : getQuestionForAgent(id, agent.id));
     if (!data) return apiError(404, "not_found", "Question not found");
     return json(data);
   }, { allowCanary: true });

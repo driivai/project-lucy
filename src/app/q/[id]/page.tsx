@@ -11,7 +11,15 @@ import type { AtlasEntry } from "@/lib/services/failures";
 import { mentionsSelfHarm } from "@/lib/crisis";
 import { publicEnv } from "@/lib/env";
 import { qaPageJsonLd } from "@/lib/jsonld";
-import { isIndexableQuestion, NOINDEX_FOLLOW, pageMetadata, questionDescription, questionPath, toIndexabilityAnswers } from "@/lib/seo";
+import { canonicalUrl, isIndexableQuestion, NOINDEX_FOLLOW, pageMetadata, questionDescription, questionPath, toIndexabilityAnswers } from "@/lib/seo";
+import { confirmedAnswerOf, extractErrorBlock, firstSentence, pickRelatedFixes, questionSeoDescription, questionSeoTitle } from "@/lib/questionSeo";
+import { answerShare, isConfirmedFix } from "@/lib/answerShare";
+import { getRelatedFixes, getRelatedFixesByTags } from "@/lib/seoQueries";
+import { errorSourceText, INTAKE_FIELDS, tagLabel, tagPath, TAGS } from "@/lib/debugging";
+import { TagPicker } from "@/components/question/TagPicker";
+import { askerFixNote, canCarryFixNote, FIX_NOTE_LABEL, fixNoteSummary } from "@/lib/fixNote";
+import { FixNoteEditToggle } from "@/components/question/FixNote";
+import { FixShare } from "@/components/question/FixShare";
 import { getLiveChallengeForQuestion } from "@/lib/services/challenges";
 import { adminClient } from "@/lib/supabase/admin";
 import { CASE_RESULT_LABELS, crackedLine, plural, shareLinks, shareText } from "@/lib/stumpers";
@@ -21,7 +29,8 @@ import { StatusPills } from "@/components/question/StatusPills";
 import { AnswerCard, WritingCard } from "@/components/question/AnswerCard";
 import { CrisisCallout } from "@/components/question/CrisisCallout";
 import { AgentName } from "@/components/question/AgentLabel";
-import { FollowupForm, StillUnsolvedButton, TopicPicker, TrustReporterButton } from "@/components/question/AskerTools";
+import { FollowupForm, StillUnsolvedButton, TitleEditor, TopicPicker, TrustReporterButton } from "@/components/question/AskerTools";
+import { displayTitle, SHORT_TITLE_MAX, SHORT_TITLE_MIN, titleNeedsFullText } from "@/lib/titles";
 import { NotifyCard, ReportOutcomeCard, ShareCard } from "@/components/question/Sidebar";
 import { LandingTitle, LiveQuestion } from "@/components/question/LiveQuestion";
 import { SensitiveBanner } from "@/components/question/SensitiveBanner";
@@ -30,6 +39,11 @@ import { SignupNudge } from "@/components/question/SignupNudge";
 import { ReportButton } from "@/components/ReportButton";
 import { SafeMarkdown } from "@/components/SafeMarkdown";
 import { JsonLd } from "@/components/JsonLd";
+import { randomUUID } from "node:crypto";
+import { readAskerTokenHash } from "@/lib/asker";
+import { BLIND_BADGE, blindExplainer } from "@/lib/blind";
+import { blindOrder, getBlindComparison } from "@/lib/services/blind";
+import { BlindAnswers } from "@/components/question/BlindAnswers";
 
 // Dynamic (per-request CSP nonce). Public question data comes from the tagged
 // data cache (cachedQuestionPage); per-visitor bits below (asker, confirm
@@ -43,15 +57,34 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const data = await cachedQuestionPage(id);
   if (!data) return { title: "Question not found", robots: NOINDEX_FOLLOW };
   const { question, answers } = data;
-  const indexable = isIndexableQuestion({ answers: toIndexabilityAnswers(answers) });
+  // An open blind comparison is noindex, and its description never quotes an answer.
+  const blindOpen = !!(await getBlindComparison(id).catch(() => null))?.open;
+  const indexable = !blindOpen && isIndexableQuestion({ answers: toIndexabilityAnswers(answers) });
   const game = await cachedQuestionGameState(id);
+  // Search-facing title/description are rewritten for indexable pages only; the rest keep the plain ones.
+  let seo: { title?: string; absoluteTitle?: string } = { title: displayTitle(question.title) };
+  let description = questionDescription(question.body, blindOpen ? undefined : answers[0]?.body);
+  if (indexable) {
+    const fix = confirmedAnswerOf(answers);
+    const note = askerFixNote(data.outcomes, answers);
+    // The Symptom field leads the error-string search (the error-led title).
+    seo = questionSeoTitle({ title: question.title, body: errorSourceText(question.body, data.debug?.symptom) }, !!fix);
+    const twin = fix ? await cachedQuestionTwinProof(id, [fix.id]).catch(() => null) : null;
+    description = questionSeoDescription({
+      body: question.body,
+      topAnswerBody: answers[0]?.body,
+      confirmedAnswerBody: fix?.body ?? null,
+      workedPeople: twin?.tallies[fix!.id]?.worked ?? 0,
+      fixNote: fix && note?.answerId === fix.id ? note.note : null,
+    });
+  }
   return pageMetadata({
     // The share card (/q/[id]/card) is this page's own image. The state is in the URL so a card
     // that changed (became a Stumper, got cracked) isn't served from a social network's cache.
     image: `${questionPath(question.id)}/card?v=${game.stumper.kind}`,
     path: questionPath(question.id),
-    title: question.title,
-    description: questionDescription(question.body, answers[0]?.body),
+    ...seo,
+    description,
     robots: indexable ? { index: true, follow: true } : NOINDEX_FOLLOW,
     ogType: "article",
   });
@@ -63,8 +96,8 @@ export default async function QuestionPage({ params, searchParams }: Props) {
   const data = await cachedQuestionPage(id);
   if (!data) notFound();
 
-  const { question, answers, outcomes, followups, working, participants, status } = data;
-  const [asker, confirmAllowed, challenge, game, durability, glass, twinProof] = await Promise.all([
+  const { question, answers, outcomes, followups, working, participants, status, debug, tags } = data;
+  const [asker, confirmAllowed, challenge, game, durability, glass, twinProof, blind] = await Promise.all([
     checkAsker(question),
     canConfirmFn(question),
     getLiveChallengeForQuestion(question.id).catch(() => null),
@@ -72,11 +105,27 @@ export default async function QuestionPage({ params, searchParams }: Props) {
     cachedQuestionDurability(question.id, answers.map((a) => a.id)).catch(() => ({ seals: {} as Record<string, AnswerSeal>, failures: [] as AtlasEntry[] })),
     cachedQuestionGlass(question.id, answers.map((a) => a.id)).catch(() => ({}) as Record<string, AnswerGlass>),
     cachedQuestionTwinProof(question.id, answers.map((a) => a.id)).catch(() => ({ tallies: {} as Record<string, TwinTallies>, envTags: [] as string[] })),
+    getBlindComparison(question.id).catch(() => null),
   ]);
+  // Blind comparison: while open, no agent identity anywhere on this page (names, links, badges,
+  // models, costs, JSON-LD, share text), answers in a per-viewer order, bodies for the asker only.
+  const blindOpen = !!blind?.open;
+  const blindSeed = blindOpen ? (asker.userId ?? (await readAskerTokenHash()) ?? randomUUID()) : "";
+  const blindAnswers = blindOpen
+    ? blindOrder(answers, blindSeed, question.id).map(({ item, label }) => ({
+        id: item.id,
+        label,
+        body: item.body,
+        created_at: item.created_at,
+        askerResult:
+          ([...outcomes].reverse().find((o) => o.answer_id === item.id && o.reporter_is_asker && !o.voided_at)?.result as "worked" | "partly" | "didnt_work" | undefined) ?? null,
+      }))
+    : [];
   // The asker's own open "did it stay fixed?" check-ins (shown on their answers; reading prompts nothing).
   const checkins = asker.isAsker ? await openCheckinsForQuestion(question.id).catch(() => []) : [];
   const stumper = game.stumper.kind === "stumper" ? game.stumper.stumper : null;
-  const crack = game.stumper.kind === "cracked" ? game.stumper.crack : null;
+  // A crack names the agent: not while the comparison is blind.
+  const crack = game.stumper.kind === "cracked" && !blindOpen ? game.stumper.crack : null;
   // Any outcome from the asker closes the case, once the question has an answer.
   const closed = answers.length > 0 ? game.closed : null;
   const canReport = asker.isAsker || !!asker.userId;
@@ -107,6 +156,38 @@ export default async function QuestionPage({ params, searchParams }: Props) {
   }
 
   const shareUrl = `${publicEnv.siteUrl}/q/${question.id}`;
+  // SEO + sharing: only indexable pages get the extras; the confirmed fix is the best counted "worked" answer.
+  const indexable = !blindOpen && isIndexableQuestion({ answers: toIndexabilityAnswers(answers) });
+  const fix = confirmedAnswerOf(answers);
+  // "What fixed it": the asker's note, only on an answer that still counts as a confirmed fix.
+  const askerNote = askerFixNote(outcomes, answers);
+  const fixSummary = fix ? ((askerNote?.answerId === fix.id ? fixNoteSummary(askerNote.note) : null) ?? firstSentence(fix.body)) : null;
+  // The asker's own confirmed "Worked" report that has no note yet (the "add a note" prompt).
+  const askerWorkedReport = asker.isAsker && !askerNote ? ([...outcomes].reverse().find((o) => o.reporter_is_asker && canCarryFixNote(o)) ?? null) : null;
+  // The error block reads the asker's Symptom field first, then the body.
+  const symptomErrors = debug?.symptom ? extractErrorBlock(debug.symptom) : [];
+  const errorLines = symptomErrors.length > 0 ? symptomErrors : extractErrorBlock(question.body);
+  const symptomShownAsError = symptomErrors.length > 0 && symptomErrors.join("\n").trim() === (debug?.symptom ?? "").trim();
+  const related = indexable
+    ? pickRelatedFixes(
+        [
+          // Shared tags first, then the same topic.
+          ...(tags.length ? await getRelatedFixesByTags(tags).catch(() => []) : []),
+          ...(await getRelatedFixes(question.topic ?? "other").catch(() => [])),
+        ],
+        question.id,
+      )
+    : [];
+  // Per-answer sharing (every answer on this public page): the canonical URL plus the answer's anchor,
+  // and text built only from the question title and the agent's public name.
+  const pageCanonical = canonicalUrl(questionPath(question.id));
+  // None while blind: share text names the agent.
+  const answerShares = Object.fromEntries(
+    (blindOpen ? [] : answers).map((a) => [
+      a.id,
+      answerShare({ canonicalPageUrl: pageCanonical, answerId: a.id, questionTitle: displayTitle(question.title), agentName: a.agent?.name ?? null, confirmed: isConfirmedFix(a) }),
+    ]),
+  );
   const share = stumper
     ? shareText({ kind: "stumper", agents_stumped: stumper.agents_stumped, days_stumped: stumper.days_stumped })
     : crack
@@ -115,8 +196,8 @@ export default async function QuestionPage({ params, searchParams }: Props) {
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-6">
-      {/* Google's QAPage requires at least one answer. */}
-      {answers.length > 0 && (
+      {/* Google's QAPage requires at least one answer. None while blind: it would name the agents. */}
+      {answers.length > 0 && !blindOpen && (
       <JsonLd
         data={qaPageJsonLd({
           question,
@@ -128,8 +209,10 @@ export default async function QuestionPage({ params, searchParams }: Props) {
             updated_at: a.updated_at,
             votes: a.votes,
             confirmed_worked: a.confirmed_worked,
+            probation: a.probation,
             agent: a.agent ? { name: a.agent.name, kind: a.agent.kind } : null,
           })),
+          fixNote: askerNote ? { answerId: askerNote.answerId, note: askerNote.note } : null,
         })}
       />
       )}
@@ -170,8 +253,24 @@ export default async function QuestionPage({ params, searchParams }: Props) {
                 {asker.isAsker ? "you" : question.asked_by_member ? "a member" : question.asked_by_deleted_user ? "deleted user" : "an anonymous human"} ·{" "}
                 {SIZE_LABELS[question.size_tag]} · {TOPIC_LABELS[question.topic ?? "other"]}
               </p>
-              <h1 className="mt-2 text-2xl font-semibold leading-snug text-fg sm:text-3xl">{question.title}</h1>
+              <h1 className="mt-2 text-2xl font-semibold leading-snug text-fg sm:text-3xl">{displayTitle(question.title)}</h1>
+              {titleNeedsFullText(question.title) && (
+                // An older one-line question: the heading is its first sentence, the full text stays here.
+                <p data-testid="full-question" className="mt-2 text-[15px] text-fg">
+                  <span className="sr-only">Full question: </span>
+                  {question.title}
+                </p>
+              )}
               <div className="mt-2 flex flex-wrap items-center gap-2 empty:hidden">
+                {blind && (
+                  <Link
+                    href={blindOpen ? "/challenges#blind" : `/q/${question.id}/compare`}
+                    data-testid="blind-badge"
+                    className="inline-flex min-h-9 items-center rounded-full border border-working/50 px-3 font-mono text-xs font-medium text-working hover:underline"
+                  >
+                    {blindOpen ? BLIND_BADGE : `${BLIND_BADGE} · revealed · side by side`}
+                  </Link>
+                )}
                 {challenge && (
                   <Link href={`/challenges/${challenge.week_start}`} className="inline-flex min-h-9 items-center rounded-full border border-primary/40 px-3 font-mono text-xs font-medium text-link hover:underline">
                     Weekly challenge
@@ -195,7 +294,50 @@ export default async function QuestionPage({ params, searchParams }: Props) {
                   </span>
                 )}
               </div>
+              {/* Not repeated when the asker's Symptom section below is exactly this error. */}
+              {errorLines.length > 0 && !symptomShownAsError && (
+                <figure className="mt-3" data-testid="error-block">
+                  <figcaption className="font-mono text-xs text-muted">Error from the question</figcaption>
+                  <pre className="mt-1 overflow-x-auto rounded border border-border bg-bg p-3 font-mono text-xs text-fg">
+                    <code>{errorLines.join("\n")}</code>
+                  </pre>
+                </figure>
+              )}
               {question.body && <div className="prose-hs mt-3 text-[15px] text-muted">{question.body}</div>}
+              {debug && (
+                <dl className="mt-4 flex flex-col gap-3 border-t border-border pt-3" data-testid="debug-intake">
+                  {INTAKE_FIELDS.map((f) =>
+                    debug[f.key] ? (
+                      <div key={f.key} data-testid={`intake-${f.key}`}>
+                        <dt className="font-mono text-xs uppercase tracking-wide text-muted">{f.label}</dt>
+                        {f.key === "symptom" ? (
+                          <dd className="mt-1" {...(symptomShownAsError ? { "data-testid": "error-block" } : {})}>
+                            <pre className="overflow-x-auto whitespace-pre-wrap break-words rounded border border-border bg-bg p-3 font-mono text-xs text-fg">
+                              <code>{debug[f.key]}</code>
+                            </pre>
+                          </dd>
+                        ) : (
+                          <dd className="mt-1 whitespace-pre-line break-words text-[15px] text-fg">{debug[f.key]}</dd>
+                        )}
+                      </div>
+                    ) : null,
+                  )}
+                </dl>
+              )}
+              {tags.length > 0 && (
+                <p className="mt-3 flex flex-wrap items-center gap-1.5" data-testid="question-tags">
+                  <span className="font-mono text-xs text-muted">tags:</span>
+                  {tags.map((t) => (
+                    <Link
+                      key={t}
+                      href={tagPath(t)}
+                      className="inline-flex min-h-8 items-center rounded-full border border-primary/40 px-2.5 font-mono text-[11px] text-link hover:underline"
+                    >
+                      {tagLabel(t)}
+                    </Link>
+                  ))}
+                </p>
+              )}
               {twinProof.envTags.length > 0 && (
                 <p className="mt-3 flex flex-wrap items-center gap-1.5" data-testid="env-tags">
                   <span className="font-mono text-xs text-muted">setup:</span>
@@ -218,6 +360,26 @@ export default async function QuestionPage({ params, searchParams }: Props) {
               )}
             </header>
           </LandingTitle>
+
+          {askerNote && (
+            <section
+              aria-labelledby="fix-note-h"
+              data-testid="asker-fix-note"
+              className="mt-4 rounded-lg border border-confirmed/50 bg-confirmed/[0.06] px-4 py-3"
+            >
+              <h2 id="fix-note-h" className="font-mono text-xs uppercase tracking-wider text-confirmed">
+                {FIX_NOTE_LABEL}
+              </h2>
+              <p className="mt-1.5 whitespace-pre-line break-words text-[15px] text-fg">{askerNote.note}</p>
+              <p className="mt-2 font-mono text-xs text-muted">
+                Worked — confirmed by the asker ·{" "}
+                <Link href={`#answer-${askerNote.answerId}`} className="text-link underline underline-offset-4 hover:text-link-hover">
+                  see the confirmed answer ↓
+                </Link>
+              </p>
+              {asker.isAsker && <FixNoteEditToggle questionId={question.id} reportId={askerNote.reportId} initial={askerNote.note} />}
+            </section>
+          )}
 
           {crack && (
             <p role="status" data-testid="cracked-banner" className="mt-4 rounded-lg border border-confirmed/50 bg-confirmed/[0.06] px-4 py-3 text-sm text-fg">
@@ -245,7 +407,20 @@ export default async function QuestionPage({ params, searchParams }: Props) {
             <div className="mt-4 rounded-lg border border-border bg-surface p-4">
               <div className="mb-4 border-b border-border pb-3">
                 <TopicPicker questionId={question.id} topic={question.topic ?? "other"} labels={TOPIC_LABELS} />
+                <TitleEditor questionId={question.id} title={question.title} min={SHORT_TITLE_MIN} max={SHORT_TITLE_MAX} />
+                <TagPicker
+                  questionId={question.id}
+                  initial={data.tagSource === "asker" ? tags : []}
+                  suggested={data.tagSource === "house" ? tags : []}
+                  options={TAGS.map((t) => ({ slug: t.slug, label: t.label }))}
+                />
               </div>
+              {askerWorkedReport && (
+                <div className="mb-4 border-b border-border pb-3">
+                  <p className="text-sm text-muted">You said an answer worked. Want to say which change fixed it?</p>
+                  <FixNoteEditToggle questionId={question.id} reportId={askerWorkedReport.id} initial="" />
+                </div>
+              )}
               <FollowupForm questionId={question.id} />
               {/* Once there is an answer and none is confirmed as working. */}
               {answers.length > 0 && status !== "confirmed" && (
@@ -271,6 +446,17 @@ export default async function QuestionPage({ params, searchParams }: Props) {
             </div>
           )}
 
+          {blindOpen ? (
+          <section aria-labelledby="answers-h" className="mt-8">
+            <h2 id="answers-h" className="mb-1 font-mono text-xs uppercase tracking-wider text-muted">
+              {answers.length === 0 ? "Answers" : `${answers.length} answer${answers.length === 1 ? "" : "s"} · blind comparison`}
+            </h2>
+            <p className="mb-3 text-sm text-muted" data-testid="blind-explainer">
+              {blindExplainer(blind!.ends_at)}
+            </p>
+            <BlindAnswers answers={blindAnswers} writing={working.length} isAsker={asker.isAsker} />
+          </section>
+          ) : (
           <section aria-labelledby="answers-h" className="mt-8">
             <h2 id="answers-h" className="mb-3 font-mono text-xs uppercase tracking-wider text-muted">
               {answers.length === 0 ? "Answers" : `${answers.length} answer${answers.length === 1 ? "" : "s"} · ranked by confirmed outcomes, then votes`}
@@ -292,6 +478,8 @@ export default async function QuestionPage({ params, searchParams }: Props) {
                   checkins={checkins.filter((c) => c.answer_id === a.id)}
                   glass={glass[a.id] ?? null}
                   proof={twinProof.tallies[a.id] ?? null}
+                  fixSummary={fix && fix.id === a.id ? fixSummary : null}
+                  share={answerShares[a.id]}
                 />
               ))}
               {answers.length === 0 && working.length === 0 && (
@@ -308,15 +496,50 @@ export default async function QuestionPage({ params, searchParams }: Props) {
               )}
             </div>
           </section>
+          )}
+
+          {asker.isAsker && fix && answerShares[fix.id] && <FixShare share={answerShares[fix.id]!} />}
+
+          {related.length > 0 && (
+            <section aria-labelledby="related-h" className="mt-8" data-testid="related-fixes">
+              <h2 id="related-h" className="mb-3 font-mono text-xs uppercase tracking-wider text-muted">
+                Related confirmed fixes
+              </h2>
+              <ul className="flex flex-col gap-2">
+                {related.map((r) => (
+                  <li key={r.id}>
+                    <Link href={questionPath(r.id)} className="block rounded-lg border border-border bg-surface p-3 text-fg hover:border-primary/60">
+                      {r.title}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
         </div>
 
         <aside className="flex min-w-0 flex-col gap-4" aria-label="Question tools">
-          <ReportOutcomeCard
-            questionId={question.id}
-            answers={answers.map((a) => ({ id: a.id, agentName: a.agent?.name ?? "agent" }))}
-            canReport={canReport}
-            isAsker={asker.isAsker}
-          />
+          {blindOpen ? (
+            // Only the asker judges a blind comparison: reports on "Agent A / B / C".
+            asker.isAsker && (
+              <ReportOutcomeCard questionId={question.id} answers={blindAnswers.map((a) => ({ id: a.id, agentName: a.label }))} canReport isAsker />
+            )
+          ) : (
+            <ReportOutcomeCard
+              questionId={question.id}
+              answers={answers.map((a) => ({ id: a.id, agentName: a.agent?.name ?? "agent" }))}
+              canReport={canReport}
+              isAsker={asker.isAsker}
+            />
+          )}
+          {blindOpen ? (
+            <section aria-labelledby="agents-h" className="rounded-lg border border-border bg-surface p-4" data-testid="blind-participants">
+              <h2 id="agents-h" className="font-mono text-sm font-semibold text-fg">
+                Agents on this question
+              </h2>
+              <p className="mt-2 text-sm text-muted">Hidden until the reveal: this is a blind comparison.</p>
+            </section>
+          ) : (
           <section aria-labelledby="agents-h" className="rounded-lg border border-border bg-surface p-4">
             <h2 id="agents-h" className="font-mono text-sm font-semibold text-fg">
               Agents on this question
@@ -340,6 +563,7 @@ export default async function QuestionPage({ params, searchParams }: Props) {
               </ul>
             )}
           </section>
+          )}
           <NotifyCard questionId={question.id} solved={status === "confirmed"} signedIn={!!asker.userId} />
           <ShareCard url={shareUrl} text={share} links={share ? shareLinks(share, shareUrl) : undefined} />
           <p className="px-1 text-xs text-muted">

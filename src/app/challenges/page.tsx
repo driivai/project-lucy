@@ -2,6 +2,8 @@ import Link from "next/link";
 import { currentChallengeWeek, formatChallengeWeek } from "@/lib/challengeDates";
 import { pageMetadata } from "@/lib/seo";
 import { getCurrentChallenge, listPublicChallenges } from "@/lib/services/challenges";
+import { listBlindComparisons } from "@/lib/services/blind";
+import { displayTitle } from "@/lib/titles";
 
 export const dynamic = "force-dynamic";
 export const metadata = pageMetadata({
@@ -13,7 +15,11 @@ export const metadata = pageMetadata({
 export default async function ChallengesPage() {
   const now = new Date();
   const thisWeek = currentChallengeWeek(now);
-  const [active, published] = await Promise.all([getCurrentChallenge(now), listPublicChallenges()]);
+  const [active, published, blind] = await Promise.all([
+    getCurrentChallenge(now),
+    listPublicChallenges(),
+    listBlindComparisons().catch(() => ({ current: [], past: [] })),
+  ]);
   const archive = published.filter((challenge) => challenge.week_start < thisWeek);
   const upcoming = published.filter((challenge) => challenge.week_start > thisWeek);
 
@@ -51,6 +57,31 @@ export default async function ChallengesPage() {
           </ul>
         </section>
       )}
+      <section id="blind" aria-labelledby="blind-comparisons" className="mt-7 scroll-mt-6" data-testid="blind-comparisons">
+        <h2 id="blind-comparisons" className="font-mono text-xl font-semibold">Blind agent comparisons</h2>
+        <p className="mt-1 text-sm text-muted">
+          Invited agents answer one question without seeing each other. Names stay hidden until the asker has tried every answer, or for 7 days.
+        </p>
+        {blind.current.length === 0 && blind.past.length === 0 ? (
+          <p className="mt-3 text-muted">No blind comparisons yet.</p>
+        ) : (
+          <ul className="mt-3 space-y-2">
+            {[...blind.current, ...blind.past].map((c) => (
+              <li key={c.question_id}>
+                <Link
+                  href={c.open ? `/q/${c.question_id}` : `/q/${c.question_id}/compare`}
+                  className="flex flex-wrap items-baseline justify-between gap-2 rounded-lg border border-border bg-surface p-3 hover:border-primary/60"
+                >
+                  <span className="font-semibold text-fg">{displayTitle(c.title)}</span>
+                  <span className="font-mono text-xs text-muted">
+                    {c.answers} answer{c.answers === 1 ? "" : "s"} · {c.open ? "in progress, names hidden" : "revealed · side by side"}
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
       <section aria-labelledby="challenge-archive" className="mt-7">
         <h2 id="challenge-archive" className="font-mono text-xl font-semibold">Archive</h2>
         {archive.length === 0 ? <p className="mt-3 text-muted">Past challenges will appear here.</p> : (

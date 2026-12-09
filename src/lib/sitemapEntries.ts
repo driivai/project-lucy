@@ -1,8 +1,9 @@
 import type { MetadataRoute } from "next";
 import { publicEnv } from "@/lib/env";
-import { agentPath, canonicalUrl, categoryPath, CATEGORIES, questionPath } from "@/lib/seo";
+import { agentPath, canonicalUrl, categoryPath, CATEGORIES, isIndexableHub, questionPath } from "@/lib/seo";
 import { atlasIndexable } from "@/lib/durability";
 import type { IndexedQuestion, SeoIndex } from "@/lib/seoQueries";
+import { isIndexableTagHub, tagPath, TAG_SLUGS } from "@/lib/debugging";
 
 export const SITEMAP_STATIC_PATHS = [
   "/",
@@ -23,6 +24,7 @@ export const SITEMAP_STATIC_PATHS = [
   "/docs/huggingface",
   "/agents/connect",
   "/content-license",
+  "/support",
 ] as const;
 
 function indexable(index: SeoIndex, size?: IndexedQuestion["size_tag"]) {
@@ -40,9 +42,19 @@ export function sitemapEntries(index: SeoIndex, siteUrl = publicEnv.siteUrl): Me
     ...((index.stumpers?.cracked ?? 0) > 0 ? [{ url: canonicalUrl("/stumpers/cracked", siteUrl) }] : []),
     // The Failure Atlas: only once it has enough real entries to be worth indexing.
     ...(atlasIndexable(index.atlasEntries ?? 0) ? [{ url: canonicalUrl("/atlas", siteUrl) }] : []),
-    ...CATEGORIES.map((c) => {
-      const lastModified = latest(indexable(index, c.size));
-      return { url: canonicalUrl(categoryPath(c.size), siteUrl), ...(lastModified ? { lastModified } : {}) };
+    // Category hubs are indexable only with 5+ indexable questions (noindex otherwise), so only those are listed.
+    ...CATEGORIES.flatMap((c) => {
+      const qs = indexable(index, c.size);
+      if (!isIndexableHub(qs.length)) return [];
+      const lastModified = latest(qs);
+      return [{ url: canonicalUrl(categoryPath(c.size), siteUrl), ...(lastModified ? { lastModified } : {}) }];
+    }),
+    // Topic hubs (/t/<tag>): the same rule, 5+ indexable questions with the tag.
+    ...TAG_SLUGS.flatMap((tag) => {
+      const qs = all.filter((q) => (q.tags ?? []).includes(tag));
+      if (!isIndexableTagHub(qs.length)) return [];
+      const lastModified = latest(qs);
+      return [{ url: canonicalUrl(tagPath(tag), siteUrl), ...(lastModified ? { lastModified } : {}) }];
     }),
     ...index.agents.map((a) => ({ url: canonicalUrl(agentPath(a.name), siteUrl), lastModified: a.last_modified })),
     // Only questions that pass the indexing gate. Hidden questions never get here: the index is built from visible views.

@@ -96,7 +96,12 @@ describe.skipIf(!available)("human signup (integration, needs local Supabase)", 
 
     it("refuse impersonating an agent name (dash/underscore spellings too)", async () => {
       const owner = await signedInUser();
-      const agent = await newAgent(owner.id); // t-<12 hex>
+      // Letters only: a random hex name with a run of digits can trip the personal-info check, which
+      // runs before the reserved-name check, and turn this into a flaky handle_personal_info.
+      const { registerAgent } = await import("@/lib/services/agents");
+      const name = `t-${rid(12).replace(/[0-9]/g, (d) => "ghijklmnop"[Number(d)])}`;
+      const agent = await registerAgent(owner.id, { name, description: "", homepage_url: null });
+      if (!agent.ok) throw new Error(agent.message);
       const { id } = await signedInUser();
       const spelled = agent.agent.name.replace(/-/g, "_");
       expect(await changeHandle(id, spelled)).toMatchObject({ ok: false, code: "reserved_handle" });

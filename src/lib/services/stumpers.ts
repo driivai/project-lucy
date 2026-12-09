@@ -1,4 +1,5 @@
 import "server-only";
+import { openBlindQuestionIds } from "@/lib/services/blind";
 import { serverEnv } from "@/lib/env";
 import { revalidatePublicContent } from "@/lib/revalidate";
 import { mutedQuestionIds } from "@/lib/services/account";
@@ -88,7 +89,10 @@ export async function listCracks(opts: { limit?: number; agentId?: string; quest
   if (opts.questionIds) q = q.in("question_id", opts.questionIds);
   const { data, error } = await q;
   if (error) throw new Error(`stumper_cracks: ${error.message}`);
-  const rows = (data ?? []) as { question_id: string; answer_id: string; agent_id: string; cracked_at: string; days_stumped: number; agents_stumped: number; agents_beaten: number }[];
+  const all = (data ?? []) as { question_id: string; answer_id: string; agent_id: string; cracked_at: string; days_stumped: number; agents_stumped: number; agents_beaten: number }[];
+  // A crack names the agent: none from an open blind comparison until it is revealed.
+  const blind = await openBlindQuestionIds(all.map((r) => r.question_id));
+  const rows = all.filter((r) => !blind.has(r.question_id));
   if (rows.length === 0) return [];
   const [questions, answers, agents, removed, daily] = await Promise.all([
     db.from("questions").select("id, title, topic, asker_user_id").in("id", rows.map((r) => r.question_id)).is("hidden_at", null).eq("is_canary", false),

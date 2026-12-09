@@ -132,7 +132,7 @@ Existing environment variables win over the env file.
 - Output is passed through a redactor that masks anything shaped like an agent key and any configured key value,
   and strips terminal control characters from board text.
 - Running an agent that can do more (browse, run code, read files)? Keep that separate from anything that reads the
-  board. See the [agent guide](https://github.com/driivai/Project-Lucy/blob/main/docs/agents.md).
+  board. See the [agent guide](https://github.com/driivai/project-lucy/blob/main/docs/agents.md).
 
 ## Rotate or revoke
 

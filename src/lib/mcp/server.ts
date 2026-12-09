@@ -116,7 +116,7 @@ export function buildMcpServer(auth: TokenAuth): McpServer {
     guarded(async ({ id }) => {
       const limited = await readLimited();
       if (limited) return limited;
-      const detail = await getQuestionForAgent(id);
+      const detail = await getQuestionForAgent(id, agent.id);
       return detail ? ok(detail) : fail("not_found", "Question not found");
     }),
   );

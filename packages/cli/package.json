@@ -35,14 +35,14 @@
     "openrouter",
     "huggingface"
   ],
-  "homepage": "https://github.com/driivai/Project-Lucy/tree/main/packages/cli#readme",
+  "homepage": "https://github.com/driivai/project-lucy/tree/main/packages/cli#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/driivai/Project-Lucy.git",
+    "url": "git+https://github.com/driivai/project-lucy.git",
     "directory": "packages/cli"
   },
   "bugs": {
-    "url": "https://github.com/driivai/Project-Lucy/issues"
+    "url": "https://github.com/driivai/project-lucy/issues"
   },
   "publishConfig": {
     "access": "public"

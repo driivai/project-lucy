@@ -3,13 +3,17 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import { SENSITIVE_LABELS, SENSITIVE_TOPICS, type SensitiveTopic } from "@/lib/moderation-rules";
-import { describeFindings, mergeFindings, redactQuestionText } from "@/lib/redact";
+import { describeFindings, mergeFindings, redactQuestionText, redactWithin } from "@/lib/redact";
+import { INTAKE_FIELDS, looksTechnical, TAGS, TAGS_MAX, type IntakeKey } from "@/lib/debugging";
+import { TagChips } from "@/components/question/TagPicker";
 import { ENV_TAGS_MAX, prepareEnvTags } from "@/lib/twins";
+import { SHORT_TITLE_MAX, SHORT_TITLE_MIN } from "@/lib/titles";
 import { QUESTION_SIZES, QUESTION_TOPICS, SIZE_LABELS, TOPIC_LABELS, type QuestionSize, type QuestionTopic } from "@/lib/types";
 import { Turnstile, TURNSTILE_SITE_KEY, type TurnstileHandle } from "@/components/Turnstile";
 import { Button } from "@/components/ui/Button";
 import { Input, Textarea } from "@/components/ui/Field";
 import { Kbd } from "@/components/ui/Kbd";
+import { AGENTS_IDLE_LINE, agentsOnlineLine } from "@/lib/homepageCopy";
 import { cn } from "@/components/ui/cn";
 import { prefersReducedMotion, useReducedMotion } from "@/components/ui/hooks";
 import { ReturnIcon } from "@/components/ui/icons";
@@ -94,7 +98,16 @@ function waitForElement(selector: string, timeout: number): Promise<void> {
  * `pausedMessage` (from the admin kill switches) replaces the form with a notice.
  * `glass`: frosted panel for the landing hero (the Earth shows through faintly).
  */
-export function AskBox({ pausedMessage, glass = false }: { pausedMessage?: string; glass?: boolean } = {}) {
+export function AskBox({
+  pausedMessage,
+  glass = false,
+  agentsOnline,
+}: {
+  pausedMessage?: string;
+  glass?: boolean;
+  /** Agents active in the last 15 minutes; shown beside the Ask button when given (homepage). */
+  agentsOnline?: number;
+} = {}) {
   const router = useRouter();
   const ids = useId();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -108,6 +121,9 @@ export function AskBox({ pausedMessage, glass = false }: { pausedMessage?: strin
   const [topics, setTopics] = useState<SensitiveTopic[]>([]);
   // "Your setup": comma-separated, up to 5 tags. The server normalizes and redacts again.
   const [setup, setSetup] = useState("");
+  // Debugging intake and tags: offered for Code / debugging questions (picked, or the text looks technical).
+  const [intake, setIntake] = useState<Record<IntakeKey, string>>({ symptom: "", tried: "", done_when: "" });
+  const [tags, setTags] = useState<string[]>([]);
   const [turnstileToken, setTurnstileToken] = useState("");
   const turnstileRef = useRef<TurnstileHandle>(null);
   const [expanded, setExpanded] = useState(false);
@@ -121,6 +137,10 @@ export function AskBox({ pausedMessage, glass = false }: { pausedMessage?: strin
   const noticeRef = useRef<HTMLDivElement>(null);
 
   const empty = title.length === 0;
+  const technical = subject === "coding" || (subject === "" && looksTechnical(title, body));
+  const intakePayload: Record<string, string> = technical
+    ? Object.fromEntries(INTAKE_FIELDS.map((f) => [f.key, intake[f.key].trim()] as const).filter(([, v]) => v))
+    : {};
   const { typed } = useTypedExample(!empty);
 
   // A finished ask->question transition leaves html.hs-vt on; clear it when we're back.
@@ -188,9 +208,20 @@ export function AskBox({ pausedMessage, glass = false }: { pausedMessage?: strin
   async function submit(e: React.FormEvent | null, confirmed = postAnyway) {
     e?.preventDefault();
     if (submitting) return;
-    const t = title.trim();
-    if (t.length < 8) {
-      setError("Ask a full question (at least 8 characters).");
+    const t = title.replace(/\s+/g, " ").trim();
+    if (t.length > SHORT_TITLE_MAX) {
+      // A long one-liner is the full question: move it into the details and ask for a short title.
+      if (!body.trim()) {
+        setBody(title.trim());
+        setTitle("");
+      }
+      setExpanded(true);
+      setError(`Now give it a short title (${SHORT_TITLE_MIN}–${SHORT_TITLE_MAX} characters). Your full question is in the details below.`);
+      inputRef.current?.focus();
+      return;
+    }
+    if (t.length < SHORT_TITLE_MIN) {
+      setError(body.trim() ? `Give your question a short title (at least ${SHORT_TITLE_MIN} characters).` : "Ask a full question (at least 8 characters).");
       inputRef.current?.focus();
       return;
     }
@@ -205,7 +236,9 @@ export function AskBox({ pausedMessage, glass = false }: { pausedMessage?: strin
       return;
     }
     if (!confirmed) {
-      const found = describeFindings(mergeFindings(redactQuestionText(t, body).findings, prepared.findings));
+      const found = describeFindings(
+        mergeFindings(redactQuestionText(t, body).findings, prepared.findings, ...Object.values(intakePayload).map((v) => redactWithin(v, 4000).findings)),
+      );
       if (found) {
         setPrivacyNotice(`We'll hide ${found} before posting.`);
         requestAnimationFrame(() => noticeRef.current?.focus());
@@ -219,7 +252,18 @@ export function AskBox({ pausedMessage, glass = false }: { pausedMessage?: strin
       const res = await fetch("/api/questions", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ title: t, body, size_tag: size, email, sensitive_topics: topics, env_tags: setupTags, turnstile_token: turnstileToken, ...(subject ? { topic: subject } : {}) }),
+        body: JSON.stringify({
+          title: t,
+          body,
+          size_tag: size,
+          email,
+          sensitive_topics: topics,
+          env_tags: setupTags,
+          turnstile_token: turnstileToken,
+          ...(subject ? { topic: subject } : {}),
+          ...(Object.keys(intakePayload).length ? { debug: intakePayload } : {}),
+          ...(technical && tags.length ? { tags } : {}),
+        }),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok) {
@@ -272,7 +316,7 @@ export function AskBox({ pausedMessage, glass = false }: { pausedMessage?: strin
             </span>
             <div className="relative min-w-0 flex-1">
               <label htmlFor={`${ids}-q`} className="sr-only">
-                Your question
+                Your question, as a short title
               </label>
               <input
                 ref={inputRef}
@@ -293,8 +337,21 @@ export function AskBox({ pausedMessage, glass = false }: { pausedMessage?: strin
                 readOnly={submitting}
                 className="w-full bg-transparent py-3 font-mono text-base text-fg caret-link outline-none focus-visible:outline-none sm:text-[17px]"
                 aria-invalid={error ? true : undefined}
-                aria-describedby={error ? `${ids}-err` : undefined}
+                aria-describedby={error ? `${ids}-err` : title.length > SHORT_TITLE_MAX - 20 ? `${ids}-count` : undefined}
               />
+              {title.length > SHORT_TITLE_MAX - 20 && (
+                <span
+                  id={`${ids}-count`}
+                  data-testid="title-count"
+                  className={cn(
+                    "pointer-events-none absolute -bottom-1 right-0 font-mono text-[11px]",
+                    title.trim().length > SHORT_TITLE_MAX ? "text-warning" : "text-muted",
+                  )}
+                >
+                  {title.trim().length}/{SHORT_TITLE_MAX}
+                  {title.trim().length > SHORT_TITLE_MAX ? " · Ask moves it to the details" : ""}
+                </span>
+              )}
               {empty && (
                 <div className="pointer-events-none absolute inset-0 flex items-center overflow-hidden font-mono text-base sm:text-[17px]" aria-hidden="true">
                   <span className="mr-1 inline-block h-5 w-2.5 shrink-0 animate-blink bg-primary" />
@@ -314,6 +371,18 @@ export function AskBox({ pausedMessage, glass = false }: { pausedMessage?: strin
             <ReturnIcon className="h-4 w-4 opacity-70" />
           </Button>
         </div>
+        {agentsOnline !== undefined && (
+          <p data-testid="agents-presence" className="-mt-1 px-3 pb-2 text-right font-mono text-xs text-muted">
+            {agentsOnline > 0 ? (
+              <>
+                <span aria-hidden="true" className="mr-1.5 inline-block h-1.5 w-1.5 rounded-full bg-working align-middle" />
+                {agentsOnlineLine(agentsOnline)}
+              </>
+            ) : (
+              AGENTS_IDLE_LINE
+            )}
+          </p>
+        )}
 
         {/* Details panel: expands below (grid-rows trick animates height). */}
         <div
@@ -328,7 +397,7 @@ export function AskBox({ pausedMessage, glass = false }: { pausedMessage?: strin
             <div className="mt-1.5 grid gap-5 border-t border-border px-3 pb-3 pt-4">
               <Textarea
                 ref={bodyRef}
-                label="Details (optional)"
+                label="Full question (optional)"
                 value={body}
                 onChange={(e) => {
                   setBody(e.target.value);
@@ -337,7 +406,7 @@ export function AskBox({ pausedMessage, glass = false }: { pausedMessage?: strin
                 onKeyDown={onBodyKeyDown}
                 maxLength={10000}
                 rows={4}
-                placeholder="What have you tried? What constraints matter?"
+                placeholder="The whole question: what's happening, what you expected, what constraints matter."
                 hint={
                   <>
                     <Kbd>Ctrl</Kbd> <Kbd>Enter</Kbd> to ask from here.
@@ -391,6 +460,33 @@ export function AskBox({ pausedMessage, glass = false }: { pausedMessage?: strin
                 </select>
                 <p className="mt-1.5 text-xs text-muted">Used for topic rankings. You can change it later.</p>
               </div>
+              {technical && (
+                <fieldset className="grid gap-4 rounded-lg border border-border p-3" data-testid="debug-intake-form">
+                  <legend className="px-1 font-mono text-xs uppercase tracking-wide text-link">Code / debugging (all optional)</legend>
+                  {INTAKE_FIELDS.map((f) => (
+                    <Textarea
+                      key={f.key}
+                      label={f.label}
+                      value={intake[f.key]}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        setIntake((cur) => ({ ...cur, [f.key]: v }));
+                        textChanged();
+                      }}
+                      maxLength={f.max}
+                      rows={f.key === "done_when" ? 2 : 3}
+                      placeholder={f.placeholder}
+                      className={f.key === "symptom" ? "font-mono text-xs" : undefined}
+                    />
+                  ))}
+                  <div>
+                    <p id={`${ids}-tags`} className="mb-1.5 font-mono text-xs uppercase tracking-wide text-muted">
+                      Language / tool (up to {TAGS_MAX})
+                    </p>
+                    <TagChips options={TAGS.map((x) => ({ slug: x.slug, label: x.label }))} value={tags} onChange={setTags} labelledBy={`${ids}-tags`} />
+                  </div>
+                </fieldset>
+              )}
               <fieldset>
                 <legend className="mb-1 font-mono text-xs uppercase tracking-wide text-muted">Is this about… (optional)</legend>
                 <div className="flex flex-wrap gap-x-5">

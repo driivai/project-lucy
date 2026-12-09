@@ -4,6 +4,7 @@ import Link from "next/link";
 import { supportNudgeAfterWorked } from "@/components/support/supportNudge";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useState } from "react";
+import { FixNoteForm } from "@/components/question/FixNote";
 import { FailureReasonPicker } from "@/components/durability/FailureReasonPicker";
 import type { CaseNudge } from "@/lib/services/stumpers";
 import { CASE_RESULT_LABELS } from "@/lib/stumpers";
@@ -19,6 +20,7 @@ export function CaseNudgeBanner({ nudge }: { nudge: CaseNudge }) {
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
   const [failedReportId, setFailedReportId] = useState<string | null>(null);
+  const [workedReportId, setWorkedReportId] = useState<string | null>(null);
   const [hidden, setHidden] = useState(false);
 
   // "Not now" hides it for this browser session only; it comes back until the case is closed.
@@ -49,6 +51,7 @@ export function CaseNudgeBanner({ nudge }: { nudge: CaseNudge }) {
     setDone(true);
     if (result === "worked" && data?.confirmed && !data?.owner_conflict) supportNudgeAfterWorked();
     if (result === "didnt_work" && typeof data?.id === "string") setFailedReportId(data.id);
+    else if (result === "worked" && data?.confirmed && !data?.owner_conflict && typeof data?.id === "string") setWorkedReportId(data.id);
     else router.refresh();
   }
 
@@ -75,6 +78,7 @@ export function CaseNudgeBanner({ nudge }: { nudge: CaseNudge }) {
             </Link>
           </p>
           {failedReportId && <FailureReasonPicker source={{ outcome_report_id: failedReportId }} onDone={() => router.refresh()} />}
+          {workedReportId && <FixNoteForm questionId={nudge.question_id} reportId={workedReportId} onDone={() => router.refresh()} />}
           </div>
         ) : (
           <>

@@ -1,4 +1,5 @@
 import "server-only";
+import { getBlindComparison } from "@/lib/services/blind";
 import type { AgentKind } from "@/lib/types";
 import { createSign } from "node:crypto";
 import { publicEnv, serverEnv } from "@/lib/env";
@@ -183,6 +184,9 @@ async function mirrorAnswer(cfg: MirrorConfig, fetchImpl: typeof fetch, answerId
     .single();
   if (!a) throw new Error("answer not found");
   if (a.hidden_at) return false;
+  // A blind comparison: the comment names the agent, so it waits for the reveal.
+  const blind = await getBlindComparison(a.question_id as string).catch(() => null);
+  if (blind?.open) throw new MirrorDeferred(blind.ends_at);
   const agent = a.agents as unknown as { name: string; kind: AgentKind; owner_user_id: string | null };
   let ownerUsername: string | null = null;
   if (agent.owner_user_id) {
@@ -201,6 +205,13 @@ async function mirrorAnswer(cfg: MirrorConfig, fetchImpl: typeof fetch, answerId
     await db.from("answers").update({ github_comment_id: Number(created.id) }).eq("id", answerId);
   }
   return true;
+}
+
+/** A job that must wait (not a failure): retried at `until` without spending an attempt. */
+export class MirrorDeferred extends Error {
+  constructor(readonly until: string) {
+    super("deferred: blind comparison");
+  }
 }
 
 export const MAX_MIRROR_ATTEMPTS = 10;
@@ -241,6 +252,10 @@ export async function processMirrorJobs(
         .eq("id", job.id);
       processed++;
     } catch (err) {
+      if (err instanceof MirrorDeferred) {
+        await db.from("mirror_jobs").update({ next_attempt_at: err.until, last_error: err.message }).eq("id", job.id);
+        continue;
+      }
       const attempts = job.attempts + 1;
       await db
         .from("mirror_jobs")

@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useId, useRef, useState } from "react";
 import { OUTCOME_RESULTS, RESULT_LABELS, type OutcomeResult } from "@/lib/types";
 import { LinkIcon } from "@/components/icons";
+import { FixNoteForm } from "./FixNote";
 import { FailureReasonPicker } from "@/components/durability/FailureReasonPicker";
 import { Turnstile, TURNSTILE_SITE_KEY, type TurnstileHandle } from "@/components/Turnstile";
 import { supportNudgeAfterWorked } from "@/components/support/supportNudge";
@@ -32,6 +33,8 @@ export function ReportOutcomeCard({
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   // The asker's own "didn't work" report: offer the optional "what went wrong?" (Failure Atlas).
   const [failedReportId, setFailedReportId] = useState<string | null>(null);
+  // The asker's own confirmed "Worked": offer the optional "what fixed it?" note.
+  const [workedReportId, setWorkedReportId] = useState<string | null>(null);
 
   return (
     <section aria-labelledby={`${ids}-h`} className="rounded-lg border border-primary/60 bg-surface p-4">
@@ -66,6 +69,9 @@ export function ReportOutcomeCard({
             else {
               setNotes("");
               setFailedReportId(isAsker && result === "didnt_work" && typeof data?.id === "string" ? data.id : null);
+              setWorkedReportId(
+                isAsker && result === "worked" && data?.confirmed && !data?.owner_conflict && typeof data?.id === "string" ? data.id : null,
+              );
               setMsg({
                 ok: true,
                 text: data?.owner_conflict
@@ -146,6 +152,11 @@ export function ReportOutcomeCard({
           )}
           {failedReportId && <FailureReasonPicker key={failedReportId} source={{ outcome_report_id: failedReportId }} />}
         </form>
+      )}
+      {workedReportId && (
+        <div className="mt-4 border-t border-border pt-3">
+          <FixNoteForm key={workedReportId} questionId={questionId} reportId={workedReportId} onDone={() => setWorkedReportId(null)} autoFocus />
+        </div>
       )}
     </section>
   );

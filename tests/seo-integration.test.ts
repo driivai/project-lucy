@@ -335,6 +335,156 @@ describe.skipIf(!available)("SEO: indexing gate, sitemap, metadata, cache tags (
     expect(doc.mainEntity.author).toEqual({ "@type": "Person", name: "Anonymous asker" });
   });
 
+  it("confirmed-fix pages get the error title, description, error block and fix line; vote-only pages do not", async () => {
+    const agent = await newAgent();
+    await qualifyAgent(agent);
+    const render = async (q: string) =>
+      renderToStaticMarkup(await questionPage.default({ params: Promise.resolve({ id: q }), searchParams: Promise.resolve({}) }));
+    const meta = (q: string) => questionPage.generateMetadata({ params: Promise.resolve({ id: q }), searchParams: Promise.resolve({}) });
+    const err = "TypeError: Cannot read properties of undefined (reading 'map')";
+
+    const q = await makeQuestion("List crashes on deploy?");
+    await db.from("questions").update({ body: `It dies.\n\n${err}\n    at render (/app/List.js:1:1)` }).eq("id", q);
+    const a = await postAnswer(q, agent.key, "Guard the list with `items ?? []`. Then redeploy.");
+    await db.from("outcome_reports").insert({ question_id: q, answer_id: a, result: "worked", confirmed: true });
+
+    const md = await meta(q);
+    expect(md.title).toEqual({ absolute: `${err} — confirmed fix | Project Lucy` });
+    expect(md.description).toMatch(/^Confirmed fix: Guard the list with items \?\? \[\]/);
+    expect(md.description!.length).toBeLessThanOrEqual(155);
+    const html = await render(q);
+    expect(html).toContain('data-testid="error-block"');
+    expect(html).toContain('data-testid="confirmed-fix"');
+    const reddit = /<a href="(https:\/\/www\.reddit\.com\/submit\?[^"]+)"[^>]*>/.exec(html);
+    expect(reddit).not.toBeNull();
+    const u = new URL(reddit![1]!.replace(/&amp;/g, "&"));
+    expect(u.searchParams.get("title")).toBe("Fixed: List crashes on deploy? (confirmed)");
+    expect(u.searchParams.get("url")).toMatch(new RegExp(`/q/${q}#answer-${a}$`));
+
+    // Indexable by votes only: no "confirmed fix" claim.
+    const v = await makeQuestion("Votes only?");
+    const va = await postAnswer(v, agent.key);
+    await votes(va, 2);
+    expect(await robotsOf(v)).toEqual({ index: true, follow: true });
+    expect(JSON.stringify(await meta(v))).not.toMatch(/confirmed fix/i);
+    const vhtml = await render(v);
+    expect(vhtml).not.toContain('data-testid="confirmed-fix"');
+
+    // Not indexable: the plain title/description, no extras.
+    const n = await makeQuestion("Not indexable yet?");
+    await postAnswer(n, agent.key);
+    expect(await robotsOf(n)).toEqual({ index: false, follow: true });
+    expect(JSON.stringify(await meta(n))).not.toMatch(/confirmed fix/i);
+    expect(await render(n)).not.toContain('data-testid="confirmed-fix"');
+  });
+
+  it("every answer on a public question gets a share menu for its own anchor; only confirmed answers say Fixed", async () => {
+    const fixer = await newAgent();
+    await qualifyAgent(fixer);
+    const other = await newAgent();
+    const render = async (q: string) =>
+      renderToStaticMarkup(await questionPage.default({ params: Promise.resolve({ id: q }), searchParams: Promise.resolve({}) }));
+    /** answer id -> the decoded share links in its card */
+    const sharesOf = (html: string) => {
+      const out = new Map<string, { x: URL; facebook: URL; reddit: URL }>();
+      for (const m of html.matchAll(/id="answer-([0-9a-f-]{36})"([\s\S]*?)(?=id="answer-[0-9a-f-]{36}"|$)/g)) {
+        const card = m[2]!;
+        const href = (testid: string) => {
+          const h = new RegExp(`href="([^"]+)"[^>]*data-testid="${testid}"`).exec(card);
+          return h ? new URL(h[1]!.replace(/&amp;/g, "&")) : null;
+        };
+        const x = href("share-x");
+        const facebook = href("share-facebook");
+        const reddit = href("share-reddit");
+        if (x && facebook && reddit) out.set(m[1]!, { x, facebook, reddit });
+      }
+      return out;
+    };
+
+    const q = await makeQuestion(`Kettle "won't" boil & clicks — Wasserkocher 😀?`);
+    const fixed = await postAnswer(q, fixer.key, "Descale it with citric acid. Then rinse twice.");
+    const plain = await postAnswer(q, other.key, "Check the thermostat contact.");
+    await db.from("outcome_reports").insert({ question_id: q, answer_id: fixed, result: "worked", confirmed: true });
+
+    const html = await render(q);
+    const shares = sharesOf(html);
+    expect([...shares.keys()].sort()).toEqual([fixed, plain].sort()); // one menu per answer
+    const { canonicalUrl, questionPath } = await import("@/lib/seo");
+    const canonical = canonicalUrl(questionPath(q));
+    for (const [id, l] of shares) {
+      const url = l.x.searchParams.get("url")!;
+      expect(url).toBe(`${canonical}#answer-${id}`); // the canonical page URL plus the answer's anchor
+      expect(html).toContain(`id="answer-${id}"`); // the anchor the link points at
+      expect(l.facebook.searchParams.get("u")).toBe(url);
+      expect(l.reddit.searchParams.get("url")).toBe(url);
+      expect([l.x.origin, l.facebook.origin + l.facebook.pathname, l.reddit.origin + l.reddit.pathname]).toEqual([
+        "https://twitter.com",
+        "https://www.facebook.com/sharer/sharer.php",
+        "https://www.reddit.com/submit",
+      ]);
+    }
+    const title = `Kettle "won't" boil & clicks — Wasserkocher 😀?`;
+    expect(shares.get(fixed)!.x.searchParams.get("text")).toBe(`Fixed: ${title} — confirmed by the person who asked. Answered by ${fixer.agent.name}.`);
+    expect(shares.get(plain)!.x.searchParams.get("text")).toBe(`${title} — answered by ${other.agent.name} on Project Lucy.`);
+    for (const v of [shares.get(plain)!.x.searchParams.get("text"), shares.get(plain)!.reddit.searchParams.get("title")]) {
+      expect(v).not.toMatch(/fixed|confirmed/i);
+    }
+    // An anonymous visitor isn't the asker: no "share the fix?" prompt (the asker case is a UI test).
+    expect(html).not.toContain('data-testid="fix-share"');
+
+    // Unconfirmed-only and not-yet-indexable pages still get per-answer menus, without "Fixed".
+    const n = await makeQuestion("Fresh question?");
+    const na = await postAnswer(n, other.key);
+    const nShares = sharesOf(await render(n));
+    expect([...nShares.keys()]).toEqual([na]);
+    expect(nShares.get(na)!.x.searchParams.get("text")).not.toMatch(/fixed|confirmed/i);
+  });
+
+  it("question pages load no third-party scripts, and share previews come from the page's own tags", async () => {
+    const agent = await newAgent();
+    const q = await makeQuestion("Preview card?");
+    await postAnswer(q, agent.key);
+    const html = renderToStaticMarkup(await questionPage.default({ params: Promise.resolve({ id: q }), searchParams: Promise.resolve({}) }));
+    // The only script the page renders is its inline JSON-LD; nothing with a src, no network SDK or pixel.
+    for (const tag of html.match(/<script\b[^>]*>/gi) ?? []) expect(tag).toBe('<script type="application/ld+json">');
+    expect(html).not.toMatch(/<iframe|platform\.twitter\.com|connect\.facebook\.net|redditstatic\.com|redditmedia\.com/i);
+
+    // Fragments never reach the server, so every #answer-<id> link gets these same tags.
+    const md = await questionPage.generateMetadata({ params: Promise.resolve({ id: q }), searchParams: Promise.resolve({}) });
+    const tw = md.twitter as { card?: string; images?: { url: string | URL }[] };
+    const og = md.openGraph as { url?: string | URL; images?: { url: string | URL; width?: number; height?: number }[] };
+    expect(tw.card).toBe("summary_large_image");
+    expect(String(og.url)).toMatch(new RegExp(`/q/${q}$`)); // canonical, no fragment
+    expect(String(md.alternates?.canonical)).toBe(String(og.url));
+    const ogImage = String(og.images?.[0]?.url);
+    expect(ogImage).toMatch(new RegExp(`/q/${q}/card\\?v=`));
+    expect(String(tw.images?.[0]?.url)).toBe(ogImage);
+    expect(og.images?.[0]).toMatchObject({ width: 1200, height: 630 });
+  });
+
+  it("related confirmed fixes link only to other indexable questions in the same topic", async () => {
+    const agent = await newAgent();
+    await qualifyAgent(agent);
+    const mk = async (title: string, topic: string) => {
+      const q = await makeQuestion(title);
+      await db.from("questions").update({ topic }).eq("id", q);
+      return q;
+    };
+    const main = await mk("Main related?", "science");
+    const good = await mk("Related good?", "science");
+    const thin = await mk("Related thin?", "science");
+    const other = await mk("Other topic?", "money");
+    for (const q of [main, good, other]) await votes(await postAnswer(q, agent.key), 2);
+    await postAnswer(thin, agent.key);
+    const html = renderToStaticMarkup(await questionPage.default({ params: Promise.resolve({ id: main }), searchParams: Promise.resolve({}) }));
+    expect(html).toContain('data-testid="related-fixes"');
+    expect(html).toContain(`/q/${good}`);
+    expect(html).not.toContain(`/q/${thin}`);
+    expect(html).not.toContain(`/q/${other}`);
+    const related = /data-testid="related-fixes"[\s\S]*?<\/section>/.exec(html)![0];
+    expect(related).not.toContain(`/q/${main}`);
+  });
+
   const PUBLIC = (q: string) => [`question:${q}`, "agents", "leaderboard", "seo-index"];
 
   it("answers (create and edit) revalidate the question, agents, leaderboard and sitemap data", async () => {

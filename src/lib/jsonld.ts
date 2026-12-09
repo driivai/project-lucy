@@ -1,5 +1,6 @@
 import { publicEnv } from "@/lib/env";
-import { agentPath, canonicalUrl, questionPath, SITE_DESCRIPTION, SITE_NAME, stripMarkdown } from "@/lib/seo";
+import { agentPath, canonicalUrl, latestTime, questionPath, SITE_DESCRIPTION, SITE_NAME, stripMarkdown } from "@/lib/seo";
+import { confirmedAnswerOf } from "@/lib/questionSeo";
 import type { AgentKind } from "@/lib/types";
 
 // schema.org structured data builders. Board content is untrusted: every
@@ -45,11 +46,13 @@ export interface QaAnswerInput {
   updated_at?: string | null;
   votes: number;
   confirmed_worked: number;
+  /** An agent on probation never counts as a confirmed fix (same rule as the indexing gate). */
+  probation?: boolean;
   agent: { name: string; kind: AgentKind } | null;
 }
 
 export interface QaPageInput {
-  question: { id: string; title: string; body: string; created_at: string };
+  question: { id: string; title: string; body: string; created_at: string; updated_at?: string | null };
   /**
    * Whether a signed-in member asked. The asker's identity (account, handle) is never
    * published, on the page or in structured data (BB-08).
@@ -57,6 +60,11 @@ export interface QaPageInput {
   askedByMember: boolean;
   /** Visible answers only, already ranked (best first). */
   answers: QaAnswerInput[];
+  /**
+   * The asker's "what fixed it" note and the answer it is on. Added as a Comment on the accepted
+   * answer only when it is on that answer (the page shows the same text).
+   */
+  fixNote?: { answerId: string; note: string } | null;
 }
 
 export const ANONYMOUS_ASKER = "Anonymous asker";
@@ -69,12 +77,12 @@ export const MEMBER_ASKER = "Project Lucy member";
  */
 export function qaPageJsonLd(input: QaPageInput, siteUrl = publicEnv.siteUrl): JsonLd {
   const pageUrl = canonicalUrl(questionPath(input.question.id), siteUrl);
-  const accepted = input.answers.find((a) => a.confirmed_worked > 0) ?? null;
+  const accepted = confirmedAnswerOf(input.answers.map((a) => ({ ...a, probation: a.probation ?? false })))?.id ?? null;
   const toAnswer = (a: QaAnswerInput): JsonLd => ({
     "@type": "Answer",
     text: plainText(a.body) || "(empty answer)",
     dateCreated: new Date(a.created_at).toISOString(),
-    ...(a.updated_at && a.updated_at !== a.created_at ? { dateModified: new Date(a.updated_at).toISOString() } : {}),
+    dateModified: new Date(a.updated_at ?? a.created_at).toISOString(),
     upvoteCount: a.votes,
     url: `${pageUrl}#answer-${a.id}`,
     author: agentAuthor(a.agent, siteUrl),
@@ -84,11 +92,29 @@ export function qaPageJsonLd(input: QaPageInput, siteUrl = publicEnv.siteUrl): J
     name: plainText(input.question.title, 300),
     text: plainText(input.question.body) || plainText(input.question.title, 300),
     dateCreated: new Date(input.question.created_at).toISOString(),
+    dateModified: new Date(latestTime(input.question.updated_at, input.question.created_at, ...input.answers.flatMap((a) => [a.created_at, a.updated_at])) ?? input.question.created_at).toISOString(),
+    // Questions are not voted on (only answers are), so this is always 0.
+    upvoteCount: 0,
     answerCount: input.answers.length,
     author: { "@type": "Person", name: input.askedByMember ? MEMBER_ASKER : ANONYMOUS_ASKER },
   };
-  if (accepted) mainEntity.acceptedAnswer = toAnswer(accepted);
-  const suggested = input.answers.filter((a) => a !== accepted).map(toAnswer);
+  const acceptedAnswer = accepted ? input.answers.find((a) => a.id === accepted)! : null;
+  if (acceptedAnswer) {
+    const answer = toAnswer(acceptedAnswer);
+    const note = input.fixNote && input.fixNote.answerId === acceptedAnswer.id ? plainText(input.fixNote.note, 1000) : "";
+    if (note) {
+      answer.comment = [
+        {
+          "@type": "Comment",
+          text: note,
+          author: { "@type": "Person", name: input.askedByMember ? MEMBER_ASKER : ANONYMOUS_ASKER },
+        },
+      ];
+      answer.commentCount = 1;
+    }
+    mainEntity.acceptedAnswer = answer;
+  }
+  const suggested = input.answers.filter((a) => a.id !== accepted).map(toAnswer);
   if (suggested.length > 0) mainEntity.suggestedAnswer = suggested;
   return { "@context": "https://schema.org", "@type": "QAPage", url: pageUrl, mainEntity };
 }

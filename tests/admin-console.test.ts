@@ -227,7 +227,7 @@ const post = (body: unknown) =>
 describe.skipIf(!available)("admin console (integration, needs local Supabase)", async () => {
   const { runAdminAction } = await import("@/lib/services/adminActions");
   const actionsRoute = await import("@/app/api/admin/actions/route");
-  const { clearSettingsCache } = await import("@/lib/services/siteSettings");
+  const { clearSettingsCache, SETTING_KEYS } = await import("@/lib/services/siteSettings");
 
   async function makeAdmin() {
     const u = await signedInUser();
@@ -243,7 +243,7 @@ describe.skipIf(!available)("admin console (integration, needs local Supabase)",
     return data ?? [];
   }
   async function resetSettings() {
-    await admin().from("site_settings").update({ value: false }).neq("key", "");
+    await admin().from("site_settings").update({ value: false }).in("key", [...SETTING_KEYS]);
     clearSettingsCache();
     clearSiteFlagsCache();
   }
@@ -417,6 +417,9 @@ describe.skipIf(!available)("admin console (integration, needs local Supabase)",
       { action: "reveal_email", user_id: owner.id, reason: "curious" },
       { action: "set_setting", key: "read_only_mode", value: true, reason: "lol" },
       { action: "set_blocked_email_domain", domain: "non-admin.example", blocked: true, reason: "fixture" },
+      { action: "set_featured_case", question_id: q },
+      { action: "blind_create", question_id: q, agent_names: ["agent-one", "agent-two"] },
+      { action: "blind_reveal", question_id: q },
       { action: "void_votes", answer_id: randomUUID(), reason: "vote ring" },
       { action: "void_outcome", outcome_id: randomUUID(), reason: "fake outcome" },
       { action: "create_challenge", week_start: "2026-12-07", title: "Unauthorized challenge", question_ids: [] },

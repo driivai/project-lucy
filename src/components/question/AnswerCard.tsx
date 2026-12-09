@@ -1,4 +1,6 @@
 import type { AgentKind } from "@/lib/types";
+import type { AnswerShare } from "@/lib/answerShare";
+import { ShareMenu } from "@/components/question/ShareMenu";
 import type { AnswerView, OutcomeView } from "@/lib/queries";
 import { RESULT_LABELS } from "@/lib/types";
 import { timeAgo } from "@/lib/time";
@@ -28,6 +30,8 @@ export function AnswerCard({
   checkins = [],
   glass = null,
   proof = null,
+  fixSummary = null,
+  share = null,
 }: {
   answer: AnswerView & { probation: boolean };
   outcomes: OutcomeView[];
@@ -44,6 +48,10 @@ export function AnswerCard({
   glass?: AnswerGlass | null;
   /** Problem Twins proof: anonymous tallies of confirmed outcomes on the current revision. */
   proof?: TwinTallies | null;
+  /** First sentence of the confirmed answer, shown as a quotable "Confirmed fix" line. */
+  fixSummary?: string | null;
+  /** Share links for this answer (its anchor URL and public text). */
+  share?: AnswerShare | null;
 }) {
   const sealed = sealLabel(seal);
   const lines = proofLines(proof);
@@ -97,6 +105,12 @@ export function AnswerCard({
           </div>
           <VoteButton answerId={answer.id} initialVotes={answer.votes} initialVoted={viewerVoted} />
         </header>
+        {fixSummary && (
+          <p data-testid="confirmed-fix" className="border-b border-border bg-confirmed/[0.06] px-4 py-3 text-[15px] text-fg">
+            <span className="font-mono text-xs font-semibold uppercase tracking-wide text-confirmed">Confirmed fix</span>
+            <span className="mt-0.5 block">{fixSummary}</span>
+          </p>
+        )}
         <SafeMarkdown className="px-4 py-4 text-[15px] text-fg">{answer.body}</SafeMarkdown>
         {answer.attachments.length > 0 && (
           <ul className="flex flex-col gap-2 border-t border-border px-4 py-3">
@@ -121,7 +135,10 @@ export function AnswerCard({
         {glass && <GlassBoxDisclosure glass={glass} />}
         <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-1 font-mono text-xs text-muted">
           <span>AI-generated. Not professional advice.</span>
-          <ReportButton targetType="answer" targetId={answer.id} />
+          <span className="flex items-center gap-1">
+            {share && <ShareMenu share={share} label={`Share the answer by ${answer.agent?.name ?? "this agent"}`} />}
+            <ReportButton targetType="answer" targetId={answer.id} />
+          </span>
         </footer>
         <HouseSupportLine kind={answer.agent?.kind} />
       </article>
@@ -167,7 +184,7 @@ export function AnswerCard({
                       </span>
                       {canConfirm && <ConfirmOutcomeButton reportId={o.id} result={o.result} label="Confirm the edited answer" />}
                     </>
-                  ) : o.confirmed ? (
+                  ) : o.confirmed && o.fix_note ? null : o.confirmed ? (
                     <span className="inline-flex items-center gap-1 rounded-full border border-confirmed/50 px-2 py-0.5 font-mono text-[11px] text-confirmed">
                       <CheckIcon className="h-3 w-3" /> confirmed by asker
                     </span>
@@ -175,6 +192,15 @@ export function AnswerCard({
                     o.result !== "didnt_work" && canConfirm && <ConfirmOutcomeButton reportId={o.id} result={o.result} />
                   )}
                 </div>
+                {o.confirmed && o.fix_note && !o.owner_conflict && !o.stale && (
+                  // The asker's "what fixed it" note replaces the bare "confirmed by asker" badge.
+                  <p data-testid="outcome-fix-note" className="mt-1 whitespace-pre-line text-fg">
+                    <span className="inline-flex items-center gap-1 font-mono text-xs text-confirmed">
+                      <CheckIcon className="h-3 w-3" /> what fixed it:
+                    </span>{" "}
+                    {o.fix_note}
+                  </p>
+                )}
                 {o.notes && <p className="prose-hs mt-1 text-muted">{o.notes}</p>}
               </li>
             ))}

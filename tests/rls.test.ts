@@ -1169,6 +1169,53 @@ describe.skipIf(!available)("row level security (integration, needs local Supaba
     }
   });
 
+  it("debugging-focus tables (20261209000010): RLS on, no browser privileges, service role only", async () => {
+    const { Client } = await import("pg");
+    const pg = new Client({ connectionString: process.env.TEST_DATABASE_URL || "postgresql://postgres:postgres@127.0.0.1:54322/postgres" });
+    await pg.connect();
+    try {
+      const tables = ["question_title_revisions", "question_debug_details", "tags", "question_tags", "blind_comparisons", "blind_comparison_agents"];
+      const { rows } = await pg.query<{ rel: string; rls: boolean; browser: boolean; svc: boolean }>(
+        `select c.relname as rel, c.relrowsecurity as rls,
+                exists (select 1 from (values ('anon'), ('authenticated')) r(role), unnest(array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER']) p(priv)
+                        where has_table_privilege(r.role, c.oid, p.priv)) as browser,
+                has_table_privilege('service_role', c.oid, 'SELECT') as svc
+         from pg_class c where c.relnamespace = 'public'::regnamespace and c.relname = any($1) order by 1`,
+        [tables],
+      );
+      expect(rows.map((r) => r.rel)).toEqual([...tables].sort());
+      for (const r of rows) expect({ rel: r.rel, rls: r.rls, browser: r.browser, svc: r.svc }).toEqual({ rel: r.rel, rls: true, browser: false, svc: true });
+      // The new outcome_reports columns are never granted to browsers (the fix note is private until rendered).
+      const cols = await pg.query<{ col: string; anon: boolean; auth: boolean }>(
+        `select a.attname as col, has_column_privilege('anon', 'public.outcome_reports'::regclass, a.attnum, 'select') as anon,
+                has_column_privilege('authenticated', 'public.outcome_reports'::regclass, a.attnum, 'select') as auth
+         from pg_attribute a where a.attrelid = 'public.outcome_reports'::regclass and a.attname in ('fix_note', 'fix_note_updated_at')`,
+      );
+      expect(cols.rows).toHaveLength(2);
+      for (const c of cols.rows) expect({ col: c.col, anon: c.anon, auth: c.auth }).toEqual({ col: c.col, anon: false, auth: false });
+      // New functions: service role only, except the two blind policy helpers, which live in the
+      // unexposed `private` schema (callable by policies, not as an RPC).
+      const fns = await pg.query<{ fn: string; anon: boolean; auth: boolean; svc: boolean }>(
+        `select p.oid::regprocedure::text as fn, has_function_privilege('anon', p.oid, 'execute') as anon,
+                has_function_privilege('authenticated', p.oid, 'execute') as auth, has_function_privilege('service_role', p.oid, 'execute') as svc
+         from pg_proc p where p.proname in ('claim_fix_note_reminders', 'set_question_tags', 'reveal_due_blind_comparisons', 'tg_question_tags_cap', 'blind_question_open', 'blind_answer_open')
+         order by 1`,
+      );
+      const byName = Object.fromEntries(fns.rows.map((f) => [f.fn.replace(/\(.*$/, ""), f]));
+      for (const name of ["claim_fix_note_reminders", "set_question_tags", "reveal_due_blind_comparisons"]) {
+        expect(byName[name], name).toMatchObject({ anon: false, auth: false, svc: true });
+      }
+      expect(byName["tg_question_tags_cap"]).toMatchObject({ anon: false, auth: false });
+      for (const name of ["private.blind_question_open", "private.blind_answer_open"]) expect(byName[name], name).toMatchObject({ anon: true, auth: true });
+      const exposed = await pg.query<{ schemas: string }>(`select coalesce(current_setting('pgrst.db_schemas', true), '') as schemas`);
+      expect(exposed.rows[0]!.schemas.split(",").map((x) => x.trim())).not.toContain("private");
+    } finally {
+      await pg.end();
+    }
+    // Browsers can't call the private helpers through the API either.
+    expect((await anon().rpc("blind_question_open" as never, { p_question_id: randomUUID() } as never)).error).not.toBeNull();
+  });
+
   it("only allowlisted functions in schema public are executable by anon or authenticated", async () => {
     // Every other function (SECURITY DEFINER or not) must be service-role only. Adding a function
     // to this list is a security decision: it becomes callable by anyone via /rest/v1/rpc.

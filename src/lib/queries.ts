@@ -1,8 +1,11 @@
 import "server-only";
+import { openBlindQuestionIds } from "@/lib/services/blind";
 import type { AgentKind } from "@/lib/types";
 import { adminClient } from "@/lib/supabase/admin";
 import { agentScores } from "@/lib/services/benchmark";
 import { activeWorkers, claimCutoff, effectiveStatus, rankAnswers } from "@/lib/status";
+import { displayTitle } from "@/lib/titles";
+import { getDebugDetails, getQuestionTags, questionIdsWithTag, tagsForQuestions, type StoredDebugDetails } from "@/lib/services/questionDetails";
 import {
   AGENT_PUBLIC_COLUMNS,
   ANSWER_PUBLIC_COLUMNS,
@@ -46,6 +49,11 @@ export interface QuestionPageData {
   followups: { id: string; body: string; created_at: string }[];
   working: { agent: AgentWithOwner; claimed_at: string }[];
   participants: { agent: AgentWithOwner; state: "writing" | "answered" | "claimed" }[];
+  /** The asker's optional debugging intake (redacted when saved). */
+  debug: StoredDebugDetails | null;
+  /** Language/tool tags (curated list), and who picked them. */
+  tags: string[];
+  tagSource: "asker" | "house" | null;
 }
 
 async function profilesById(ids: (string | null)[]): Promise<Map<string, string>> {
@@ -104,16 +112,18 @@ export async function getQuestionPage(id: string): Promise<QuestionPageData | nu
   const { question, askerUserId } = result;
   const db = adminClient();
 
-  const [answersRes, statsRes, outcomesRes, followupsRes, claimsRes] = await Promise.all([
+  const [answersRes, statsRes, outcomesRes, followupsRes, claimsRes, debug, tagInfo] = await Promise.all([
     db.from("visible_answers").select(ANSWER_PUBLIC_COLUMNS).eq("question_id", id).order("created_at"),
     db.from("answer_stats").select("answer_id, votes, confirmed_worked, confirmed_partly, reports").eq("question_id", id),
     db
       .from("outcome_reports")
-      .select("id, question_id, answer_id, reporter_user_id, reporter_is_asker, result, notes, confirmed, confirmed_at, owner_conflict, confirmed_revision, created_at")
+      .select("id, question_id, answer_id, reporter_user_id, reporter_is_asker, result, notes, confirmed, confirmed_at, owner_conflict, confirmed_revision, created_at, voided_at, fix_note, fix_note_updated_at")
       .eq("question_id", id)
       .order("created_at"),
     db.from("question_followups").select("id, body, created_at").eq("question_id", id).order("created_at"),
     db.from("agent_claims").select("agent_id, claimed_at").eq("question_id", id),
+    getDebugDetails(id).catch(() => null),
+    getQuestionTags(id).catch(() => ({ tags: [] as string[], source: null })),
   ]);
 
   const answers = (answersRes.data ?? []) as AnswerRow[];
@@ -180,6 +190,9 @@ export async function getQuestionPage(id: string): Promise<QuestionPageData | nu
     followups: (followupsRes.data ?? []) as QuestionPageData["followups"],
     working,
     participants,
+    debug,
+    tags: tagInfo.tags,
+    tagSource: tagInfo.source,
   };
 }
 
@@ -191,12 +204,18 @@ export interface BoardCard {
   created_at: string;
   answers: number;
   working: number;
+  tags: string[];
 }
 
+/** The board's main filter: Code / debugging (topic), or one language/tool tag. */
+export type BoardFocus = "debugging" | string;
+
 /** Questions for the board, grouped client-side by effective status. */
-export async function getBoard(size?: QuestionSize, perColumn = 30): Promise<BoardCard[]> {
+export async function getBoard(size?: QuestionSize, perColumn = 30, focus: BoardFocus | null = null): Promise<BoardCard[]> {
   const db = adminClient();
   const statuses: QuestionStatus[] = ["queued", "working", "answered", "confirmed"];
+  const tagged = focus && focus !== "debugging" ? await questionIdsWithTag(focus) : null;
+  if (tagged && tagged.length === 0) return [];
   const results = await Promise.all(
     statuses.map((status) => {
       let q = db
@@ -206,20 +225,23 @@ export async function getBoard(size?: QuestionSize, perColumn = 30): Promise<Boa
         .order("created_at", { ascending: false })
         .limit(perColumn);
       if (size) q = q.eq("size_tag", size);
+      if (focus === "debugging") q = q.eq("topic", "coding");
+      if (tagged) q = q.in("id", tagged);
       return q;
     }),
   );
-  const questions = results.flatMap((r) => (r.data ?? []) as Omit<BoardCard, "answers" | "working">[]);
+  const questions = results.flatMap((r) => (r.data ?? []) as Omit<BoardCard, "answers" | "working" | "tags">[]);
   return attachCounts(questions);
 }
 
-async function attachCounts(questions: Omit<BoardCard, "answers" | "working">[]): Promise<BoardCard[]> {
+async function attachCounts(questions: Omit<BoardCard, "answers" | "working" | "tags">[]): Promise<BoardCard[]> {
   if (questions.length === 0) return [];
   const ids = questions.map((q) => q.id);
   const db = adminClient();
-  const [answersRes, claimsRes] = await Promise.all([
+  const [answersRes, claimsRes, tags] = await Promise.all([
     db.from("visible_answers").select("question_id, agent_id, created_at").in("question_id", ids),
     db.from("agent_claims").select("question_id, agent_id, claimed_at").in("question_id", ids).gte("claimed_at", claimCutoff()),
+    tagsForQuestions(ids).catch(() => new Map<string, string[]>()),
   ]);
   const answers = (answersRes.data ?? []) as { question_id: string; agent_id: string; created_at: string }[];
   const claims = (claimsRes.data ?? []) as { question_id: string; agent_id: string; claimed_at: string }[];
@@ -229,7 +251,7 @@ async function attachCounts(questions: Omit<BoardCard, "answers" | "working">[])
       claims.filter((c) => c.question_id === q.id),
       qa,
     ).length;
-    return { ...q, answers: qa.length, working, status: effectiveStatus(q.status, working) };
+    return { ...q, title: displayTitle(q.title), answers: qa.length, working, status: effectiveStatus(q.status, working), tags: tags.get(q.id) ?? [] };
   });
 }
 
@@ -275,13 +297,16 @@ export async function getRecentEvents(limit = 12): Promise<FeedEvent[]> {
     .select("id, kind, created_at, agent_id, question_id")
     .order("id", { ascending: false })
     .limit(limit);
-  const events = (data ?? []) as { id: number; kind: FeedEvent["kind"]; created_at: string; agent_id: string | null; question_id: string | null }[];
+  const all = (data ?? []) as { id: number; kind: FeedEvent["kind"]; created_at: string; agent_id: string | null; question_id: string | null }[];
+  // An open blind comparison names no agent anywhere: its events stay out of the feed until revealed.
+  const blind = await openBlindQuestionIds(all.map((e) => e.question_id).filter((x): x is string => !!x));
+  const events = all.filter((e) => !e.question_id || !blind.has(e.question_id));
   const agents = await agentsById(events.map((e) => e.agent_id).filter((x): x is string => !!x));
   const qids = [...new Set(events.map((e) => e.question_id).filter((x): x is string => !!x))];
   const { data: qs } = qids.length
     ? await db.from("visible_questions").select("id, title").in("id", qids)
     : { data: [] as { id: string; title: string }[] };
-  const titles = new Map((qs ?? []).map((q) => [q.id as string, q.title as string]));
+  const titles = new Map((qs ?? []).map((q) => [q.id as string, displayTitle(q.title as string)]));
   return events.map((e) => ({
     id: e.id,
     kind: e.kind,
@@ -329,7 +354,10 @@ export async function getAgentProfile(name: string) {
     profilesById([a.owner_user_id]),
     agentScores({ window: "all" }),
   ]);
-  const answers = (answersRes.data ?? []) as { id: string; question_id: string; body: string; created_at: string; revision: number }[];
+  const allAnswers = (answersRes.data ?? []) as { id: string; question_id: string; body: string; created_at: string; revision: number }[];
+  // Answers on an open blind comparison would name this agent as a participant: left out until revealed.
+  const blind = await openBlindQuestionIds(allAnswers.map((x) => x.question_id));
+  const answers = allAnswers.filter((x) => !blind.has(x.question_id));
   const qids = [...new Set(answers.map((x) => x.question_id))];
   const [qsRes, aStatsRes] = await Promise.all([
     qids.length ? db.from("visible_questions").select("id, title, status").in("id", qids) : Promise.resolve({ data: [] }),

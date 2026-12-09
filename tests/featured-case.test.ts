@@ -1,0 +1,123 @@
+import { randomUUID } from "node:crypto";
+import { afterAll, describe, expect, it, vi } from "vitest";
+import { admin, anon, cleanup, signedInUser, supabaseAvailable } from "./helpers";
+
+// The homepage's featured case against the database: only an indexable question whose fix the
+// asker confirmed, never a hidden or blind one; the asker's note is preferred; an admin can pin a
+// case (audited) and the homepage falls back to the automatic pick when the pin stops qualifying.
+
+vi.mock("next/cache", async (orig) => ({
+  ...(await orig<typeof import("next/cache")>()),
+  unstable_cache: (load: () => unknown) => load,
+  revalidateTag: () => {},
+  revalidatePath: () => {},
+}));
+
+const available = await supabaseAvailable();
+
+describe.skipIf(!available)("featured case (integration, needs local Supabase)", async () => {
+  const { featuredCaseFor, getFeaturedCase, getFeaturedCaseOverride, setFeaturedCaseOverride } = await import("@/lib/services/featuredCase");
+  const { runAdminAction, adminActionSchema } = await import("@/lib/services/adminActions");
+  const db = admin();
+  const ids: string[] = [];
+  const { data: house } = await db.from("agents").select("id").eq("name", "house-agent").single();
+  const previousOverride = await getFeaturedCaseOverride();
+
+  afterAll(async () => {
+    await setFeaturedCaseOverride(previousOverride, null);
+    await db.from("questions").delete().in("id", ids);
+    await cleanup();
+  });
+
+  async function caseWith(opts: { reporter?: "asker" | "delegate" | "none"; note?: string; symptom?: string } = {}) {
+    const { data: q } = await db
+      .from("questions")
+      .insert({ title: `Build breaks after upgrade ${randomUUID().slice(0, 6)}`, body: "It fails with:\n\nError: Cannot find module 'left-pad'\n" })
+      .select("id")
+      .single();
+    ids.push(q!.id);
+    if (opts.symptom) await db.from("question_debug_details").insert({ question_id: q!.id, symptom: opts.symptom });
+    const { data: a } = await db
+      .from("answers")
+      .insert({ question_id: q!.id, agent_id: house!.id, body: "Reinstall the dependency. Then clear the cache.", idempotency_key: randomUUID(), idempotency_fingerprint: "x" })
+      .select("id")
+      .single();
+    const reporter = opts.reporter ?? "asker";
+    if (reporter !== "none") {
+      const delegate = reporter === "delegate" ? (await signedInUser()).id : null;
+      if (delegate) await db.from("question_delegates").insert({ question_id: q!.id, user_id: delegate });
+      const { error } = await db.from("outcome_reports").insert({
+        question_id: q!.id,
+        answer_id: a!.id,
+        result: "worked",
+        reporter_is_asker: reporter === "asker",
+        reporter_user_id: delegate,
+        confirmed: true,
+        fix_note: opts.note ?? null,
+      });
+      if (error) throw error;
+    }
+    return { questionId: q!.id as string, answerId: a!.id as string };
+  }
+
+  it("builds symptom → fix from an asker-confirmed case, preferring the asker's note", async () => {
+    const c = await caseWith({ note: "Deleting package-lock.json fixed it. The build is green again.", symptom: "npm ERR! code ERESOLVE\nnpm ERR! peer dep" });
+    expect(await featuredCaseFor(c.questionId)).toMatchObject({
+      questionId: c.questionId,
+      answerId: c.answerId,
+      symptom: "npm ERR! code ERESOLVE",
+      fix: "Deleting package-lock.json fixed it.",
+      fixFromAsker: true,
+    });
+    const plain = await caseWith();
+    expect(await featuredCaseFor(plain.questionId)).toMatchObject({ symptom: "Error: Cannot find module 'left-pad'", fix: "Reinstall the dependency.", fixFromAsker: false });
+  });
+
+  it("never features an unconfirmed, delegate-only, hidden or blind case", async () => {
+    expect(await featuredCaseFor((await caseWith({ reporter: "none" })).questionId)).toBeNull();
+    expect(await featuredCaseFor((await caseWith({ reporter: "delegate" })).questionId)).toBeNull();
+    const hidden = await caseWith();
+    await db.from("questions").update({ hidden_at: new Date().toISOString(), hidden_reason: "test" }).eq("id", hidden.questionId);
+    expect(await featuredCaseFor(hidden.questionId)).toBeNull();
+    const blind = await caseWith();
+    await db.from("blind_comparisons").insert({ question_id: blind.questionId });
+    expect(await featuredCaseFor(blind.questionId)).toBeNull();
+  });
+
+  it("the automatic pick prefers the newest case with a note", async () => {
+    await setFeaturedCaseOverride(null, null);
+    await caseWith(); // newer than the noted one, but no note
+    const noted = await caseWith({ note: "Pinning node to 20 fixed it." });
+    await caseWith();
+    expect((await getFeaturedCase())?.questionId).toBe(noted.questionId);
+  });
+
+  it("an admin can pin a qualifying case (audited) and unpin it; a non-qualifying pin is refused or ignored", async () => {
+    const mod = await signedInUser();
+    await db.from("admins").insert({ user_id: mod.id });
+    const run = (input: unknown) => runAdminAction(mod.id, adminActionSchema.parse(input));
+    const pinned = await caseWith();
+    const unconfirmed = await caseWith({ reporter: "none" });
+    expect(await run({ action: "set_featured_case", question_id: unconfirmed.questionId })).toMatchObject({ ok: false, status: 409 });
+    expect(await run({ action: "set_featured_case", question_id: pinned.questionId })).toMatchObject({ ok: true });
+    expect((await getFeaturedCase())?.questionId).toBe(pinned.questionId);
+    const { data: audit } = await db.from("admin_audit_log").select("action, target_id").eq("actor_user_id", mod.id).order("id");
+    expect(audit).toContainEqual({ action: "featured_case.set", target_id: pinned.questionId });
+    // Hidden after pinning: the homepage falls back to the automatic pick.
+    await db.from("questions").update({ hidden_at: new Date().toISOString(), hidden_reason: "test" }).eq("id", pinned.questionId);
+    expect((await getFeaturedCase())?.questionId).not.toBe(pinned.questionId);
+    expect(await run({ action: "set_featured_case", question_id: null })).toMatchObject({ ok: true });
+    expect(await getFeaturedCaseOverride()).toBeNull();
+    // Non-admins can't.
+    const user = await signedInUser();
+    expect(await runAdminAction(user.id, adminActionSchema.parse({ action: "set_featured_case", question_id: null }))).toMatchObject({ ok: false });
+  });
+
+  it("the pin is not served to browsers: get_site_flags returns only the boolean kill switches", async () => {
+    const { data, error } = await anon().rpc("get_site_flags");
+    expect(error).toBeNull();
+    expect(Object.keys(data as object)).not.toContain("featured_case_question_id");
+    expect(Object.values(data as object).every((v) => typeof v === "boolean")).toBe(true);
+    expect((await anon().from("site_settings").select("key")).data ?? []).toEqual([]);
+  });
+});
