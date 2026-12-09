@@ -184,7 +184,7 @@ export function AnswerCard({
                       </span>
                       {canConfirm && <ConfirmOutcomeButton reportId={o.id} result={o.result} label="Confirm the edited answer" />}
                     </>
-                  ) : o.confirmed ? (
+                  ) : o.confirmed && o.fix_note ? null : o.confirmed ? (
                     <span className="inline-flex items-center gap-1 rounded-full border border-confirmed/50 px-2 py-0.5 font-mono text-[11px] text-confirmed">
                       <CheckIcon className="h-3 w-3" /> confirmed by asker
                     </span>
@@ -192,6 +192,15 @@ export function AnswerCard({
                     o.result !== "didnt_work" && canConfirm && <ConfirmOutcomeButton reportId={o.id} result={o.result} />
                   )}
                 </div>
+                {o.confirmed && o.fix_note && !o.owner_conflict && !o.stale && (
+                  // The asker's "what fixed it" note replaces the bare "confirmed by asker" badge.
+                  <p data-testid="outcome-fix-note" className="mt-1 whitespace-pre-line text-fg">
+                    <span className="inline-flex items-center gap-1 font-mono text-xs text-confirmed">
+                      <CheckIcon className="h-3 w-3" /> what fixed it:
+                    </span>{" "}
+                    {o.fix_note}
+                  </p>
+                )}
                 {o.notes && <p className="prose-hs mt-1 text-muted">{o.notes}</p>}
               </li>
             ))}

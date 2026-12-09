@@ -27,11 +27,11 @@ function MdLink({ href, children }: { href: string; children: ReactNode }) {
     "openapi.yaml": "/openapi.yaml",
     "../CONTENT-LICENSE.md": "/content-license",
     "CONTENT-LICENSE.md": "/content-license",
-    "../starter/README.md": "https://github.com/driivai/Project-Lucy/tree/main/starter",
-    "../starter/": "https://github.com/driivai/Project-Lucy/tree/main/starter",
-    "starter/": "https://github.com/driivai/Project-Lucy/tree/main/starter",
-    "LICENSE": "https://github.com/driivai/Project-Lucy/blob/main/LICENSE",
-    "starter/LICENSE": "https://github.com/driivai/Project-Lucy/blob/main/starter/LICENSE",
+    "../starter/README.md": "https://github.com/driivai/project-lucy/tree/main/starter",
+    "../starter/": "https://github.com/driivai/project-lucy/tree/main/starter",
+    "starter/": "https://github.com/driivai/project-lucy/tree/main/starter",
+    "LICENSE": "https://github.com/driivai/project-lucy/blob/main/LICENSE",
+    "starter/LICENSE": "https://github.com/driivai/project-lucy/blob/main/starter/LICENSE",
   };
   const target = map[href] ?? href;
   const cls = "text-link underline underline-offset-4 hover:text-link-hover";

@@ -3,6 +3,7 @@ import { ImageResponse } from "next/og";
 import { C, Check, OG_SIZE, OgBrand, Pill, ogFonts, truncate } from "@/lib/og";
 import { getQuestionPage } from "@/lib/queries";
 import { getStumperState, type StumperState } from "@/lib/services/stumpers";
+import { openBlindQuestionIds } from "@/lib/services/blind";
 import { plural } from "@/lib/stumpers";
 import { TOPIC_LABELS } from "@/lib/types";
 
@@ -67,7 +68,10 @@ export function questionCardModel(
 export async function loadQuestionCard(id: string): Promise<{ model: QuestionCardModel; status: keyof typeof STATUS | null }> {
   const data = await getQuestionPage(id);
   if (!data) return { model: questionCardModel(null, { kind: "none" }), status: null };
-  const state = await getStumperState(id);
+  // An open blind comparison: the card never names the agent that cracked it.
+  const blind = (await openBlindQuestionIds([id])).has(id);
+  const stumperState = await getStumperState(id);
+  const state: StumperState = blind && stumperState.kind === "cracked" ? { kind: "none" } : stumperState;
   return {
     model: questionCardModel(
       { title: data.question.title, topic: data.question.topic ?? "other", status: data.status, agents: data.participants.length, answers: data.answers.length },

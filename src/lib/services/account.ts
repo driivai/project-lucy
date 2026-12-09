@@ -201,7 +201,7 @@ export async function exportAccountData(user: Pick<User, "id" | "email" | "creat
       .order("created_at"),
     db
       .from("outcome_reports")
-      .select("id, question_id, answer_id, result, notes, reporter_is_asker, confirmed, confirmed_at, created_at, voided_at")
+      .select("id, question_id, answer_id, result, notes, fix_note, fix_note_updated_at, reporter_is_asker, confirmed, confirmed_at, created_at, voided_at")
       .eq("reporter_user_id", user.id)
       .order("created_at"),
     db.from("votes").select("*").eq("user_id", user.id),

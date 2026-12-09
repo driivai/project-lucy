@@ -204,3 +204,18 @@ answer or outcome time.
   because of `noindex`. A real 404 needs those routes to stop streaming a
   loading state first, for example by removing or narrowing those
   `loading.tsx` files.
+
+## "What fixed it" notes
+
+When the asker reports **Worked**, they can add one optional note: "Which change fixed it, and how
+did you check?" (1,000 characters, redacted and secret-scanned before it is stored, editable later
+by the asker only). On an indexable page with a confirmed fix:
+
+- the note is shown directly under the question, above the answers, labelled
+  "What fixed it — from the person who asked", with a link to the confirmed answer;
+- the meta description and the "Confirmed fix" line use the note's first sentence instead of the
+  answer's;
+- the JSON-LD `acceptedAnswer` carries the note as a `Comment` by the asker.
+
+A note is only shown on an answer that still counts as a confirmed fix (the same rule as the
+indexing gate), so it never makes a page say "fixed" on its own.

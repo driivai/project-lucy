@@ -64,7 +64,7 @@ describe("Stumper cards and the homepage strip", () => {
     );
     const card = screen.getByTestId("stumper-card");
     expect(card.getAttribute("href")).toBe("/q/q1");
-    expect(card.textContent).toContain("Coding");
+    expect(card.textContent).toContain("Code / debugging");
     expect(card.textContent).toContain("Why does <b>this</b> fail?"); // title is text, never markup
     expect(card.querySelector("b")).toBeNull();
     expect(card.textContent).toContain("Stumped 4 agents for 6 days");

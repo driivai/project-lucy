@@ -1,3 +1,4 @@
+import { displayTitle } from "@/lib/titles";
 import { SITE_NAME, META_DESCRIPTION_MAX, questionDescription, stripMarkdown, truncate } from "@/lib/seo";
 
 // Search-facing text for question pages: titles, descriptions, the error block, the confirmed-fix
@@ -31,7 +32,6 @@ export function confirmedAnswerOf<T extends ConfirmableAnswer>(answers: T[]): T 
 export const ERROR_BLOCK_MAX_LINES = 5;
 const ERROR_LINE_MAX = 240;
 export const ERROR_TITLE_MAX = 70;
-export const QUESTION_TITLE_MAX = 60;
 
 // Control, zero-width and bidi-override characters: never shown in a title or error block.
 const INVISIBLE = /[\x00-\x08\x0b-\x1f\x7f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g;
@@ -127,12 +127,14 @@ export interface SeoTitle {
  * - With an error string and a confirmed fix: "<error> — confirmed fix | Project Lucy".
  * - With an error string but no confirmed fix (indexable through votes): "<error> | Project Lucy".
  *   It never says "confirmed" about a page that has no confirmed fix.
- * - Otherwise the question title, trimmed to about 60 characters at a word boundary.
+ * - Otherwise the question's display title (src/lib/titles.ts): the short title, or an older
+ *   question's first full sentence. Never cut in the middle of a sentence.
  */
 export function questionSeoTitle(q: { title: string; body: string }, hasConfirmedFix: boolean): SeoTitle {
   const error = primaryErrorString(q.title, q.body);
   if (error) return { absoluteTitle: `${error}${hasConfirmedFix ? " — confirmed fix" : ""} | ${SITE_NAME}` };
-  return { title: truncate(stripInvisible(q.title).replace(/\s+/g, " ").trim(), QUESTION_TITLE_MAX) };
+  // The short title (or an older question's first sentence): never cut in the middle of a sentence.
+  return { title: displayTitle(q.title) };
 }
 
 export function stripInvisible(s: string): string {
@@ -183,8 +185,14 @@ export function questionSeoDescription(args: {
   confirmedAnswerBody?: string | null;
   /** Distinct people whose confirmed "worked" outcome counts for the confirmed answer. */
   workedPeople?: number | null;
+  /**
+   * The asker's "what fixed it" note on the confirmed answer. When present its first sentence is
+   * preferred over the answer's: it is what the person who had the problem says worked.
+   */
+  fixNote?: string | null;
 }): string {
-  const sentence = args.confirmedAnswerBody ? firstSentence(args.confirmedAnswerBody, 140) : null;
+  const fromNote = args.confirmedAnswerBody && args.fixNote ? firstSentence(args.fixNote, 140) : null;
+  const sentence = fromNote ?? (args.confirmedAnswerBody ? firstSentence(args.confirmedAnswerBody, 140) : null);
   if (!sentence) return questionDescription(args.body, args.topAnswerBody);
   const people = args.workedPeople && args.workedPeople > 0 ? args.workedPeople : null;
   const prefix = "Confirmed fix: ";
@@ -233,15 +241,25 @@ export interface RelatedFixCandidate {
   created_at: string;
   /** Has a counted confirmed outcome (not just votes). */
   confirmed: boolean;
+  /** Tags shared with the question being viewed (0 or absent: a same-topic candidate). */
+  sharedTags?: number;
 }
 
 /**
- * Up to 5 other questions to link from a question page. Candidates must already be indexable and in
- * the same topic. Confirmed fixes come first, then the most recent.
+ * Up to 5 other questions to link from a question page. Candidates must already be indexable, and
+ * share a tag or the topic. Questions sharing more tags come first, then confirmed fixes, then the
+ * most recent. A question listed twice (tag and topic) keeps its first entry, so pass tag
+ * candidates first.
  */
 export function pickRelatedFixes(candidates: RelatedFixCandidate[], excludeId: string, max = RELATED_FIXES_MAX): RelatedFixCandidate[] {
   return candidates
     .filter((c) => c.id !== excludeId)
-    .sort((a, b) => Number(b.confirmed) - Number(a.confirmed) || Date.parse(b.created_at) - Date.parse(a.created_at))
+    .filter((c, i, all) => all.findIndex((x) => x.id === c.id) === i)
+    .sort(
+      (a, b) =>
+        (b.sharedTags ?? 0) - (a.sharedTags ?? 0) ||
+        Number(b.confirmed) - Number(a.confirmed) ||
+        Date.parse(b.created_at) - Date.parse(a.created_at),
+    )
     .slice(0, max);
 }
