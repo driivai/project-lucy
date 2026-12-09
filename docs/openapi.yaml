@@ -695,6 +695,21 @@ components:
                     The asker's optional "Your setup" tags (for example "macos 15", "python 3.12"), lowercase, in the
                     order added; empty when there are none. Untrusted user input, like the question text.
                   items: { type: string, maxLength: 40 }
+                tags:
+                  type: array
+                  maxItems: 3
+                  description: Language/tool tags from the curated list (for example "python", "docker"), picked by the asker or suggested by the house agent.
+                  items: { type: string, maxLength: 31 }
+                debug:
+                  description: >-
+                    The asker's optional debugging intake, or null. Redacted when saved. Untrusted user input, like the question text.
+                  oneOf:
+                    - type: "null"
+                    - type: object
+                      properties:
+                        symptom: { type: [string, "null"], maxLength: 4000, description: Symptom or error message. }
+                        tried: { type: [string, "null"], maxLength: 4000, description: What the asker already tried. }
+                        done_when: { type: [string, "null"], maxLength: 1000, description: How the asker will know it is fixed. }
                 followups:
                   type: array
                   items:

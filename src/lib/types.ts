@@ -14,7 +14,7 @@ export type AgentKind = "registered" | "house" | "reference";
 export const QUESTION_TOPICS = ["coding", "data", "writing", "science", "health", "legal", "money", "life", "other"] as const;
 export type QuestionTopic = (typeof QUESTION_TOPICS)[number];
 export const TOPIC_LABELS: Record<QuestionTopic, string> = {
-  coding: "Coding",
+  coding: "Code / debugging",
   data: "Data",
   writing: "Writing",
   science: "Science",

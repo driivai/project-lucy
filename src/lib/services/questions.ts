@@ -5,6 +5,7 @@ import { createManageToken } from "@/lib/services/manageLinks";
 import { isSuspended, SUSPENDED_ERROR } from "@/lib/services/moderation";
 import { mergeFindings, redactQuestionText, type RedactionFinding } from "@/lib/redact";
 import { saveEnvTags } from "@/lib/services/twins";
+import { redactIntake, saveDebugDetails, setQuestionTags } from "@/lib/services/questionDetails";
 import { prepareEnvTags } from "@/lib/twins";
 import { adminClient } from "@/lib/supabase/admin";
 import type { AskQuestionInput } from "@/lib/validation";
@@ -61,9 +62,12 @@ export async function createQuestion(
   // "Your setup" tags: normalized, and any tag in which redaction finds something is dropped.
   const envTags = prepareEnvTags(input.env_tags);
   if (!envTags.ok) return { ok: false, status: 400, code: "invalid_request", message: envTags.message };
-  const redactions = mergeFindings(textRedactions, envTags.findings);
+  // Debugging intake: redacted field by field, like the body.
+  const intake = redactIntake(input.debug);
+  const redactions = mergeFindings(textRedactions, envTags.findings, intake.findings);
+  const intakeText = intake.details ? Object.values(intake.details).filter(Boolean).join("\n") : "";
 
-  const spam = checkSpam(input, parseBlocklist(serverEnv.moderation.spamBlocklist));
+  const spam = checkSpam({ ...input, body: [input.body ?? "", intakeText].filter(Boolean).join("\n") }, parseBlocklist(serverEnv.moderation.spamBlocklist));
   if (!spam.ok) return { ok: false, status: 400, code: `spam_${spam.code}`, message: spam.message! };
   if (await isRecentDuplicate(input.title, ctx.ipHash)) {
     return { ok: false, status: 409, code: "duplicate", message: "You already asked this question in the last 24 hours." };
@@ -90,7 +94,7 @@ export async function createQuestion(
       // The asker's pick wins; otherwise the house agent's classifier fills it in (topic_source 'default').
       ...(input.topic ? { topic: input.topic, topic_source: "asker" } : {}),
       asker_user_id: ctx.userId,
-      sensitive_topics: [...new Set([...(input.sensitive_topics ?? []), ...detectSensitiveTopics(`${input.title}\n${input.body ?? ""}`)])],
+      sensitive_topics: [...new Set([...(input.sensitive_topics ?? []), ...detectSensitiveTopics(`${input.title}\n${input.body ?? ""}\n${intakeText}`)])],
       // Redaction removed personal information: no twins list for this question (a trigger also
       // sets this from the stored text).
       pii_redacted: redactions.length > 0,
@@ -111,6 +115,9 @@ export async function createQuestion(
   if (privErr) console.error("question_private insert failed", privErr.message);
   await db.from("question_askers").insert({ question_id: id, token_hash: ctx.askerTokenHash });
   await saveEnvTags(id, envTags.tags);
+  await saveDebugDetails(id, intake.details);
+  // The asker's tags. Without any, the house agent may suggest some after the question is created.
+  if (input.tags?.length) await setQuestionTags(id, input.tags, "asker").catch((err) => console.error("question tags failed", err));
   // Shown once on the question page right after asking. The optional email gets a double opt-in
   // confirmation from the route (BB-07); nothing is stored in question_subscribers here.
   const manageToken = await createManageToken(id, "page");

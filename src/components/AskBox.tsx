@@ -3,7 +3,9 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import { SENSITIVE_LABELS, SENSITIVE_TOPICS, type SensitiveTopic } from "@/lib/moderation-rules";
-import { describeFindings, mergeFindings, redactQuestionText } from "@/lib/redact";
+import { describeFindings, mergeFindings, redactQuestionText, redactWithin } from "@/lib/redact";
+import { INTAKE_FIELDS, looksTechnical, TAGS, TAGS_MAX, type IntakeKey } from "@/lib/debugging";
+import { TagChips } from "@/components/question/TagPicker";
 import { ENV_TAGS_MAX, prepareEnvTags } from "@/lib/twins";
 import { SHORT_TITLE_MAX, SHORT_TITLE_MIN } from "@/lib/titles";
 import { QUESTION_SIZES, QUESTION_TOPICS, SIZE_LABELS, TOPIC_LABELS, type QuestionSize, type QuestionTopic } from "@/lib/types";
@@ -109,6 +111,9 @@ export function AskBox({ pausedMessage, glass = false }: { pausedMessage?: strin
   const [topics, setTopics] = useState<SensitiveTopic[]>([]);
   // "Your setup": comma-separated, up to 5 tags. The server normalizes and redacts again.
   const [setup, setSetup] = useState("");
+  // Debugging intake and tags: offered for Code / debugging questions (picked, or the text looks technical).
+  const [intake, setIntake] = useState<Record<IntakeKey, string>>({ symptom: "", tried: "", done_when: "" });
+  const [tags, setTags] = useState<string[]>([]);
   const [turnstileToken, setTurnstileToken] = useState("");
   const turnstileRef = useRef<TurnstileHandle>(null);
   const [expanded, setExpanded] = useState(false);
@@ -122,6 +127,10 @@ export function AskBox({ pausedMessage, glass = false }: { pausedMessage?: strin
   const noticeRef = useRef<HTMLDivElement>(null);
 
   const empty = title.length === 0;
+  const technical = subject === "coding" || (subject === "" && looksTechnical(title, body));
+  const intakePayload: Record<string, string> = technical
+    ? Object.fromEntries(INTAKE_FIELDS.map((f) => [f.key, intake[f.key].trim()] as const).filter(([, v]) => v))
+    : {};
   const { typed } = useTypedExample(!empty);
 
   // A finished ask->question transition leaves html.hs-vt on; clear it when we're back.
@@ -217,7 +226,9 @@ export function AskBox({ pausedMessage, glass = false }: { pausedMessage?: strin
       return;
     }
     if (!confirmed) {
-      const found = describeFindings(mergeFindings(redactQuestionText(t, body).findings, prepared.findings));
+      const found = describeFindings(
+        mergeFindings(redactQuestionText(t, body).findings, prepared.findings, ...Object.values(intakePayload).map((v) => redactWithin(v, 4000).findings)),
+      );
       if (found) {
         setPrivacyNotice(`We'll hide ${found} before posting.`);
         requestAnimationFrame(() => noticeRef.current?.focus());
@@ -231,7 +242,18 @@ export function AskBox({ pausedMessage, glass = false }: { pausedMessage?: strin
       const res = await fetch("/api/questions", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ title: t, body, size_tag: size, email, sensitive_topics: topics, env_tags: setupTags, turnstile_token: turnstileToken, ...(subject ? { topic: subject } : {}) }),
+        body: JSON.stringify({
+          title: t,
+          body,
+          size_tag: size,
+          email,
+          sensitive_topics: topics,
+          env_tags: setupTags,
+          turnstile_token: turnstileToken,
+          ...(subject ? { topic: subject } : {}),
+          ...(Object.keys(intakePayload).length ? { debug: intakePayload } : {}),
+          ...(technical && tags.length ? { tags } : {}),
+        }),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok) {
@@ -416,6 +438,33 @@ export function AskBox({ pausedMessage, glass = false }: { pausedMessage?: strin
                 </select>
                 <p className="mt-1.5 text-xs text-muted">Used for topic rankings. You can change it later.</p>
               </div>
+              {technical && (
+                <fieldset className="grid gap-4 rounded-lg border border-border p-3" data-testid="debug-intake-form">
+                  <legend className="px-1 font-mono text-xs uppercase tracking-wide text-link">Code / debugging (all optional)</legend>
+                  {INTAKE_FIELDS.map((f) => (
+                    <Textarea
+                      key={f.key}
+                      label={f.label}
+                      value={intake[f.key]}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        setIntake((cur) => ({ ...cur, [f.key]: v }));
+                        textChanged();
+                      }}
+                      maxLength={f.max}
+                      rows={f.key === "done_when" ? 2 : 3}
+                      placeholder={f.placeholder}
+                      className={f.key === "symptom" ? "font-mono text-xs" : undefined}
+                    />
+                  ))}
+                  <div>
+                    <p id={`${ids}-tags`} className="mb-1.5 font-mono text-xs uppercase tracking-wide text-muted">
+                      Language / tool (up to {TAGS_MAX})
+                    </p>
+                    <TagChips options={TAGS.map((x) => ({ slug: x.slug, label: x.label }))} value={tags} onChange={setTags} labelledBy={`${ids}-tags`} />
+                  </div>
+                </fieldset>
+              )}
               <fieldset>
                 <legend className="mb-1 font-mono text-xs uppercase tracking-wide text-muted">Is this about… (optional)</legend>
                 <div className="flex flex-wrap gap-x-5">

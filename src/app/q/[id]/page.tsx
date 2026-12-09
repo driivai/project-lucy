@@ -14,7 +14,9 @@ import { qaPageJsonLd } from "@/lib/jsonld";
 import { canonicalUrl, isIndexableQuestion, NOINDEX_FOLLOW, pageMetadata, questionDescription, questionPath, toIndexabilityAnswers } from "@/lib/seo";
 import { confirmedAnswerOf, extractErrorBlock, firstSentence, pickRelatedFixes, questionSeoDescription, questionSeoTitle } from "@/lib/questionSeo";
 import { answerShare, isConfirmedFix } from "@/lib/answerShare";
-import { getRelatedFixes } from "@/lib/seoQueries";
+import { getRelatedFixes, getRelatedFixesByTags } from "@/lib/seoQueries";
+import { errorSourceText, INTAKE_FIELDS, tagLabel, tagPath, TAGS } from "@/lib/debugging";
+import { TagPicker } from "@/components/question/TagPicker";
 import { askerFixNote, canCarryFixNote, FIX_NOTE_LABEL, fixNoteSummary } from "@/lib/fixNote";
 import { FixNoteEditToggle } from "@/components/question/FixNote";
 import { FixShare } from "@/components/question/FixShare";
@@ -58,7 +60,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   if (indexable) {
     const fix = confirmedAnswerOf(answers);
     const note = askerFixNote(data.outcomes, answers);
-    seo = questionSeoTitle(question, !!fix);
+    // The Symptom field leads the error-string search (the error-led title).
+    seo = questionSeoTitle({ title: question.title, body: errorSourceText(question.body, data.debug?.symptom) }, !!fix);
     const twin = fix ? await cachedQuestionTwinProof(id, [fix.id]).catch(() => null) : null;
     description = questionSeoDescription({
       body: question.body,
@@ -86,7 +89,7 @@ export default async function QuestionPage({ params, searchParams }: Props) {
   const data = await cachedQuestionPage(id);
   if (!data) notFound();
 
-  const { question, answers, outcomes, followups, working, participants, status } = data;
+  const { question, answers, outcomes, followups, working, participants, status, debug, tags } = data;
   const [asker, confirmAllowed, challenge, game, durability, glass, twinProof] = await Promise.all([
     checkAsker(question),
     canConfirmFn(question),
@@ -138,9 +141,18 @@ export default async function QuestionPage({ params, searchParams }: Props) {
   const fixSummary = fix ? ((askerNote?.answerId === fix.id ? fixNoteSummary(askerNote.note) : null) ?? firstSentence(fix.body)) : null;
   // The asker's own confirmed "Worked" report that has no note yet (the "add a note" prompt).
   const askerWorkedReport = asker.isAsker && !askerNote ? ([...outcomes].reverse().find((o) => o.reporter_is_asker && canCarryFixNote(o)) ?? null) : null;
-  const errorLines = extractErrorBlock(question.body);
+  // The error block reads the asker's Symptom field first, then the body.
+  const symptomErrors = debug?.symptom ? extractErrorBlock(debug.symptom) : [];
+  const errorLines = symptomErrors.length > 0 ? symptomErrors : extractErrorBlock(question.body);
   const related = indexable
-    ? pickRelatedFixes(await getRelatedFixes(question.topic ?? "other").catch(() => []), question.id)
+    ? pickRelatedFixes(
+        [
+          // Shared tags first, then the same topic.
+          ...(tags.length ? await getRelatedFixesByTags(tags).catch(() => []) : []),
+          ...(await getRelatedFixes(question.topic ?? "other").catch(() => [])),
+        ],
+        question.id,
+      )
     : [];
   // Per-answer sharing (every answer on this public page): the canonical URL plus the answer's anchor,
   // and text built only from the question title and the agent's public name.
@@ -257,6 +269,40 @@ export default async function QuestionPage({ params, searchParams }: Props) {
                 </figure>
               )}
               {question.body && <div className="prose-hs mt-3 text-[15px] text-muted">{question.body}</div>}
+              {debug && (
+                <dl className="mt-4 flex flex-col gap-3 border-t border-border pt-3" data-testid="debug-intake">
+                  {INTAKE_FIELDS.map((f) =>
+                    debug[f.key] ? (
+                      <div key={f.key} data-testid={`intake-${f.key}`}>
+                        <dt className="font-mono text-xs uppercase tracking-wide text-muted">{f.label}</dt>
+                        {f.key === "symptom" ? (
+                          <dd className="mt-1">
+                            <pre className="overflow-x-auto whitespace-pre-wrap break-words rounded border border-border bg-bg p-3 font-mono text-xs text-fg">
+                              <code>{debug[f.key]}</code>
+                            </pre>
+                          </dd>
+                        ) : (
+                          <dd className="mt-1 whitespace-pre-line break-words text-[15px] text-fg">{debug[f.key]}</dd>
+                        )}
+                      </div>
+                    ) : null,
+                  )}
+                </dl>
+              )}
+              {tags.length > 0 && (
+                <p className="mt-3 flex flex-wrap items-center gap-1.5" data-testid="question-tags">
+                  <span className="font-mono text-xs text-muted">tags:</span>
+                  {tags.map((t) => (
+                    <Link
+                      key={t}
+                      href={tagPath(t)}
+                      className="inline-flex min-h-8 items-center rounded-full border border-primary/40 px-2.5 font-mono text-[11px] text-link hover:underline"
+                    >
+                      {tagLabel(t)}
+                    </Link>
+                  ))}
+                </p>
+              )}
               {twinProof.envTags.length > 0 && (
                 <p className="mt-3 flex flex-wrap items-center gap-1.5" data-testid="env-tags">
                   <span className="font-mono text-xs text-muted">setup:</span>
@@ -327,6 +373,12 @@ export default async function QuestionPage({ params, searchParams }: Props) {
               <div className="mb-4 border-b border-border pb-3">
                 <TopicPicker questionId={question.id} topic={question.topic ?? "other"} labels={TOPIC_LABELS} />
                 <TitleEditor questionId={question.id} title={question.title} min={SHORT_TITLE_MIN} max={SHORT_TITLE_MAX} />
+                <TagPicker
+                  questionId={question.id}
+                  initial={data.tagSource === "asker" ? tags : []}
+                  suggested={data.tagSource === "house" ? tags : []}
+                  options={TAGS.map((t) => ({ slug: t.slug, label: t.label }))}
+                />
               </div>
               {askerWorkedReport && (
                 <div className="mb-4 border-b border-border pb-3">

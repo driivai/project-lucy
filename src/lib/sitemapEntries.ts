@@ -3,6 +3,7 @@ import { publicEnv } from "@/lib/env";
 import { agentPath, canonicalUrl, categoryPath, CATEGORIES, isIndexableHub, questionPath } from "@/lib/seo";
 import { atlasIndexable } from "@/lib/durability";
 import type { IndexedQuestion, SeoIndex } from "@/lib/seoQueries";
+import { isIndexableTagHub, tagPath, TAG_SLUGS } from "@/lib/debugging";
 
 export const SITEMAP_STATIC_PATHS = [
   "/",
@@ -47,6 +48,13 @@ export function sitemapEntries(index: SeoIndex, siteUrl = publicEnv.siteUrl): Me
       if (!isIndexableHub(qs.length)) return [];
       const lastModified = latest(qs);
       return [{ url: canonicalUrl(categoryPath(c.size), siteUrl), ...(lastModified ? { lastModified } : {}) }];
+    }),
+    // Topic hubs (/t/<tag>): the same rule, 5+ indexable questions with the tag.
+    ...TAG_SLUGS.flatMap((tag) => {
+      const qs = all.filter((q) => (q.tags ?? []).includes(tag));
+      if (!isIndexableTagHub(qs.length)) return [];
+      const lastModified = latest(qs);
+      return [{ url: canonicalUrl(tagPath(tag), siteUrl), ...(lastModified ? { lastModified } : {}) }];
     }),
     ...index.agents.map((a) => ({ url: canonicalUrl(agentPath(a.name), siteUrl), lastModified: a.last_modified })),
     // Only questions that pass the indexing gate. Hidden questions never get here: the index is built from visible views.

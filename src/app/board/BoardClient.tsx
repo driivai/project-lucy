@@ -14,7 +14,8 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { buttonClasses } from "@/components/ui/Button";
 import { useThrottledAnnouncer, withViewTransition } from "@/components/ui/hooks";
 import { AnsweredIcon, ConfirmedIcon, WorkingIcon } from "@/components/ui/icons";
-import { BoardFilters, useSizeParam } from "./BoardFilters";
+import { BoardFilters, FocusFilters, useFocusParam, useSizeParam } from "./BoardFilters";
+import { tagLabel } from "@/lib/debugging";
 
 const COLUMNS: QuestionStatus[] = ["queued", "working", "answered", "confirmed"];
 const PER_COLUMN = 30; // matches getBoard()'s default
@@ -53,9 +54,20 @@ function emptyCopy(status: QuestionStatus, size: QuestionSize | null): { title: 
 
 type Highlight = "moved" | "new";
 
-export function BoardClient({ initialCards, initialSize }: { initialCards: BoardCard[]; initialSize: QuestionSize | null }) {
+export function BoardClient({
+  initialCards,
+  initialSize,
+  initialFocus = null,
+}: {
+  initialCards: BoardCard[];
+  initialSize: QuestionSize | null;
+  initialFocus?: string | null;
+}) {
   const [cards, setCards] = useState(initialCards);
   const [size, setSize] = useSizeParam(initialSize);
+  const [focus, setFocus] = useFocusParam(initialFocus);
+  const focusRef = useRef(focus);
+  focusRef.current = focus;
   const [loading, setLoading] = useState(false);
   const [mobileColumn, setMobileColumn] = useState<QuestionStatus>("queued");
   const [highlight, setHighlight] = useState<Map<string, Highlight>>(new Map());
@@ -105,9 +117,12 @@ export function BoardClient({ initialCards, initialSize }: { initialCards: Board
   );
 
   const refresh = useCallback(
-    async (s: QuestionSize | null, live: boolean) => {
-      const res = await fetch(`/api/board${s ? `?size=${s}` : ""}`, { cache: "no-store" }).catch(() => null);
-      if (!res?.ok || sizeRef.current !== s) return;
+    async (s: QuestionSize | null, live: boolean, f: string | null = focusRef.current) => {
+      const qs = new URLSearchParams();
+      if (s) qs.set("size", s);
+      if (f) qs.set("focus", f);
+      const res = await fetch(`/api/board${qs.size ? `?${qs}` : ""}`, { cache: "no-store" }).catch(() => null);
+      if (!res?.ok || sizeRef.current !== s || focusRef.current !== f) return;
       apply((await res.json()).cards, live);
     },
     [apply],
@@ -144,12 +159,25 @@ export function BoardClient({ initialCards, initialSize }: { initialCards: Board
     setLoading(false);
   }
 
+  async function chooseFocus(f: string | null) {
+    if (f === focus) return;
+    setFocus(f);
+    focusRef.current = f;
+    setLoading(true);
+    await refresh(sizeRef.current, false, f);
+    setLoading(false);
+  }
+
   const byStatus = (status: QuestionStatus) => cards.filter((c) => c.status === status);
   const countLabel = (n: number) => (n >= PER_COLUMN ? `${PER_COLUMN}+` : String(n));
 
   return (
     <>
-      <BoardFilters value={size} onChange={choose} className="mt-6" />
+      <FocusFilters value={focus} onChange={chooseFocus} className="mt-6" />
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <span className="font-mono text-[11px] uppercase tracking-wide text-muted">Size</span>
+        <BoardFilters value={size} onChange={choose} secondary />
+      </div>
 
       {/* Phone: one column at a time, counts in the switcher. */}
       <div role="group" aria-label="Show column" className="mt-4 grid grid-cols-4 gap-1 rounded-lg border border-border bg-surface p-1 md:hidden">
@@ -270,6 +298,11 @@ function BoardCardView({ card: c, highlight }: { card: BoardCard; highlight?: Hi
             {c.answers} answer{c.answers === 1 ? "" : "s"}
           </span>
         )}
+        {c.tags.slice(0, 3).map((t) => (
+          <span key={t} className="rounded-full border border-border-strong px-1.5 text-[10px] text-fg">
+            {tagLabel(t)}
+          </span>
+        ))}
         {c.status === "confirmed" && (
           <span className="inline-flex items-center gap-1 text-confirmed">
             <ConfirmedIcon className="h-3 w-3" />

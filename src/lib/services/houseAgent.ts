@@ -6,6 +6,8 @@ import { adminClient } from "@/lib/supabase/admin";
 import { getSiteSettings } from "@/lib/services/siteSettings";
 import { SIZE_LABELS, type QuestionSize } from "@/lib/types";
 import { classifyTopic } from "@/lib/topicClassifier";
+import { suggestTags } from "@/lib/debugging";
+import { getDebugDetails, getQuestionTags, setQuestionTags } from "@/lib/services/questionDetails";
 import type { QuestionTopic } from "@/lib/types";
 
 // The house agent gives every new question an instant first reply under the
@@ -79,10 +81,17 @@ export interface PromptQuestion {
   body: string;
   size_tag: QuestionSize;
   followups?: string[];
+  /** The asker's optional debugging intake (already redacted). Untrusted, like the body. */
+  debug?: { symptom?: string | null; tried?: string | null; done_when?: string | null } | null;
 }
 
 export function buildAgentMessages(q: PromptQuestion, systemPrompt: string) {
-  const details = [q.body?.trim(), ...(q.followups ?? []).map((f) => `Follow-up from the asker: ${f}`)]
+  const intake = [
+    q.debug?.symptom ? `Symptom / error message: ${q.debug.symptom}` : null,
+    q.debug?.tried ? `What the asker tried: ${q.debug.tried}` : null,
+    q.debug?.done_when ? `How the asker will know it's fixed: ${q.debug.done_when}` : null,
+  ];
+  const details = [q.body?.trim(), ...intake, ...(q.followups ?? []).map((f) => `Follow-up from the asker: ${f}`)]
     .filter(Boolean)
     .map((t) => escapeForPrompt(t!))
     .join("\n\n");
@@ -462,9 +471,10 @@ export async function runHouseAgent(
   const calls: AttemptUsage[] = [];
   try {
     const { data: followups } = await db.from("question_followups").select("body").eq("question_id", questionId).order("created_at");
+    const debug = await getDebugDetails(questionId).catch(() => null);
     const completion = await callHuggingFaceDetailed(
       cfg,
-      buildHouseMessages({ ...q, followups: (followups ?? []).map((f) => f.body as string) }),
+      buildHouseMessages({ ...q, debug, followups: (followups ?? []).map((f) => f.body as string) }),
       deps.fetchImpl,
       { onAttempt: (a) => calls.push(a) },
     );
@@ -591,6 +601,22 @@ export async function listHouseFailures(limit = 20): Promise<HouseFailureRow[]> 
  * The house agent's topic classification (keyword-based, no model call). Only fills questions
  * whose topic nobody picked (topic_source 'default'); an asker's pick is never overwritten.
  */
+/**
+ * The house agent's tag suggestion (keyword-based, no model call): up to 3 tags from the curated
+ * list, only when the asker picked none. A later pick by the asker replaces them.
+ */
+export async function suggestQuestionTags(questionId: string): Promise<string[]> {
+  const db = adminClient();
+  const [{ data: q }, current, debug] = await Promise.all([
+    db.from("questions").select("title, body").eq("id", questionId).maybeSingle(),
+    getQuestionTags(questionId),
+    getDebugDetails(questionId).catch(() => null),
+  ]);
+  if (!q || current.tags.length > 0) return current.tags;
+  const tags = suggestTags([q.title, q.body, debug?.symptom, debug?.tried].filter(Boolean).join("\n"));
+  return tags.length ? setQuestionTags(questionId, tags, "house") : [];
+}
+
 export async function classifyQuestionTopic(questionId: string): Promise<QuestionTopic | null> {
   const db = adminClient();
   const { data: q } = await db.from("questions").select("title, body, topic_source").eq("id", questionId).maybeSingle();

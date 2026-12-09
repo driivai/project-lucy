@@ -77,6 +77,8 @@ describe("display titles (unit)", () => {
 });
 
 const available = await supabaseAvailable();
+// A fresh client IP per request, so write limits filled by earlier runs never interfere.
+const testIp = () => `2001:db8::${randomUUID().slice(0, 4)}:${randomUUID().slice(0, 4)}`;
 
 describe.skipIf(!available)("short titles (integration, needs local Supabase)", async () => {
   const { identityHash } = await import("@/lib/crypto");
@@ -104,7 +106,7 @@ describe.skipIf(!available)("short titles (integration, needs local Supabase)", 
     return { id: data!.id as string, token };
   }
   const edit = (id: string, title: string) =>
-    titleRoute.POST(new Request(`http://localhost/api/questions/${id}/title`, { method: "POST", body: JSON.stringify({ title }) }), params({ id }));
+    titleRoute.POST(new Request(`http://localhost/api/questions/${id}/title`, { method: "POST", body: JSON.stringify({ title }), headers: { "x-forwarded-for": testIp() } }), params({ id }));
 
   it("only the asker can edit the title; edits are logged privately and redacted", async () => {
     const q = await question("Why does my build fail on CI only?");

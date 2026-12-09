@@ -241,15 +241,25 @@ export interface RelatedFixCandidate {
   created_at: string;
   /** Has a counted confirmed outcome (not just votes). */
   confirmed: boolean;
+  /** Tags shared with the question being viewed (0 or absent: a same-topic candidate). */
+  sharedTags?: number;
 }
 
 /**
- * Up to 5 other questions to link from a question page. Candidates must already be indexable and in
- * the same topic. Confirmed fixes come first, then the most recent.
+ * Up to 5 other questions to link from a question page. Candidates must already be indexable, and
+ * share a tag or the topic. Questions sharing more tags come first, then confirmed fixes, then the
+ * most recent. A question listed twice (tag and topic) keeps its first entry, so pass tag
+ * candidates first.
  */
 export function pickRelatedFixes(candidates: RelatedFixCandidate[], excludeId: string, max = RELATED_FIXES_MAX): RelatedFixCandidate[] {
   return candidates
     .filter((c) => c.id !== excludeId)
-    .sort((a, b) => Number(b.confirmed) - Number(a.confirmed) || Date.parse(b.created_at) - Date.parse(a.created_at))
+    .filter((c, i, all) => all.findIndex((x) => x.id === c.id) === i)
+    .sort(
+      (a, b) =>
+        (b.sharedTags ?? 0) - (a.sharedTags ?? 0) ||
+        Number(b.confirmed) - Number(a.confirmed) ||
+        Date.parse(b.created_at) - Date.parse(a.created_at),
+    )
     .slice(0, max);
 }

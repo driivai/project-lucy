@@ -128,6 +128,8 @@ describe("what fixed it: rules (unit)", () => {
 });
 
 const available = await supabaseAvailable();
+// A fresh client IP per request, so write limits filled by earlier runs never interfere.
+const testIp = () => `2001:db8::${randomUUID().slice(0, 4)}:${randomUUID().slice(0, 4)}`;
 
 describe.skipIf(!available)("what fixed it (integration, needs local Supabase)", async () => {
   const { identityHash } = await import("@/lib/crypto");
@@ -167,12 +169,12 @@ describe.skipIf(!available)("what fixed it (integration, needs local Supabase)",
   }
 
   const put = (questionId: string, body: unknown) =>
-    route.PUT(new Request(`http://localhost/api/questions/${questionId}/fix-note`, { method: "PUT", body: JSON.stringify(body), headers: { "content-type": "application/json" } }), params({ id: questionId }));
+    route.PUT(new Request(`http://localhost/api/questions/${questionId}/fix-note`, { method: "PUT", body: JSON.stringify(body), headers: { "x-forwarded-for": testIp(), "content-type": "application/json" } }), params({ id: questionId }));
 
   async function askerWorked(s: Awaited<ReturnType<typeof setup>>): Promise<string> {
     session.cookies.set(ASKER_COOKIE, s.token);
     const res = await outcomesRoute.POST(
-      new Request(`http://localhost/api/questions/${s.questionId}/outcomes`, { method: "POST", body: JSON.stringify({ answer_id: s.answerId, result: "worked", notes: "" }) }),
+      new Request(`http://localhost/api/questions/${s.questionId}/outcomes`, { method: "POST", body: JSON.stringify({ answer_id: s.answerId, result: "worked", notes: "" }), headers: { "x-forwarded-for": testIp() } }),
       params({ id: s.questionId }),
     );
     expect(res.status).toBe(201);

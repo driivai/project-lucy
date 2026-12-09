@@ -6,8 +6,14 @@ import { isReservedName } from "@/lib/reserved";
 import { OUTCOME_RESULTS, QUESTION_SIZES, QUESTION_TOPICS } from "@/lib/types";
 import { ENV_TAGS_MAX } from "@/lib/twins";
 import { SHORT_TITLE_MAX, SHORT_TITLE_MIN } from "@/lib/titles";
+import { isTag, TAGS_MAX } from "@/lib/debugging";
 
 const trimmed = (min: number, max: number) => z.string().trim().min(min).max(max);
+
+export const questionTagsSchema = z
+  .array(z.string().refine((t) => isTag(t), "Pick tags from the list"))
+  .max(TAGS_MAX, `At most ${TAGS_MAX} tags`)
+  .refine((tags) => new Set(tags).size === tags.length, "Each tag once");
 
 export const askQuestionSchema = z.object({
   /** The short title (new questions). Older questions may have up to 200 characters; see src/lib/titles.ts. */
@@ -32,6 +38,17 @@ export const askQuestionSchema = z.object({
     .union([z.literal(""), z.string().trim().toLowerCase().email().max(320)])
     .optional()
     .transform((v) => (v ? v : undefined)),
+  /** Optional debugging intake (Code / debugging questions). Redacted by the server like the body. */
+  debug: z
+    .object({
+      symptom: z.string().max(4000).optional(),
+      tried: z.string().max(4000).optional(),
+      done_when: z.string().max(1000).optional(),
+    })
+    .strict()
+    .optional(),
+  /** Up to 3 language/tool tags from the curated list (src/lib/debugging.ts). */
+  tags: questionTagsSchema.optional(),
 });
 export type AskQuestionInput = z.infer<typeof askQuestionSchema>;
 

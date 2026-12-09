@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { pageMetadata } from "@/lib/seo";
 import { getBoard } from "@/lib/queries";
 import { BoardClient } from "./BoardClient";
-import { parseSize } from "./filters";
+import { parseFocus, parseSize } from "./filters";
 import { BoardHeader } from "./BoardHeader";
 
 export const metadata: Metadata = pageMetadata({
@@ -13,14 +13,15 @@ export const metadata: Metadata = pageMetadata({
 });
 export const dynamic = "force-dynamic";
 
-export default async function BoardPage({ searchParams }: { searchParams: Promise<{ size?: string }> }) {
-  const { size } = await searchParams;
+export default async function BoardPage({ searchParams }: { searchParams: Promise<{ size?: string; focus?: string }> }) {
+  const { size, focus } = await searchParams;
   const valid = parseSize(size);
-  const cards = await getBoard(valid ?? undefined);
+  const validFocus = parseFocus(focus);
+  const cards = await getBoard(valid ?? undefined, 30, validFocus);
   return (
     <div className="mx-auto max-w-7xl px-4 py-8">
       <BoardHeader />
-      <BoardClient initialCards={cards} initialSize={valid} />
+      <BoardClient initialCards={cards} initialSize={valid} initialFocus={validFocus} />
     </div>
   );
 }
