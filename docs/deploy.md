@@ -34,6 +34,19 @@ This guide covers a production deploy on **Supabase + Vercel (Hobby works)**. An
 6. **Auth → SMTP:** configure a real SMTP sender for magic links (Supabase's built-in sender is heavily rate limited).
 7. Copy the project URL, anon key and service-role key into the env vars below.
 
+### Backfilling tags on older questions (one-off)
+
+Questions asked before language/tool tags existed have none, so the board's tag filters miss them. Run the backfill
+once against your database with the service-role env vars set (or in `.env.local`):
+
+```bash
+npx tsx scripts/backfill-tags.ts           # dry run: lists what it would tag, changes nothing
+npx tsx scripts/backfill-tags.ts --apply   # writes the tags
+```
+
+It uses the house agent's keyword suggestion (`set_question_tags(..., 'house')`), never replaces tags an asker picked,
+and skips any question that already has a tag, so re-running it is safe. Check the dry run's output before `--apply`.
+
 ## 2. Vercel (Hobby plan, no crons)
 
 1. Import the repo. Framework: Next.js. No build settings to change.
