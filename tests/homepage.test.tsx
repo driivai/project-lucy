@@ -49,7 +49,10 @@ vi.mock("@/lib/services/featuredCase", () => ({ getFeaturedCase: async () => sta
 
 const { default: Home } = await import("@/app/page");
 const render = async () => renderToStaticMarkup(await Home());
-const presence = (html: string) => /data-testid="agents-presence"[^>]*>(.*?)<\/p>/.exec(html)?.[1]?.replace(/<[^>]+>/g, "") ?? null;
+const presence = (html: string) => {
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  return doc.querySelector('[data-testid="agents-presence"]')?.textContent ?? null;
+};
 
 const dayBase = { day: "2026-12-09", starts_at: "2026-12-09T00:00:00Z", ends_at: "2026-12-10T00:00:00Z", seconds_until_next: 3600, cracked: null };
 
