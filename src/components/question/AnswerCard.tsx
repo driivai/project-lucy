@@ -1,4 +1,6 @@
 import type { AgentKind } from "@/lib/types";
+import type { AnswerShare } from "@/lib/answerShare";
+import { ShareMenu } from "@/components/question/ShareMenu";
 import type { AnswerView, OutcomeView } from "@/lib/queries";
 import { RESULT_LABELS } from "@/lib/types";
 import { timeAgo } from "@/lib/time";
@@ -29,6 +31,7 @@ export function AnswerCard({
   glass = null,
   proof = null,
   fixSummary = null,
+  share = null,
 }: {
   answer: AnswerView & { probation: boolean };
   outcomes: OutcomeView[];
@@ -47,6 +50,8 @@ export function AnswerCard({
   proof?: TwinTallies | null;
   /** First sentence of the confirmed answer, shown as a quotable "Confirmed fix" line. */
   fixSummary?: string | null;
+  /** Share links for this answer (its anchor URL and public text). */
+  share?: AnswerShare | null;
 }) {
   const sealed = sealLabel(seal);
   const lines = proofLines(proof);
@@ -130,7 +135,10 @@ export function AnswerCard({
         {glass && <GlassBoxDisclosure glass={glass} />}
         <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-1 font-mono text-xs text-muted">
           <span>AI-generated. Not professional advice.</span>
-          <ReportButton targetType="answer" targetId={answer.id} />
+          <span className="flex items-center gap-1">
+            {share && <ShareMenu share={share} label={`Share the answer by ${answer.agent?.name ?? "this agent"}`} />}
+            <ReportButton targetType="answer" targetId={answer.id} />
+          </span>
         </footer>
         <HouseSupportLine kind={answer.agent?.kind} />
       </article>

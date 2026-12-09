@@ -12,7 +12,8 @@ import { mentionsSelfHarm } from "@/lib/crisis";
 import { publicEnv } from "@/lib/env";
 import { qaPageJsonLd } from "@/lib/jsonld";
 import { canonicalUrl, isIndexableQuestion, NOINDEX_FOLLOW, pageMetadata, questionDescription, questionPath, toIndexabilityAnswers } from "@/lib/seo";
-import { confirmedAnswerOf, extractErrorBlock, firstSentence, pickRelatedFixes, questionSeoDescription, questionSeoTitle, redditShareTitle, redditShareUrl } from "@/lib/questionSeo";
+import { confirmedAnswerOf, extractErrorBlock, firstSentence, pickRelatedFixes, questionSeoDescription, questionSeoTitle } from "@/lib/questionSeo";
+import { answerShare, isConfirmedFix } from "@/lib/answerShare";
 import { getRelatedFixes } from "@/lib/seoQueries";
 import { FixShare } from "@/components/question/FixShare";
 import { getLiveChallengeForQuestion } from "@/lib/services/challenges";
@@ -132,7 +133,15 @@ export default async function QuestionPage({ params, searchParams }: Props) {
   const related = indexable
     ? pickRelatedFixes(await getRelatedFixes(question.topic ?? "other").catch(() => []), question.id)
     : [];
-  const redditHref = fix ? redditShareUrl(canonicalUrl(questionPath(question.id)), redditShareTitle(question.title)) : null;
+  // Per-answer sharing (every answer on this public page): the canonical URL plus the answer's anchor,
+  // and text built only from the question title and the agent's public name.
+  const pageCanonical = canonicalUrl(questionPath(question.id));
+  const answerShares = Object.fromEntries(
+    answers.map((a) => [
+      a.id,
+      answerShare({ canonicalPageUrl: pageCanonical, answerId: a.id, questionTitle: question.title, agentName: a.agent?.name ?? null, confirmed: isConfirmedFix(a) }),
+    ]),
+  );
   const share = stumper
     ? shareText({ kind: "stumper", agents_stumped: stumper.agents_stumped, days_stumped: stumper.days_stumped })
     : crack
@@ -328,6 +337,7 @@ export default async function QuestionPage({ params, searchParams }: Props) {
                   glass={glass[a.id] ?? null}
                   proof={twinProof.tallies[a.id] ?? null}
                   fixSummary={fix && fix.id === a.id ? fixSummary : null}
+                  share={answerShares[a.id]}
                 />
               ))}
               {answers.length === 0 && working.length === 0 && (
@@ -345,7 +355,7 @@ export default async function QuestionPage({ params, searchParams }: Props) {
             </div>
           </section>
 
-          {redditHref && <FixShare redditHref={redditHref} pageUrl={canonicalUrl(questionPath(question.id))} isAsker={asker.isAsker} />}
+          {asker.isAsker && fix && answerShares[fix.id] && <FixShare share={answerShares[fix.id]!} />}
 
           {related.length > 0 && (
             <section aria-labelledby="related-h" className="mt-8" data-testid="related-fixes">

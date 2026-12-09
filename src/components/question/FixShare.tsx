@@ -1,41 +1,21 @@
-import { CopyButton } from "@/components/ui/CopyButton";
+import type { AnswerShare } from "@/lib/answerShare";
+import { ShareOptions } from "@/components/question/ShareMenu";
 
 /**
- * "Share to Reddit" for a question with a confirmed fix. A plain link (new tab, noopener noreferrer):
- * no Reddit API, no scripts, no pixels. The URL is built on the server by `redditShareUrl`.
- * The asker sees a prompt first; everyone else gets a small share link. "Copy link" sits next to it.
+ * The asker's prompt on a confirmed fix: "Your problem's solved — share the fix?" with X, Facebook,
+ * Reddit, Copy link and (where the browser has it) the native share sheet. Rendered only for the asker
+ * and only when the page has a confirmed fix; everyone else uses the Share menu on each answer.
+ * Plain links (new tab, noopener noreferrer): no network scripts or pixels, so the CSP is unchanged.
  */
-export function FixShare({ redditHref, pageUrl, isAsker }: { redditHref: string; pageUrl: string; isAsker: boolean }) {
-  const link = (
-    <a
-      href={redditHref}
-      target="_blank"
-      rel="noopener noreferrer"
-      data-testid="reddit-share"
-      className={
-        isAsker
-          ? "inline-flex min-h-11 items-center rounded border border-primary/60 px-3 font-mono text-xs font-medium text-link hover:underline"
-          : "inline-flex min-h-11 items-center font-mono text-xs text-muted underline underline-offset-4 hover:text-fg"
-      }
-    >
-      Share to Reddit
-    </a>
-  );
-  if (!isAsker) {
-    return (
-      <p className="mt-3 flex flex-wrap items-center gap-x-3" data-testid="fix-share">
-        {link}
-        <CopyButton value={pageUrl} label="Copy link" variant="ghost" />
-      </p>
-    );
-  }
+export function FixShare({ share }: { share: AnswerShare }) {
   return (
-    <div className="mt-4 rounded-lg border border-confirmed/50 bg-confirmed/[0.06] p-4" data-testid="fix-share">
-      <p className="text-sm text-fg">Your problem&apos;s solved — share the fix?</p>
-      <div className="mt-2 flex flex-wrap items-center gap-2">
-        {link}
-        <CopyButton value={pageUrl} label="Copy link" />
+    <section aria-labelledby="fix-share-h" className="mt-4 rounded-lg border border-confirmed/50 bg-confirmed/[0.06] p-4" data-testid="fix-share">
+      <p id="fix-share-h" className="text-sm text-fg">
+        Your problem&apos;s solved — share the fix?
+      </p>
+      <div className="mt-2">
+        <ShareOptions share={share} layout="inline" />
       </div>
-    </div>
+    </section>
   );
 }

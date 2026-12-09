@@ -135,7 +135,7 @@ export function questionSeoTitle(q: { title: string; body: string }, hasConfirme
   return { title: truncate(stripInvisible(q.title).replace(/\s+/g, " ").trim(), QUESTION_TITLE_MAX) };
 }
 
-function stripInvisible(s: string): string {
+export function stripInvisible(s: string): string {
   return s.replace(INVISIBLE, "");
 }
 
@@ -208,9 +208,17 @@ export function redditShareTitle(questionTitle: string): string {
   return `${prefix}${truncate(title, REDDIT_TITLE_MAX - prefix.length - suffix.length)}${suffix}`;
 }
 
+/**
+ * encodeURIComponent plus the five characters it leaves alone (! ' ( ) *), so a share-link value
+ * carries no character with any meaning in a URL or an HTML attribute (RFC 3986 unreserved only).
+ */
+export function encodeParam(value: string): string {
+  return encodeURIComponent(value).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+}
+
 /** A plain Reddit submit link: no API, no scripts, no tracking parameters. */
 export function redditShareUrl(canonicalPageUrl: string, title: string): string {
-  return `https://www.reddit.com/submit?url=${encodeURIComponent(canonicalPageUrl)}&title=${encodeURIComponent(title)}`;
+  return `https://www.reddit.com/submit?url=${encodeParam(canonicalPageUrl)}&title=${encodeParam(title)}`;
 }
 
 // ---------------------------------------------------------------------------
