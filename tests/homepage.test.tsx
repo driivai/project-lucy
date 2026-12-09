@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { AGENTS_IDLE_LINE, FEATURED_CONFIRMED_LINE, HERO_SUBCOPY } from "@/lib/homepageCopy";
+import { AGENTS_IDLE_LINE, FEATURED_CONFIRMED_LINE, FEATURED_MARKED_LINE, HERO_SUBCOPY } from "@/lib/homepageCopy";
 import { featuredFix, featuredSymptom, type FeaturedCase } from "@/lib/homepage";
 
 // Homepage states: hero subcopy, the featured case (and its absence), the Daily Hack card only on a
@@ -103,6 +103,22 @@ describe("homepage", () => {
     expect(html).toContain('href="/q/11111111-1111-4111-8111-111111111111#answer-22222222-2222-4222-8222-222222222222"');
   });
 
+  it("featured without a note: the symptom and 'Marked as worked by the asker', no fix line", async () => {
+    state.featured = {
+      questionId: "11111111-1111-4111-8111-111111111111",
+      answerId: "22222222-2222-4222-8222-222222222222",
+      symptom: "ModuleNotFoundError: No module named 'numpy'",
+      fix: null,
+      fixFromAsker: false,
+      title: "numpy import fails",
+    };
+    const html = await render();
+    expect(html).toContain('data-testid="featured-symptom"');
+    expect(html).not.toContain('data-testid="featured-fix"');
+    expect(html).not.toContain(FEATURED_CONFIRMED_LINE);
+    expect(html).toContain(FEATURED_MARKED_LINE);
+  });
+
   it("shows the Daily Hack card with its countdown only on a day with a pick", async () => {
     state.daily = {
       ...dayBase,
@@ -130,8 +146,9 @@ describe("featured case text", () => {
     expect(featuredSymptom({ title: "My sourdough is flat", body: "no errors here" }, null)).toBe("My sourdough is flat");
   });
 
-  it("prefers the asker's note, then the confirmed answer", () => {
-    expect(featuredFix("Pinning numpy to 1.26 fixed it. I reran the tests.", "Use a venv.")).toEqual({ text: "Pinning numpy to 1.26 fixed it.", fromAsker: true });
-    expect(featuredFix(null, "Use a venv. Then install.")).toEqual({ text: "Use a venv.", fromAsker: false });
+  it("quotes only the asker's note, never the answer", () => {
+    expect(featuredFix("Pinning numpy to 1.26 fixed it. I reran the tests.")).toEqual({ text: "Pinning numpy to 1.26 fixed it.", fromAsker: true });
+    expect(featuredFix(null)).toBeNull();
+    expect(featuredFix("   ")).toBeNull();
   });
 });

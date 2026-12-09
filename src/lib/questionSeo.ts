@@ -35,15 +35,21 @@ export interface AskerOutcomeLike {
 }
 
 /**
- * Whether the asker's own word on this answer is "worked": their latest non-voided report on it is
- * a "worked" that is confirmed, not owner-conflicted and pinned to the answer's current revision.
- * A later "partly" or "didn't work" from the asker overrides an earlier "worked".
+ * The asker's own latest word on this answer, when it still counts: their latest non-voided report
+ * on it, if that report is a "worked" or "partly" that is confirmed, not owner-conflicted and pinned
+ * to the answer's current revision. A later "didn't work" (or anything uncounted) gives null.
  */
-export function askerSaysWorked(outcomes: AskerOutcomeLike[], answerId: string, revision: number): boolean {
+export function askerCountedResult(outcomes: AskerOutcomeLike[], answerId: string, revision: number): "worked" | "partly" | null {
   const latest = outcomes
     .filter((o) => o.answer_id === answerId && o.reporter_is_asker && !o.voided_at)
     .reduce<AskerOutcomeLike | null>((best, o) => (!best || Date.parse(o.created_at) >= Date.parse(best.created_at) ? o : best), null);
-  return !!latest && latest.result === "worked" && latest.confirmed && !latest.owner_conflict && latest.confirmed_revision === revision;
+  if (!latest || !latest.confirmed || latest.owner_conflict || latest.confirmed_revision !== revision) return null;
+  return latest.result === "worked" || latest.result === "partly" ? latest.result : null;
+}
+
+/** Whether the asker's own latest, counted word on this answer is "worked" (askerCountedResult). */
+export function askerSaysWorked(outcomes: AskerOutcomeLike[], answerId: string, revision: number): boolean {
+  return askerCountedResult(outcomes, answerId, revision) === "worked";
 }
 
 /**
@@ -211,24 +217,34 @@ export const peopleCount = (n: number) => `${n} ${n === 1 ? "person" : "people"}
 
 /**
  * Meta description for an indexable question page.
- * With a confirmed fix: "Confirmed fix: <first sentence of the answer> — worked for N people."
- * (sentence at most 140 characters, shortened further so the whole line fits 155; the "worked for"
- * clause is left out when the number of people is unknown). Without one, the question summary.
+ * With a confirmed fix and the asker's "what fixed it" note on it:
+ * "Confirmed fix: <first sentence of the note> — worked for N people." (sentence at most 140
+ * characters, shortened further so the whole line fits 155; the "worked for" clause is left out when
+ * the number of people is unknown). With a confirmed fix but no note:
+ * "<question title> — the asker marked an answer as worked on Project Lucy." Without a confirmed fix,
+ * the question summary. Agent-written answer text is never quoted as "confirmed"; only the asker's
+ * own words are.
  */
 export function questionSeoDescription(args: {
+  /** The question title (for the no-note line). */
+  title?: string | null;
   body: string;
   topAnswerBody?: string | null;
   confirmedAnswerBody?: string | null;
   /** Distinct people whose confirmed "worked" outcome counts for the confirmed answer. */
   workedPeople?: number | null;
   /**
-   * The asker's "what fixed it" note on the confirmed answer. When present its first sentence is
-   * preferred over the answer's: it is what the person who had the problem says worked.
+   * The asker's "what fixed it" note on the confirmed answer: the only text quoted after
+   * "Confirmed fix:" (it is what the person who had the problem says worked).
    */
   fixNote?: string | null;
 }): string {
-  const fromNote = args.confirmedAnswerBody && args.fixNote ? firstSentence(args.fixNote, 140) : null;
-  const sentence = fromNote ?? (args.confirmedAnswerBody ? firstSentence(args.confirmedAnswerBody, 140) : null);
+  const sentence = args.confirmedAnswerBody && args.fixNote ? firstSentence(args.fixNote, 140) : null;
+  if (!sentence && args.confirmedAnswerBody) {
+    const tail = " — the asker marked an answer as worked on Project Lucy.";
+    const title = stripInvisible(displayTitle(args.title ?? "")).replace(/\s+/g, " ").trim().replace(/[.!?:;,\s]+$/, "");
+    if (title) return `${truncate(title, META_DESCRIPTION_MAX - tail.length)}${tail}`;
+  }
   if (!sentence) return questionDescription(args.body, args.topAnswerBody);
   const people = args.workedPeople && args.workedPeople > 0 ? args.workedPeople : null;
   const prefix = "Confirmed fix: ";

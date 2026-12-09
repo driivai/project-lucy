@@ -11,7 +11,7 @@ import { openBlindQuestionIds } from "@/lib/services/blind";
 
 // The homepage's featured case: one indexable question whose fix the asker confirmed. Preference:
 // an admin's pick (site_settings.featured_case_question_id), then the newest case with the
-// asker's "what fixed it" note, then the newest confirmed case. Never shown without a confirmed fix.
+// asker's "what fixed it" note, then the newest confirmed case (symptom only, no quoted answer).
 
 export const FEATURED_CASE_SETTING = "featured_case_question_id";
 const CANDIDATES = 200;
@@ -49,14 +49,14 @@ export async function featuredCaseFor(questionId: string): Promise<FeaturedCase 
   );
   if (!askerConfirmed) return null;
   const note = askerFixNote(page.outcomes, page.answers);
-  const text = featuredFix(note?.answerId === fix.id ? note.note : null, fix.body);
-  if (!text) return null;
+  // Only the asker's note is quoted as the fix; without one the card shows the symptom only.
+  const text = featuredFix(note?.answerId === fix.id ? note.note : null);
   return {
     questionId: page.question.id,
     answerId: fix.id,
     symptom: featuredSymptom(page.question, page.debug?.symptom),
-    fix: text.text,
-    fixFromAsker: text.fromAsker,
+    fix: text?.text ?? null,
+    fixFromAsker: !!text,
     title: displayTitle(page.question.title),
   };
 }

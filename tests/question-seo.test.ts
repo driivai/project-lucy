@@ -46,22 +46,30 @@ describe("question title", () => {
 
 describe("question description", () => {
   const ans = "## Fix\n\nSet `NODE_ENV=production` before building. Then rebuild.";
-  it("uses the first sentence of the confirmed answer with the worked-for count", () => {
-    expect(questionSeoDescription({ body: "b", confirmedAnswerBody: ans, workedPeople: 3 })).toBe(
-      "Confirmed fix: Set NODE_ENV=production before building — worked for 3 people.",
+  it("quotes the asker's note with the worked-for count, never the answer", () => {
+    expect(questionSeoDescription({ body: "b", confirmedAnswerBody: ans, workedPeople: 3, fixNote: "Setting NODE_ENV before the build fixed it. Thanks." })).toBe(
+      "Confirmed fix: Setting NODE_ENV before the build fixed it — worked for 3 people.",
     );
-    expect(questionSeoDescription({ body: "b", confirmedAnswerBody: ans, workedPeople: 1 })).toContain("worked for 1 person.");
+    expect(questionSeoDescription({ body: "b", confirmedAnswerBody: ans, workedPeople: 1, fixNote: "It worked." })).toContain("worked for 1 person.");
+  });
+  it("without a note: the title and 'the asker marked an answer as worked', no answer text", () => {
+    const d = questionSeoDescription({ title: "Why does my build ignore NODE_ENV?", body: "b", confirmedAnswerBody: ans, workedPeople: 3 });
+    expect(d).toBe("Why does my build ignore NODE_ENV — the asker marked an answer as worked on Project Lucy.");
+    expect(d).not.toMatch(/Confirmed fix|NODE_ENV=production/);
   });
   it("drops a trailing lead-in colon before the suffix", () => {
-    expect(questionSeoDescription({ body: "b", confirmedAnswerBody: "Use a rotation instead of first-come sign-ups for every single weekly route we run today:\n\n- a\n- b", workedPeople: 1 })).toBe(
+    expect(questionSeoDescription({ body: "b", confirmedAnswerBody: "x", fixNote: "Use a rotation instead of first-come sign-ups for every single weekly route we run today:\n\n- a\n- b", workedPeople: 1 })).toBe(
       "Confirmed fix: Use a rotation instead of first-come sign-ups for every single weekly route we run today — worked for 1 person.",
     );
   });
   it("stays within the limit and falls back to the question summary when nothing is confirmed", () => {
     const long = `${"word ".repeat(80)}end.`;
-    const d = questionSeoDescription({ body: "b", confirmedAnswerBody: long, workedPeople: 12 });
+    const d = questionSeoDescription({ body: "b", confirmedAnswerBody: "x", fixNote: long, workedPeople: 12 });
     expect(d.length).toBeLessThanOrEqual(META_DESCRIPTION_MAX);
     expect(d.startsWith("Confirmed fix: ")).toBe(true);
+    const t = questionSeoDescription({ title: "word ".repeat(60), body: "b", confirmedAnswerBody: "x" });
+    expect(t.length).toBeLessThanOrEqual(META_DESCRIPTION_MAX);
+    expect(t.endsWith("the asker marked an answer as worked on Project Lucy.")).toBe(true);
     expect(questionSeoDescription({ body: "A body about stuff.", confirmedAnswerBody: null })).toBe("A body about stuff.");
   });
   it("does not cut a sentence inside code-like text", () => {

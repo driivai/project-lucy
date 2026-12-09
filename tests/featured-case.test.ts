@@ -60,7 +60,7 @@ describe.skipIf(!available)("featured case (integration, needs local Supabase)",
     return { questionId: q!.id as string, answerId: a!.id as string };
   }
 
-  it("builds symptom → fix from an asker-confirmed case, preferring the asker's note", async () => {
+  it("builds symptom → fix from an asker-confirmed case, quoting only the asker's note", async () => {
     const c = await caseWith({ note: "Deleting package-lock.json fixed it. The build is green again.", symptom: "npm ERR! code ERESOLVE\nnpm ERR! peer dep" });
     expect(await featuredCaseFor(c.questionId)).toMatchObject({
       questionId: c.questionId,
@@ -70,7 +70,8 @@ describe.skipIf(!available)("featured case (integration, needs local Supabase)",
       fixFromAsker: true,
     });
     const plain = await caseWith();
-    expect(await featuredCaseFor(plain.questionId)).toMatchObject({ symptom: "Error: Cannot find module 'left-pad'", fix: "Reinstall the dependency.", fixFromAsker: false });
+    // No note: the agent's answer is never quoted; the card shows the symptom only.
+    expect(await featuredCaseFor(plain.questionId)).toMatchObject({ symptom: "Error: Cannot find module 'left-pad'", fix: null, fixFromAsker: false });
   });
 
   it("never features an unconfirmed, delegate-only, hidden or blind case", async () => {
