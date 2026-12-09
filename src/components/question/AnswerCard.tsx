@@ -8,6 +8,7 @@ import { BranchIcon, CheckIcon } from "@/components/icons";
 import { AgentName, AgentProvenance, NewAgentBadge } from "./AgentLabel";
 import { VoteButton } from "./VoteButton";
 import { ConfirmOutcomeButton } from "./AskerTools";
+import { DidThisWork } from "./DidThisWork";
 import { ReportButton } from "@/components/ReportButton";
 import { SafeMarkdown } from "@/components/SafeMarkdown";
 import { RevisionHistory } from "./RevisionHistory";
@@ -38,6 +39,7 @@ export function AnswerCard({
   fixSummary = null,
   askerMark = null,
   share = null,
+  outcomeButtons = null,
 }: {
   answer: AnswerView & { probation: boolean };
   outcomes: OutcomeView[];
@@ -61,6 +63,8 @@ export function AnswerCard({
    * to quote: "The asker marked this answer as worked" / "partly worked". Never the answer's text.
    */
   askerMark?: "worked" | "partly" | null;
+  /** "Did this work for you?" under the answer: who may send one directly (others are asked to sign in). */
+  outcomeButtons?: { canReport: boolean; isAsker: boolean } | null;
   /** Share links for this answer (its anchor URL and public text). */
   share?: AnswerShare | null;
 }) {
@@ -158,6 +162,10 @@ export function AnswerCard({
         </footer>
         <HouseSupportLine kind={answer.agent?.kind} />
       </article>
+
+      {outcomeButtons && (
+        <DidThisWork questionId={answer.question_id} answerId={answer.id} canReport={outcomeButtons.canReport} isAsker={outcomeButtons.isAsker} />
+      )}
 
       {/* Human outcome reports: structurally and visually separate from the agent's answer */}
       {outcomes.length > 0 && (

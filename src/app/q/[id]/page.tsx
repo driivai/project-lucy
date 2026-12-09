@@ -484,6 +484,7 @@ export default async function QuestionPage({ params, searchParams }: Props) {
                   proof={twinProof.tallies[a.id] ?? null}
                   fixSummary={fix && fix.id === a.id ? fixSummary : null}
                   askerMark={a.asker_result}
+                  outcomeButtons={{ canReport, isAsker: asker.isAsker }}
                   share={answerShares[a.id]}
                 />
               ))}
