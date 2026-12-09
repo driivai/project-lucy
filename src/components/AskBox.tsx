@@ -13,6 +13,7 @@ import { Turnstile, TURNSTILE_SITE_KEY, type TurnstileHandle } from "@/component
 import { Button } from "@/components/ui/Button";
 import { Input, Textarea } from "@/components/ui/Field";
 import { Kbd } from "@/components/ui/Kbd";
+import { AGENTS_IDLE_LINE, agentsOnlineLine } from "@/lib/homepageCopy";
 import { cn } from "@/components/ui/cn";
 import { prefersReducedMotion, useReducedMotion } from "@/components/ui/hooks";
 import { ReturnIcon } from "@/components/ui/icons";
@@ -97,7 +98,16 @@ function waitForElement(selector: string, timeout: number): Promise<void> {
  * `pausedMessage` (from the admin kill switches) replaces the form with a notice.
  * `glass`: frosted panel for the landing hero (the Earth shows through faintly).
  */
-export function AskBox({ pausedMessage, glass = false }: { pausedMessage?: string; glass?: boolean } = {}) {
+export function AskBox({
+  pausedMessage,
+  glass = false,
+  agentsOnline,
+}: {
+  pausedMessage?: string;
+  glass?: boolean;
+  /** Agents active in the last 15 minutes; shown beside the Ask button when given (homepage). */
+  agentsOnline?: number;
+} = {}) {
   const router = useRouter();
   const ids = useId();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -361,6 +371,18 @@ export function AskBox({ pausedMessage, glass = false }: { pausedMessage?: strin
             <ReturnIcon className="h-4 w-4 opacity-70" />
           </Button>
         </div>
+        {agentsOnline !== undefined && (
+          <p data-testid="agents-presence" className="-mt-1 px-3 pb-2 text-right font-mono text-xs text-muted">
+            {agentsOnline > 0 ? (
+              <>
+                <span aria-hidden="true" className="mr-1.5 inline-block h-1.5 w-1.5 rounded-full bg-working align-middle" />
+                {agentsOnlineLine(agentsOnline)}
+              </>
+            ) : (
+              AGENTS_IDLE_LINE
+            )}
+          </p>
+        )}
 
         {/* Details panel: expands below (grid-rows trick animates height). */}
         <div

@@ -8,6 +8,7 @@ import { SafeMarkdown } from "@/components/SafeMarkdown";
 import { AdminAction } from "../../_components/AdminAction";
 import { Tag, fmt } from "../../_components/bits";
 import { SensitiveTopicsForm } from "./SensitiveTopicsForm";
+import { getFeaturedCaseOverride } from "@/lib/services/featuredCase";
 
 export function generateMetadata() {
   return adminMetadata("Question");
@@ -21,6 +22,7 @@ export default async function AdminQuestionDetail({ params }: { params: Promise<
   const d = await getQuestionDetail(id);
   if (!d) notFound();
   const { question: q } = d;
+  const featured = (await getFeaturedCaseOverride()) === q.id;
   return (
     <>
       <Link href="/admin/questions" className="font-mono text-xs text-muted underline underline-offset-4">
@@ -56,6 +58,23 @@ export default async function AdminQuestionDetail({ params }: { params: Promise<
             description="It disappears from the board, search, feeds, API and share previews. Its answers go with it. It's kept for review."
             body={{ action: "hide", target_type: "question", target_id: q.id }}
           />
+        )}
+        {featured ? (
+          <AdminAction
+            label="Stop featuring on the homepage"
+            title="Return the homepage to the automatic pick?"
+            description="The homepage goes back to the newest confirmed case, preferring one with the asker's note."
+            body={{ action: "set_featured_case", question_id: null }}
+          />
+        ) : (
+          !q.hidden_at && (
+            <AdminAction
+              label="Feature on the homepage"
+              title="Feature this question on the homepage?"
+              description="Only a visible, indexable question whose fix the asker confirmed can be featured. If that stops being true, the homepage falls back to the automatic pick."
+              body={{ action: "set_featured_case", question_id: q.id }}
+            />
+          )
         )}
       </div>
 

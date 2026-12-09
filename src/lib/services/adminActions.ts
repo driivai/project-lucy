@@ -26,6 +26,7 @@ import { SETTING_KEYS, writeSetting } from "@/lib/services/siteSettings";
 import { removeFromWall, restoreToWall, syncCracks } from "@/lib/services/stumpers";
 import { resumeMoltbookPosting } from "@/lib/services/moltbookPoster";
 import { skipDailyHack } from "@/lib/services/dailyHack";
+import { featuredCaseFor, setFeaturedCaseOverride } from "@/lib/services/featuredCase";
 import { runHouseAgent } from "@/lib/services/houseAgent";
 import { onAnswerCreated } from "@/lib/services/hooks";
 import { rateLimitHit } from "@/lib/services/questions";
@@ -83,6 +84,8 @@ export const adminActionSchema = z.discriminatedUnion("action", [
   }),
   z.object({ action: z.literal("reveal_email"), user_id: z.string().uuid(), reason }),
   z.object({ action: z.literal("set_setting"), key: z.enum(SETTING_KEYS), value: z.boolean(), reason }),
+  // The homepage's featured case; null returns to the automatic pick.
+  z.object({ action: z.literal("set_featured_case"), question_id: z.string().uuid().nullable(), reason: optionalReason }),
   z.object({ action: z.literal("set_blocked_email_domain"), domain: emailDomain, blocked: z.boolean(), reason }),
   // Gaming cleanup. Voided votes/outcomes stop counting everywhere (public counts, probation,
   // question status, the benchmark) but stay stored; reasons live in the audit log.
@@ -328,6 +331,26 @@ async function dispatch(actorId: string | null, action: AdminAction): Promise<Ac
         { action: "setting.set", targetType: "setting", targetId: action.key, reason: r, metadata: { value: action.value } },
         async () => {
           await writeSetting(action.key, action.value, by);
+          return { ok: true };
+        },
+      );
+    case "set_featured_case":
+      return adminWrite(
+        by,
+        {
+          action: action.question_id ? "featured_case.set" : "featured_case.clear",
+          targetType: "question",
+          targetId: action.question_id ?? undefined,
+          reason: action.reason,
+        },
+        async () => {
+          if (action.question_id) {
+            // Only a case the homepage can actually show: visible, indexable, asker-confirmed.
+            if (!(await featuredCaseFor(action.question_id))) {
+              return { ok: false, status: 409, message: "Only a visible, indexable question whose fix the asker confirmed can be featured." };
+            }
+          }
+          await setFeaturedCaseOverride(action.question_id, by);
           return { ok: true };
         },
       );

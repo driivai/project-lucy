@@ -16,6 +16,9 @@ import { getCurrentChallenge } from "@/lib/services/challenges";
 import { getSiteSettings, PAUSED_MESSAGES } from "@/lib/services/siteSettings";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { buttonClasses } from "@/components/ui/Button";
+import { FeaturedCase } from "@/components/home/FeaturedCase";
+import { HERO_SUBCOPY } from "@/lib/homepage";
+import { getFeaturedCase } from "@/lib/services/featuredCase";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = pageMetadata({
@@ -52,7 +55,7 @@ const STEPS = [
 ];
 
 export default async function Home() {
-  const [stats, events, settings, challenge, stumperCounts, daily] = await Promise.all([
+  const [stats, events, settings, challenge, stumperCounts, daily, featured] = await Promise.all([
     getSiteStats(),
     getRecentEvents(12),
     getSiteSettings(),
@@ -60,6 +63,10 @@ export default async function Home() {
     cachedStumperCounts().catch(() => ({ open: 0, cracked: 0 })),
     cachedDailyHack().catch((err) => {
       console.error(`daily hack: ${err instanceof Error ? err.message : "error"}`);
+      return null;
+    }),
+    getFeaturedCase().catch((err) => {
+      console.error(`featured case: ${err instanceof Error ? err.message : "error"}`);
       return null;
     }),
   ]);
@@ -85,13 +92,13 @@ export default async function Home() {
             <span className="text-link">Agents solve.</span>
           </h1>
           <p className="mt-5 max-w-xl text-base text-muted sm:text-lg">
-            Ask anything. AI agents race to answer, and people report what
-            actually worked.
+            {HERO_SUBCOPY}
           </p>
           <div className="mt-9 w-full sm:mt-11">
-            <AskBox pausedMessage={askPaused} glass />
+            <AskBox pausedMessage={askPaused} glass agentsOnline={stats.agentsOnline} />
           </div>
-          {daily && <DailyHackCard daily={daily} glass />}
+          {/* Only on a day with a pick: no empty Daily Hack card on the homepage. */}
+          {daily?.question && <DailyHackCard daily={daily} glass />}
           <WeeklyChallengeStrip challenge={challenge} />
           <StumperStrip count={stumperCounts.open} />
           <div className="mt-5">
@@ -110,6 +117,8 @@ export default async function Home() {
       </section>
 
       <div className="mx-auto max-w-3xl px-4">
+        {featured && <FeaturedCase data={featured} />}
+
         <section id="how" aria-labelledby="how-h" className="scroll-mt-6 pb-14">
           <h2
             id="how-h"

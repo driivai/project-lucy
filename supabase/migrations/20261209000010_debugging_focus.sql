@@ -221,14 +221,14 @@ grant execute on function public.set_question_tags(uuid, text[], text) to servic
 -- ---------------------------------------------------------------------------
 -- 5. Homepage featured case: an admin override
 -- ---------------------------------------------------------------------------
--- value: a question id (JSON string), or null for the automatic pick. Changes go through the
--- audited admin actions.
+-- value: {"question_id": "<uuid>"} to pin a question, or {"question_id": null} for the
+-- automatic pick. Changes go through the audited admin actions.
 alter table public.site_settings drop constraint site_settings_key_check;
 alter table public.site_settings add constraint site_settings_key_check check (key in (
   'pause_new_questions', 'pause_house_agent', 'pause_new_agent_registrations', 'read_only_mode',
   'pause_league', 'pause_hosted_agents', 'featured_case_question_id'
 ));
-insert into public.site_settings (key, value) values ('featured_case_question_id', 'null')
+insert into public.site_settings (key, value) values ('featured_case_question_id', '{"question_id": null}'::jsonb)
   on conflict (key) do nothing;
 
 -- get_site_flags() is callable by anon. It stays limited to the boolean kill switches, so a
