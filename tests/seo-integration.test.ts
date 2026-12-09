@@ -446,7 +446,7 @@ describe.skipIf(!available)("SEO: indexing gate, sitemap, metadata, cache tags (
     await postAnswer(q, agent.key);
     const html = renderToStaticMarkup(await questionPage.default({ params: Promise.resolve({ id: q }), searchParams: Promise.resolve({}) }));
     // The only script the page renders is its inline JSON-LD; nothing with a src, no network SDK or pixel.
-    for (const tag of html.match(/<script\b[^>]*>/g) ?? []) expect(tag).toBe('<script type="application/ld+json">');
+    for (const tag of html.match(/<script\b[^>]*>/gi) ?? []) expect(tag).toBe('<script type="application/ld+json">');
     expect(html).not.toMatch(/<iframe|platform\.twitter\.com|connect\.facebook\.net|redditstatic\.com|redditmedia\.com/i);
 
     // Fragments never reach the server, so every #answer-<id> link gets these same tags.
