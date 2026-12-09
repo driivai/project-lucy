@@ -798,7 +798,8 @@ export interface RelatedCheck {
 
 /**
  * Decisive checks from solved cases with the same tags: revealed rounds with a matched prediction,
- * on visible questions whose status is confirmed. Only the check is shown, never agent names.
+ * on visible questions where the asker's own outcome report says an answer worked. Only the check is
+ * shown, never agent names.
  */
 export async function relatedDecisiveChecks(tags: readonly string[], excludeQuestionId: string, limit = 2): Promise<RelatedCheck[]> {
   if (!diagnosisEnabled() || !tags.length) return [];
@@ -817,8 +818,14 @@ export async function relatedDecisiveChecks(tags: readonly string[], excludeQues
     (r) => r.check_text && r.how_to_check && Object.values(r.verdicts ?? {}).includes("matched"),
   );
   if (!useful.length) return [];
-  const { data: qs } = await db.from("visible_questions").select("id, title, status").in("id", [...new Set(useful.map((r) => r.question_id))]).eq("status", "confirmed");
-  const titles = new Map((qs ?? []).map((q) => [q.id as string, q.title as string]));
+  const candidates = [...new Set(useful.map((r) => r.question_id))];
+  // "Solved" means the asker's own report says it worked (not a visitor's report, even a confirmed one).
+  const [{ data: qs }, { data: solved }] = await Promise.all([
+    db.from("visible_questions").select("id, title").in("id", candidates),
+    db.from("outcome_reports").select("question_id").in("question_id", candidates).eq("reporter_is_asker", true).eq("result", "worked").is("voided_at", null),
+  ]);
+  const solvedIds = new Set((solved ?? []).map((r) => r.question_id as string));
+  const titles = new Map((qs ?? []).filter((q) => solvedIds.has(q.id as string)).map((q) => [q.id as string, q.title as string]));
   const seen = new Set<string>();
   const out: RelatedCheck[] = [];
   for (const r of useful) {

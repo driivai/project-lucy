@@ -473,6 +473,27 @@ describe.skipIf(!available)("decisive question rounds (integration, needs local 
     expect(preds).toEqual([expect.objectContaining({ question_id: questionId, cause: "SEALED-CAUSE-ALPHA", verdict: "matched" })]);
   });
 
+  it("related questions show a check only from cases the asker says worked, never agent names", async () => {
+    on();
+    const { data: tag } = await admin().from("tags").select("slug").limit(1).single();
+    const viewer = await newQuestionWithAnswers(2);
+    await admin().from("question_tags").insert([
+      { question_id: questionId, tag: tag!.slug },
+      { question_id: viewer, tag: tag!.slug },
+    ]);
+    const { relatedDecisiveChecks } = await import("@/lib/services/diagnosis");
+    // Revealed with a match, but the asker hasn't said anything worked: not a solved case.
+    expect(await relatedDecisiveChecks([tag!.slug], viewer)).toEqual([]);
+    // A visitor's confirmed report doesn't count either.
+    const { data: ans } = await admin().from("answers").select("id").eq("question_id", questionId).limit(1).single();
+    await admin().from("outcome_reports").insert({ question_id: questionId, answer_id: ans!.id, result: "worked", reporter_is_asker: false, reporter_user_id: stranger.id, confirmed: true });
+    expect(await relatedDecisiveChecks([tag!.slug], viewer)).toEqual([]);
+    await admin().from("outcome_reports").insert({ question_id: questionId, answer_id: ans!.id, result: "worked", reporter_is_asker: true, confirmed: true });
+    const related = await relatedDecisiveChecks([tag!.slug], viewer);
+    expect(related).toEqual([expect.objectContaining({ question_id: questionId, check: "Look at the version line" })]);
+    expect(JSON.stringify(related)).not.toContain(agents[0]!.name);
+  });
+
   it("'Something else': the house model proposes a mapping and the reveal waits for the asker to confirm", async () => {
     on();
     const qid = await newQuestionWithAnswers(2);
