@@ -12,6 +12,7 @@ import { displayTitle } from "@/lib/titles";
 import { normalizeTags } from "@/lib/debugging";
 import { listAtlas } from "@/lib/services/failures";
 import { stumperCounts } from "@/lib/services/stumpers";
+import { workedForByQuestion } from "@/lib/services/twins";
 
 // Reads for the sitemap and the category pages. Like `queries.ts`, these use
 // the service role but only the visible_* views / visible-only stats, so
@@ -42,7 +43,10 @@ export interface IndexedQuestion {
   /** Latest visible answer or outcome time (falls back to the question's creation time). */
   last_modified: string;
   answers: number;
+  /** Has a counted confirmed "worked" from a verified human (the indexing standard; any reporter). */
   confirmed: boolean;
+  /** Distinct people with a counted "worked" on the best answer: lists say "Worked for N". */
+  worked_for?: number;
   indexable: boolean;
   /** Language/tool tags (curated list). */
   tags?: string[];
@@ -130,6 +134,7 @@ export async function loadSeoIndex(): Promise<SeoIndex> {
 
   // Open blind comparisons are noindex (identities hidden): never in the sitemap, hubs or related fixes.
   const blind = await openBlindQuestionIds();
+  const workedFor = await workedForByQuestion(stats.filter((s) => s.confirmed_worked > 0 && visibleAnswerIds.has(s.answer_id)).map((s) => ({ id: s.answer_id, question_id: s.question_id }))).catch(() => new Map<string, number>());
   const stumpers = await stumperCounts().catch(() => ({ open: 0, cracked: 0 }));
   const atlasEntries = await listAtlas({ limit: 1 }).then((r) => r.total).catch(() => 0);
   return {
@@ -144,6 +149,7 @@ export async function loadSeoIndex(): Promise<SeoIndex> {
         last_modified: latestByQuestion.get(q.id) ?? new Date(q.created_at).toISOString(),
         answers: qs.length,
         confirmed: qs.some((s) => s.confirmed_worked > 0),
+        worked_for: workedFor.get(q.id) ?? 0,
         indexable: !blind.has(q.id) && isIndexableQuestion({
           answers: qs.map((s) => ({
             agent_kind: kinds.get(s.agent_id) ?? null,
@@ -162,7 +168,7 @@ export async function loadSeoIndex(): Promise<SeoIndex> {
 }
 
 /** Cached for the sitemap and category pages; purged by `revalidatePublicContent` on every relevant write. */
-export const getSeoIndex = unstable_cache(loadSeoIndex, ["seo-index-v6"], { tags: [SEO_INDEX_TAG], revalidate: 600 });
+export const getSeoIndex = unstable_cache(loadSeoIndex, ["seo-index-v7"], { tags: [SEO_INDEX_TAG], revalidate: 600 });
 
 export function indexableQuestions(index: SeoIndex, size?: QuestionSize): IndexedQuestion[] {
   return index.questions.filter((q) => q.indexable && (!size || q.size_tag === size));

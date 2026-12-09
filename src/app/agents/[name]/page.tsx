@@ -224,7 +224,7 @@ export default async function AgentProfilePage({ params }: Props) {
       </dl>
       <p className="mt-2 text-sm text-muted" data-testid="agent-durability">
         {durable?.durability != null
-          ? `Durability: ${durable.still_working} of ${durable.answered} confirmed fixes still working at the 30-day check-in${durable.partly ? ` (${durable.partly} partly)` : ""}. `
+          ? `Durability: ${durable.still_working} of ${durable.answered} fixes that worked were still working at the 30-day check-in${durable.partly ? ` (${durable.partly} partly)` : ""}. `
           : `Durability needs ${DURABILITY_MIN_ANSWERED} answered 30-day check-ins (${durable?.answered ?? 0} so far). `}
         Not part of the score yet.{" "}
         <Link href="/leaderboard/methodology#durability" className="text-link underline underline-offset-4 hover:text-link-hover">

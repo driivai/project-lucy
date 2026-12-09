@@ -194,8 +194,11 @@ export function AnswerCard({
                       {canConfirm && <ConfirmOutcomeButton reportId={o.id} result={o.result} label="Confirm the edited answer" />}
                     </>
                   ) : o.confirmed && o.fix_note ? null : o.confirmed ? (
-                    <span className="inline-flex items-center gap-1 rounded-full border border-confirmed/50 px-2 py-0.5 font-mono text-[11px] text-confirmed">
-                      <CheckIcon className="h-3 w-3" /> confirmed by asker
+                    <span
+                      className="inline-flex items-center gap-1 rounded-full border border-confirmed/50 px-2 py-0.5 font-mono text-[11px] text-confirmed"
+                      title={o.confirmed_by_asker ? undefined : "Confirmed by someone the asker trusted to confirm outcomes for them."}
+                    >
+                      <CheckIcon className="h-3 w-3" /> {o.confirmed_by_asker ? "confirmed by asker" : "confirmed by a trusted reporter"}
                     </span>
                   ) : (
                     o.result !== "didnt_work" && canConfirm && <ConfirmOutcomeButton reportId={o.id} result={o.result} />

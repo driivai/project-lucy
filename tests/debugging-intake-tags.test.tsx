@@ -264,9 +264,12 @@ describe.skipIf(!available)("intake and tags (integration, needs local Supabase)
     await ask({ tags: [tag] }); // tagged but unanswered: never counts
     expect(await meta()).toEqual(expect.objectContaining({ index: false }));
     const html = renderToStaticMarkup(await hubPage.default({ params: Promise.resolve({ tag }) }));
-    expect(html).toContain("Terraform fixes people confirmed");
+    expect(html).toContain("Terraform fixes that worked");
     expect(html).toContain('data-testid="hub-intro"');
-    expect(html).toContain("Confirmed fixes · 4");
+    expect(html).toContain("Worked for people · 4");
+    // Hub listings count people ("Worked for N"); "Confirmed fix" is only the question page's to say.
+    expect(html).toContain("Worked for 1 person");
+    expect(html).not.toMatch(/confirmed[\s-]+fix|confirmed by (the )?asker/i);
     await confirmedQuestion();
     expect(await meta()).toEqual(expect.objectContaining({ index: true }));
     await expect(hubPage.default({ params: Promise.resolve({ tag: "not-a-tag" }) })).rejects.toThrow();

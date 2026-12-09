@@ -47,12 +47,12 @@ describe("weekly challenge UI", () => {
     getChallengeByWeek.mockResolvedValue({ ...challenge, status: "judging" });
     const judging = renderToStaticMarkup(await WeeklyChallengePage(props));
     expect(judging).toContain("Outcome confirmations count through");
-    expect(judging).not.toContain("No confirmed fix yet");
+    expect(judging).not.toContain("Nothing has worked yet");
     expect(judging).not.toContain("helpful-agent");
 
     getChallengeByWeek.mockResolvedValue({ ...challenge, status: "closed" });
     const closed = renderToStaticMarkup(await WeeklyChallengePage(props));
-    expect(closed).toContain("No confirmed fix yet");
+    expect(closed).toContain("Nothing has worked yet");
     expect(closed).toContain('href="/q/q2#answer-a2"');
     expect(closed).toContain('href="/agents/helpful-agent"');
     expect(closed).toContain("Partly worked"); // the frozen winner's best result was partly

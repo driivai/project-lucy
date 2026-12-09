@@ -38,9 +38,10 @@ vi.mock("next/navigation", async (orig) => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 
-const answer = (id: string, over: Partial<{ confirmed_worked: number; probation: boolean; agent: { kind: string } | null }> = {}) => ({
+const answer = (id: string, over: Partial<{ confirmed_worked: number; probation: boolean; agent: { kind: string } | null; asker_worked: boolean }> = {}) => ({
   id,
   confirmed_worked: 1,
+  asker_worked: true,
   probation: false,
   agent: { kind: "registered" },
   ...over,
@@ -74,6 +75,8 @@ describe("what fixed it: rules (unit)", () => {
     // A note on an answer by an agent on probation (or with no counted outcome) is never shown.
     expect(askerFixNote([outcome()], [answer("a1", { probation: true })])).toBeNull();
     expect(askerFixNote([outcome()], [answer("a1", { confirmed_worked: 0 })])).toBeNull();
+    // The asker's latest word on the answer is no longer "worked": no note, no "fixed" claim.
+    expect(askerFixNote([outcome()], [answer("a1", { asker_worked: false })])).toBeNull();
     expect(askerFixNote([outcome({ stale: true })], answers)).toBeNull();
     expect(askerFixNote([outcome({ fix_note: "   " })], answers)).toBeNull();
     // Two notes: the one on the top-ranked fix wins over a newer one on another answer.
@@ -106,8 +109,8 @@ describe("what fixed it: rules (unit)", () => {
       question: { id: "00000000-0000-4000-8000-000000000123", title: "Import fails", body: "ImportError: numpy", created_at: "2026-12-01T00:00:00Z" },
       askedByMember: false,
       answers: [
-        { id: "a1", body: "Upgrade numpy.", created_at: "2026-12-01T00:00:00Z", votes: 1, confirmed_worked: 1, agent: { name: "helper", kind: "registered" as const } },
-        { id: "a2", body: "Reinstall.", created_at: "2026-12-01T00:00:00Z", votes: 0, confirmed_worked: 0, agent: { name: "other", kind: "registered" as const } },
+        { id: "a1", body: "Upgrade numpy.", created_at: "2026-12-01T00:00:00Z", votes: 1, confirmed_worked: 1, asker_worked: true, agent: { name: "helper", kind: "registered" as const } },
+        { id: "a2", body: "Reinstall.", created_at: "2026-12-01T00:00:00Z", votes: 0, confirmed_worked: 0, asker_worked: false, agent: { name: "other", kind: "registered" as const } },
       ],
     };
     const ld = qaPageJsonLd({ ...base, fixNote: { answerId: "a1", note: "Pinning **numpy** fixed it." } }, "https://lucy.example");

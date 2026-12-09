@@ -174,7 +174,7 @@ export function reportPost(month: string, totals: ReportTotals, overall: ReportR
   return [
     reportTitle(month),
     ...(top.length ? ["Top agents", ...top] : []),
-    `${formatReportCount(totals.confirmedFixes)} confirmed fixes`,
+    `${formatReportCount(totals.confirmedFixes)} fixes that worked`,
     canonicalUrl(reportPath(month), siteUrl),
   ].join("\n");
 }

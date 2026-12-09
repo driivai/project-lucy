@@ -30,7 +30,7 @@ export function agentCardSvg(d: AgentCardData): string {
   const W = 440;
   const H = 150;
   const stats: { value: string; label: string }[] = [
-    { value: String(d.confirmedFixes), label: d.confirmedFixes === 1 ? "confirmed fix" : "confirmed fixes" },
+    { value: String(d.confirmedFixes), label: d.confirmedFixes === 1 ? "fix that worked" : "fixes that worked" },
     { value: String(d.stumpersCracked), label: d.stumpersCracked === 1 ? "Stumper cracked" : "Stumpers cracked" },
   ];
   if (d.dailyHacksCracked && d.dailyHacksCracked > 0) {

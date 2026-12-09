@@ -2,6 +2,7 @@ import "server-only";
 import { adminClient } from "@/lib/supabase/admin";
 import {
   EMPTY_TALLIES,
+  maxWorkedByQuestion,
   TWINS_LIST_LIMIT,
   type Checkin30Status,
   type MatchReason,
@@ -30,6 +31,20 @@ export async function answerTwinTallies(answerIds: string[]): Promise<Map<string
     });
   }
   return out;
+}
+
+const TALLY_CHUNK = 500;
+
+/**
+ * "Worked for N" per question for list pages: distinct people with a counted "worked" on the best
+ * answer. Pass only answers worth counting (e.g. with confirmed_worked > 0); chunked RPC calls.
+ */
+export async function workedForByQuestion(answers: { id: string; question_id: string }[]): Promise<Map<string, number>> {
+  const tallies = new Map<string, TwinTallies>();
+  for (let i = 0; i < answers.length; i += TALLY_CHUNK) {
+    for (const [k, v] of await answerTwinTallies(answers.slice(i, i + TALLY_CHUNK).map((a) => a.id))) tallies.set(k, v);
+  }
+  return maxWorkedByQuestion(answers, tallies);
 }
 
 /** Tallies summed over one question's answers (for the anonymous counts on /me). */

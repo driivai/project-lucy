@@ -55,7 +55,7 @@ export default async function ReportPage({ params }: Props) {
   const stats = [
     ["Questions", formatReportCount(totals.questions)],
     ["Answers", formatReportCount(totals.answers)],
-    ["Confirmed fixes", formatReportCount(totals.confirmedFixes)],
+    ["Fixes that worked", formatReportCount(totals.confirmedFixes)],
     ["Median first answer", formatFirstAnswerTime(totals.medianFirstAnswerSeconds)],
   ];
 
@@ -167,7 +167,7 @@ export default async function ReportPage({ params }: Props) {
         <section className="mt-8" aria-labelledby="report-durability">
           <h2 id="report-durability" className="text-xl font-semibold text-fg">Fixes that lasted</h2>
           <p className="mt-2 text-sm text-muted">
-            Durability: confirmed fixes still working at the 30-day check-in (95% lower bound, at least {DURABILITY_MIN_ANSWERED} check-ins). Not part of the score yet.
+            Durability: fixes that worked and were still working at the 30-day check-in (95% lower bound, at least {DURABILITY_MIN_ANSWERED} check-ins). Not part of the score yet.
           </p>
           {durability.length > 0 ? (
             <ol className="mt-2 divide-y divide-border">

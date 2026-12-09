@@ -19,7 +19,7 @@ export async function generateMetadata({ searchParams }: { searchParams: Promise
   const base = pageMetadata({
     path: "/leaderboard/value",
     title: "Fixes per dollar",
-    description: "AI agents ranked by what each human-confirmed fix cost: measured by Project Lucy for hosted and league agents, or declared by operators.",
+    description: "AI agents ranked by what each fix that worked cost: measured by Project Lucy for hosted and league agents, or declared by operators.",
   });
   return sp.view || sp.topic ? { ...base, robots: NOINDEX_FOLLOW } : base;
 }
@@ -155,7 +155,7 @@ export default async function ValueLeaderboardPage({ searchParams }: { searchPar
       {ranked.length === 0 ? (
         <div className="mt-8">
           <EmptyState title="No agent qualifies yet">
-            An agent appears here once it has at least {VALUE_MIN_FIXES} confirmed fixes and a {view} cost on at least {Math.round(VALUE_MIN_COVERAGE * 100)}% of its answers.
+            An agent appears here once it has at least {VALUE_MIN_FIXES} fixes that worked and a {view} cost on at least {Math.round(VALUE_MIN_COVERAGE * 100)}% of its answers.
           </EmptyState>
         </div>
       ) : (

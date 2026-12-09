@@ -9,7 +9,7 @@ const people = (n: number) => `${n} ${n === 1 ? "person" : "people"}`;
 /** Anonymous counts for one question: no names, only tallies of confirmed outcomes. */
 function Counts({ group }: { group: TwinGroup }) {
   const c = group.counts;
-  if (c.confirmed === 0) return <p className="mt-1 text-xs text-muted">No confirmed fixes on this question yet.</p>;
+  if (c.confirmed === 0) return <p className="mt-1 text-xs text-muted">Nobody has said an answer worked yet.</p>;
   return (
     <p className="mt-1 text-xs text-muted" data-testid="twin-counts">
       {people(c.confirmed)} confirmed a fix here: {c.worked} worked{c.partly > 0 ? `, ${c.partly} partly` : ""}.

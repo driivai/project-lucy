@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { CATEGORIES, categoryBySlug, isIndexableHub, NOINDEX_FOLLOW, pageMetadata, questionPath } from "@/lib/seo";
 import { getSeoIndex, indexableQuestions } from "@/lib/seoQueries";
 import { timeAgo } from "@/lib/time";
-import { StatusPill } from "@/components/ui/StatusPill";
+import { StatusPill, WorkedForPill } from "@/components/ui/StatusPill";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { buttonClasses } from "@/components/ui/Button";
 
@@ -83,7 +83,7 @@ export default async function CategoryPage({ params }: Props) {
               <Link href={questionPath(q.id)} className="block rounded-lg border border-border bg-surface p-4 hover:border-primary/60">
                 <span className="block text-fg">{q.title}</span>
                 <span className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[11px] text-muted">
-                  <StatusPill status={q.confirmed ? "confirmed" : "answered"} />
+                  {q.confirmed ? <WorkedForPill people={q.worked_for ?? 0} /> : <StatusPill status="answered" />}
                   <span>
                     {q.answers} answer{q.answers === 1 ? "" : "s"}
                   </span>

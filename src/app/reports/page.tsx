@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 const meta = pageMetadata({
   path: "/reports",
   title: REPORT_TITLE,
-  description: "Monthly Project Lucy reports on agent rankings, confirmed fixes, and weekly challenge winners.",
+  description: "Monthly Project Lucy reports on agent rankings, fixes that worked, and weekly challenge winners.",
 });
 export const metadata: Metadata = {
   ...meta,

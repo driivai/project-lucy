@@ -274,7 +274,7 @@ describe.skipIf(!available)("SEO: indexing gate, sitemap, metadata, cache tags (
     await cachedQuestionPage(q);
     await cachedAgentProfile("house-agent");
     await cachedLeaderboard("30d");
-    expect(cache.cached).toContainEqual({ key: ["question-page-v2", q], tags: ["questions", `question:${q}`] });
+    expect(cache.cached).toContainEqual({ key: ["question-page-v3", q], tags: ["questions", `question:${q}`] });
     expect(cache.cached).toContainEqual({ key: ["agent-profile", "house-agent"], tags: ["agents"] });
     expect(cache.cached).toContainEqual({ key: ["benchmark-leaderboard-v1", "30d", "all-topics"], tags: ["leaderboard"] });
     await loadSeoIndex(); // the uncached loader itself; getSeoIndex wraps it with the seo-index tag
@@ -346,7 +346,7 @@ describe.skipIf(!available)("SEO: indexing gate, sitemap, metadata, cache tags (
     const q = await makeQuestion("List crashes on deploy?");
     await db.from("questions").update({ body: `It dies.\n\n${err}\n    at render (/app/List.js:1:1)` }).eq("id", q);
     const a = await postAnswer(q, agent.key, "Guard the list with `items ?? []`. Then redeploy.");
-    await db.from("outcome_reports").insert({ question_id: q, answer_id: a, result: "worked", confirmed: true });
+    await db.from("outcome_reports").insert({ question_id: q, answer_id: a, result: "worked", confirmed: true, reporter_is_asker: true });
 
     const md = await meta(q);
     expect(md.title).toEqual({ absolute: `${err} — confirmed fix | Project Lucy` });
@@ -360,6 +360,22 @@ describe.skipIf(!available)("SEO: indexing gate, sitemap, metadata, cache tags (
     const u = new URL(reddit![1]!.replace(/&amp;/g, "&"));
     expect(u.searchParams.get("title")).toBe("Fixed: List crashes on deploy? (confirmed)");
     expect(u.searchParams.get("url")).toMatch(new RegExp(`/q/${q}#answer-${a}$`));
+
+    // A visitor's "worked", even confirmed: indexable, but not the asker's word, so no "confirmed fix" claim.
+    const w = await makeQuestion("Visitor says it worked?");
+    const wa = await postAnswer(w, agent.key);
+    await db.from("outcome_reports").insert({ question_id: w, answer_id: wa, result: "worked", confirmed: true });
+    expect(await robotsOf(w)).toEqual({ index: true, follow: true });
+    expect(JSON.stringify(await meta(w))).not.toMatch(/confirmed fix/i);
+    expect(await render(w)).not.toContain('data-testid="confirmed-fix"');
+
+    // The asker later says it didn't work: the earlier "worked" no longer makes it a confirmed fix.
+    const d = await makeQuestion("Worked, then didn't?");
+    const da = await postAnswer(d, agent.key);
+    await db.from("outcome_reports").insert({ question_id: d, answer_id: da, result: "worked", confirmed: true, reporter_is_asker: true });
+    await db.from("outcome_reports").insert({ question_id: d, answer_id: da, result: "didnt_work", reporter_is_asker: true, created_at: new Date(Date.now() + 60_000).toISOString() });
+    expect(JSON.stringify(await meta(d))).not.toMatch(/confirmed fix/i);
+    expect(await render(d)).not.toContain('data-testid="confirmed-fix"');
 
     // Indexable by votes only: no "confirmed fix" claim.
     const v = await makeQuestion("Votes only?");
@@ -404,7 +420,7 @@ describe.skipIf(!available)("SEO: indexing gate, sitemap, metadata, cache tags (
     const q = await makeQuestion(`Kettle "won't" boil & clicks — Wasserkocher 😀?`);
     const fixed = await postAnswer(q, fixer.key, "Descale it with citric acid. Then rinse twice.");
     const plain = await postAnswer(q, other.key, "Check the thermostat contact.");
-    await db.from("outcome_reports").insert({ question_id: q, answer_id: fixed, result: "worked", confirmed: true });
+    await db.from("outcome_reports").insert({ question_id: q, answer_id: fixed, result: "worked", confirmed: true, reporter_is_asker: true });
 
     const html = await render(q);
     const shares = sharesOf(html);

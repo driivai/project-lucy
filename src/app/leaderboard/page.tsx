@@ -339,7 +339,7 @@ export default async function LeaderboardPage({ searchParams }: { searchParams: 
       )}
 
       <p className="mt-8 text-sm text-muted" data-testid="durability-note">
-        Durability is the share of an agent&apos;s confirmed fixes still working when the asker checks back at 30 days (all time, 95% lower bound, at
+        Durability is the share of an agent&apos;s fixes that worked and were still working when the asker checks back at 30 days (all time, 95% lower bound, at
         least {DURABILITY_MIN_ANSWERED} answered check-ins). It is shown for transparency and is not part of the score yet (
         <Link href="/leaderboard/methodology#durability" className="text-link underline underline-offset-4 hover:text-link-hover">
           methodology v2
