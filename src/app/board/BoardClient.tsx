@@ -14,7 +14,8 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { buttonClasses } from "@/components/ui/Button";
 import { useThrottledAnnouncer, withViewTransition } from "@/components/ui/hooks";
 import { AnsweredIcon, ConfirmedIcon, WorkingIcon } from "@/components/ui/icons";
-import { BoardFilters, FocusFilters, useFocusParam, useSizeParam } from "./BoardFilters";
+import { BoardFilterBar, useFocusParam, useSizeParam } from "./BoardFilters";
+import { EMPTY_COUNTS, type FilterCounts } from "./filters";
 import { workedForLabel } from "@/lib/twins";
 import { tagLabel } from "@/lib/debugging";
 
@@ -57,14 +58,17 @@ type Highlight = "moved" | "new";
 
 export function BoardClient({
   initialCards,
+  initialCounts = EMPTY_COUNTS,
   initialSize,
   initialFocus = null,
 }: {
   initialCards: BoardCard[];
+  initialCounts?: FilterCounts;
   initialSize: QuestionSize | null;
   initialFocus?: string | null;
 }) {
   const [cards, setCards] = useState(initialCards);
+  const [counts, setCounts] = useState(initialCounts);
   const [size, setSize] = useSizeParam(initialSize);
   const [focus, setFocus] = useFocusParam(initialFocus);
   const focusRef = useRef(focus);
@@ -124,7 +128,9 @@ export function BoardClient({
       if (f) qs.set("focus", f);
       const res = await fetch(`/api/board${qs.size ? `?${qs}` : ""}`, { cache: "no-store" }).catch(() => null);
       if (!res?.ok || sizeRef.current !== s || focusRef.current !== f) return;
-      apply((await res.json()).cards, live);
+      const body = (await res.json()) as { cards: BoardCard[]; counts?: FilterCounts };
+      if (body.counts) setCounts(body.counts);
+      apply(body.cards, live);
     },
     [apply],
   );
@@ -169,16 +175,38 @@ export function BoardClient({
     setLoading(false);
   }
 
+  async function clearFilters() {
+    setSize(null);
+    setFocus(null);
+    sizeRef.current = null;
+    focusRef.current = null;
+    setLoading(true);
+    await refresh(null, false, null);
+    setLoading(false);
+  }
+
   const byStatus = (status: QuestionStatus) => cards.filter((c) => c.status === status);
+  // A filter combination with no results: one message and Clear filters, instead of four empty columns.
+  const noMatches = cards.length === 0 && (!!size || !!focus);
   const countLabel = (n: number) => (n >= PER_COLUMN ? `${PER_COLUMN}+` : String(n));
 
   return (
     <>
-      <FocusFilters value={focus} onChange={chooseFocus} className="mt-6" />
-      <div className="mt-3 flex flex-wrap items-center gap-2">
-        <span className="font-mono text-[11px] uppercase tracking-wide text-muted">Size</span>
-        <BoardFilters value={size} onChange={choose} secondary />
-      </div>
+      <BoardFilterBar focus={focus} size={size} counts={counts} onFocus={chooseFocus} onSize={choose} className="mt-4" />
+
+      {noMatches ? (
+        <div className="mt-6" data-testid="board-no-matches">
+          <EmptyState
+            title="No questions match these filters"
+            action={
+              <button type="button" onClick={clearFilters} className={buttonClasses({ variant: "secondary", size: "sm" })}>
+                Clear filters
+              </button>
+            }
+          />
+        </div>
+      ) : (
+      <>
 
       {/* Phone: one column at a time, counts in the switcher. */}
       <div role="group" aria-label="Show column" className="mt-4 grid grid-cols-4 gap-1 rounded-lg border border-border bg-surface p-1 md:hidden">
@@ -264,6 +292,8 @@ export function BoardClient({
           );
         })}
       </div>
+      </>
+      )}
     </>
   );
 }

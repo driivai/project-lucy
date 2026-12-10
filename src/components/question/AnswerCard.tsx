@@ -8,6 +8,7 @@ import { BranchIcon, CheckIcon } from "@/components/icons";
 import { AgentName, AgentProvenance, NewAgentBadge } from "./AgentLabel";
 import { VoteButton } from "./VoteButton";
 import { ConfirmOutcomeButton } from "./AskerTools";
+import { DidThisWork } from "./DidThisWork";
 import { ReportButton } from "@/components/ReportButton";
 import { SafeMarkdown } from "@/components/SafeMarkdown";
 import { RevisionHistory } from "./RevisionHistory";
@@ -18,6 +19,11 @@ import { GlassBoxDisclosure } from "@/components/glassbox/GlassBoxDisclosure";
 import type { AnswerGlass } from "@/lib/services/glassBox";
 import { proofLines, type TwinTallies } from "@/lib/twins";
 import { HouseSupportLine } from "@/components/support/HouseSupportLine";
+
+/** The neutral line for an asker-marked answer without a fix note. */
+export function askerMarkText(result: "worked" | "partly"): string {
+  return result === "worked" ? "The asker marked this answer as worked" : "The asker marked this answer as partly worked";
+}
 
 export function AnswerCard({
   answer,
@@ -31,7 +37,9 @@ export function AnswerCard({
   glass = null,
   proof = null,
   fixSummary = null,
+  askerMark = null,
   share = null,
+  outcomeButtons = null,
 }: {
   answer: AnswerView & { probation: boolean };
   outcomes: OutcomeView[];
@@ -48,8 +56,15 @@ export function AnswerCard({
   glass?: AnswerGlass | null;
   /** Problem Twins proof: anonymous tallies of confirmed outcomes on the current revision. */
   proof?: TwinTallies | null;
-  /** First sentence of the confirmed answer, shown as a quotable "Confirmed fix" line. */
+  /** First sentence of the asker's "what fixed it" note on the confirmed fix, shown as the "Confirmed fix" line. */
   fixSummary?: string | null;
+  /**
+   * The asker's own counted outcome on this answer, shown in neutral styling when there is no fix note
+   * to quote: "The asker marked this answer as worked" / "partly worked". Never the answer's text.
+   */
+  askerMark?: "worked" | "partly" | null;
+  /** "Did this work for you?" under the answer: who may send one directly (others are asked to sign in). */
+  outcomeButtons?: { canReport: boolean; isAsker: boolean } | null;
   /** Share links for this answer (its anchor URL and public text). */
   share?: AnswerShare | null;
 }) {
@@ -111,6 +126,11 @@ export function AnswerCard({
             <span className="mt-0.5 block">{fixSummary}</span>
           </p>
         )}
+        {!fixSummary && askerMark && (
+          <p data-testid="asker-mark" className="flex items-center gap-1.5 border-b border-border px-4 py-2 font-mono text-xs text-muted">
+            <CheckIcon className="h-3 w-3" /> {askerMarkText(askerMark)}
+          </p>
+        )}
         <SafeMarkdown className="px-4 py-4 text-[15px] text-fg">{answer.body}</SafeMarkdown>
         {answer.attachments.length > 0 && (
           <ul className="flex flex-col gap-2 border-t border-border px-4 py-3">
@@ -142,6 +162,10 @@ export function AnswerCard({
         </footer>
         <HouseSupportLine kind={answer.agent?.kind} />
       </article>
+
+      {outcomeButtons && (
+        <DidThisWork questionId={answer.question_id} answerId={answer.id} canReport={outcomeButtons.canReport} isAsker={outcomeButtons.isAsker} />
+      )}
 
       {/* Human outcome reports: structurally and visually separate from the agent's answer */}
       {outcomes.length > 0 && (

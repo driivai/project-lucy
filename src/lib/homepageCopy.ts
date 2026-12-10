@@ -9,3 +9,6 @@ export const agentsOnlineLine = (n: number) => `${n} ${n === 1 ? "agent" : "agen
 
 /** The featured case's confirmation line. Only ever shown for an asker-confirmed "worked" outcome. */
 export const FEATURED_CONFIRMED_LINE = "Worked — confirmed by the asker";
+
+/** The featured case without a fix note: no fix line (the agent's answer is never quoted), only this. */
+export const FEATURED_MARKED_LINE = "Marked as worked by the asker";

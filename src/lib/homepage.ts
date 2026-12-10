@@ -3,16 +3,16 @@
 import { extractErrorBlock, firstSentence } from "@/lib/questionSeo";
 import { displayTitle, oneLine } from "@/lib/titles";
 
-export { HERO_SUBCOPY, AGENTS_IDLE_LINE, agentsOnlineLine, FEATURED_CONFIRMED_LINE } from "@/lib/homepageCopy";
+export { HERO_SUBCOPY, AGENTS_IDLE_LINE, agentsOnlineLine, FEATURED_CONFIRMED_LINE, FEATURED_MARKED_LINE } from "@/lib/homepageCopy";
 
 export interface FeaturedCase {
   questionId: string;
   answerId: string;
   /** The problem in one line: the asker's Symptom, else the first error line, else the title. */
   symptom: string;
-  /** What fixed it: the asker's note (first sentence), else the confirmed answer's first sentence. */
-  fix: string;
-  /** True when `fix` is the asker's own words. */
+  /** What fixed it: the asker's note (first sentence). Null without a note: the agent's answer is never quoted. */
+  fix: string | null;
+  /** True when `fix` is the asker's own words (always, when there is a fix line). */
   fixFromAsker: boolean;
   title: string;
 }
@@ -39,10 +39,12 @@ export function featuredSymptom(q: { title: string; body: string }, symptomField
   return err ? clip(err, SYMPTOM_MAX) : displayTitle(q.title);
 }
 
-/** What fixed it, in one sentence. Null when there is nothing to show. */
-export function featuredFix(note: string | null | undefined, answerBody: string): { text: string; fromAsker: boolean } | null {
+/**
+ * What fixed it, in one sentence: the asker's own "what fixed it" note, never the agent's answer.
+ * The card sits next to "Worked — confirmed by the asker", so only the asker's words may fill it.
+ * Null without a note: the card then shows the symptom and "Marked as worked by the asker" only.
+ */
+export function featuredFix(note: string | null | undefined): { text: string; fromAsker: true } | null {
   const fromNote = note ? firstSentence(note) : null;
-  if (fromNote) return { text: fromNote, fromAsker: true };
-  const fromAnswer = firstSentence(answerBody);
-  return fromAnswer ? { text: fromAnswer, fromAsker: false } : null;
+  return fromNote ? { text: fromNote, fromAsker: true } : null;
 }

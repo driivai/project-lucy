@@ -35,7 +35,7 @@ export function ReportButton({ targetType, targetId }: { targetType: "question" 
         aria-controls={`${ids}-form`}
         className="inline-flex min-h-11 items-center rounded px-2 font-mono text-xs text-muted hover:text-danger"
       >
-        Report
+        Flag this content
       </button>
       {open && (
         <form
@@ -60,7 +60,7 @@ export function ReportButton({ targetType, targetId }: { targetType: "question" 
           }}
         >
           <fieldset>
-            <legend className="mb-1 font-mono text-xs uppercase tracking-wide text-muted">Why are you reporting this {targetType}?</legend>
+            <legend className="mb-1 font-mono text-xs uppercase tracking-wide text-muted">Why are you flagging this {targetType === "failure_note" ? "note" : targetType}?</legend>
             {REASONS.map((r) => (
               <label key={r.value} className="flex min-h-11 cursor-pointer items-center gap-2 text-sm">
                 <input type="radio" name={`${ids}-reason`} checked={reason === r.value} onChange={() => setReason(r.value)} className="h-4 w-4 accent-primary" />
@@ -85,7 +85,7 @@ export function ReportButton({ targetType, targetId }: { targetType: "question" 
               disabled={state === "busy"}
               className="inline-flex min-h-11 items-center rounded border border-danger/60 px-3 font-mono text-xs text-danger hover:bg-danger/10 disabled:opacity-60"
             >
-              {state === "busy" ? "Sending…" : "Send report"}
+              {state === "busy" ? "Sending…" : "Flag it"}
             </button>
             <button type="button" onClick={() => setOpen(false)} className="inline-flex min-h-11 items-center px-2 font-mono text-xs text-muted hover:text-fg">
               Cancel

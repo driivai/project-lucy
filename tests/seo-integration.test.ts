@@ -274,7 +274,7 @@ describe.skipIf(!available)("SEO: indexing gate, sitemap, metadata, cache tags (
     await cachedQuestionPage(q);
     await cachedAgentProfile("house-agent");
     await cachedLeaderboard("30d");
-    expect(cache.cached).toContainEqual({ key: ["question-page-v3", q], tags: ["questions", `question:${q}`] });
+    expect(cache.cached).toContainEqual({ key: ["question-page-v4", q], tags: ["questions", `question:${q}`] });
     expect(cache.cached).toContainEqual({ key: ["agent-profile", "house-agent"], tags: ["agents"] });
     expect(cache.cached).toContainEqual({ key: ["benchmark-leaderboard-v1", "30d", "all-topics"], tags: ["leaderboard"] });
     await loadSeoIndex(); // the uncached loader itself; getSeoIndex wraps it with the seo-index tag
@@ -350,11 +350,22 @@ describe.skipIf(!available)("SEO: indexing gate, sitemap, metadata, cache tags (
 
     const md = await meta(q);
     expect(md.title).toEqual({ absolute: `${err} — confirmed fix | Project Lucy` });
-    expect(md.description).toMatch(/^Confirmed fix: Guard the list with items \?\? \[\]/);
+    // No fix note: the description never quotes the agent's answer as confirmed.
+    expect(md.description).toBe("List crashes on deploy — the asker marked an answer as worked on Project Lucy.");
     expect(md.description!.length).toBeLessThanOrEqual(155);
     const html = await render(q);
     expect(html).toContain('data-testid="error-block"');
-    expect(html).toContain('data-testid="confirmed-fix"');
+    // No note: a neutral "The asker marked this answer as worked" line, not the green "Confirmed fix" quote.
+    expect(html).not.toContain('data-testid="confirmed-fix"');
+    expect(html).toContain('data-testid="asker-mark"');
+    expect(html).toContain("The asker marked this answer as worked");
+    // With the asker's note, the green line quotes the note, never the answer.
+    await db.from("outcome_reports").update({ fix_note: "Defaulting items to an empty array fixed it." }).eq("answer_id", a).eq("reporter_is_asker", true);
+    const noted = await render(q);
+    const line = /data-testid="confirmed-fix"[\s\S]*?<\/p>/.exec(noted)?.[0] ?? "";
+    expect(line).toContain("Defaulting items to an empty array fixed it.");
+    expect(line).not.toContain("Guard the list");
+    expect((await meta(q)).description).toMatch(/^Confirmed fix: Defaulting items to an empty array fixed it( — worked for 1 person)?\.$/);
     const reddit = /<a href="(https:\/\/www\.reddit\.com\/submit\?[^"]+)"[^>]*>/.exec(html);
     expect(reddit).not.toBeNull();
     const u = new URL(reddit![1]!.replace(/&amp;/g, "&"));

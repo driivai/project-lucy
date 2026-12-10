@@ -12,7 +12,7 @@ import { mentionsSelfHarm } from "@/lib/crisis";
 import { publicEnv } from "@/lib/env";
 import { qaPageJsonLd } from "@/lib/jsonld";
 import { canonicalUrl, isIndexableQuestion, NOINDEX_FOLLOW, pageMetadata, questionDescription, questionPath, toIndexabilityAnswers } from "@/lib/seo";
-import { confirmedAnswerOf, extractErrorBlock, firstSentence, pickRelatedFixes, questionSeoDescription, questionSeoTitle } from "@/lib/questionSeo";
+import { confirmedAnswerOf, extractErrorBlock, pickRelatedFixes, questionSeoDescription, questionSeoTitle } from "@/lib/questionSeo";
 import { answerShare, isConfirmedFix } from "@/lib/answerShare";
 import { getRelatedFixes, getRelatedFixesByTags } from "@/lib/seoQueries";
 import { errorSourceText, INTAKE_FIELDS, tagLabel, tagPath, TAGS } from "@/lib/debugging";
@@ -71,6 +71,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     seo = questionSeoTitle({ title: question.title, body: errorSourceText(question.body, data.debug?.symptom) }, !!fix);
     const twin = fix ? await cachedQuestionTwinProof(id, [fix.id]).catch(() => null) : null;
     description = questionSeoDescription({
+      title: question.title,
       body: question.body,
       topAnswerBody: answers[0]?.body,
       confirmedAnswerBody: fix?.body ?? null,
@@ -162,7 +163,8 @@ export default async function QuestionPage({ params, searchParams }: Props) {
   const fix = confirmedAnswerOf(answers);
   // "What fixed it": the asker's note, only on an answer that still counts as a confirmed fix.
   const askerNote = askerFixNote(outcomes, answers);
-  const fixSummary = fix ? ((askerNote?.answerId === fix.id ? fixNoteSummary(askerNote.note) : null) ?? firstSentence(fix.body)) : null;
+  // The "Confirmed fix" line quotes only the asker's note, never the agent's answer text.
+  const fixSummary = fix && askerNote?.answerId === fix.id ? fixNoteSummary(askerNote.note) : null;
   // The asker's own confirmed "Worked" report that has no note yet (the "add a note" prompt).
   const askerWorkedReport = asker.isAsker && !askerNote ? ([...outcomes].reverse().find((o) => o.reporter_is_asker && canCarryFixNote(o)) ?? null) : null;
   // The error block reads the asker's Symptom field first, then the body.
@@ -481,6 +483,8 @@ export default async function QuestionPage({ params, searchParams }: Props) {
                   glass={glass[a.id] ?? null}
                   proof={twinProof.tallies[a.id] ?? null}
                   fixSummary={fix && fix.id === a.id ? fixSummary : null}
+                  askerMark={a.asker_result}
+                  outcomeButtons={{ canReport, isAsker: asker.isAsker }}
                   share={answerShares[a.id]}
                 />
               ))}
