@@ -444,6 +444,9 @@ describe.skipIf(!available)("admin console (integration, needs local Supabase)",
       { action: "moltbook_resume", reason: "sabotage" },
       { action: "daily_skip", reason: "sabotage" },
       { action: "house_retry", question_id: q, reason: "sabotage" },
+      { action: "diagnosis_close", question_id: q, reason: "sabotage" },
+      { action: "diagnosis_pick", question_id: q, hypothesis_id: randomUUID(), reason: "sabotage" },
+      { action: "diagnosis_reveal", question_id: q, reason: "sabotage" },
     ].map((a) => adminActionSchema.parse(a));
     expect(actions.length).toBe(adminActionSchema.options.length); // covers every action
     for (const a of actions) {

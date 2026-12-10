@@ -6,6 +6,7 @@ import { normalizeEmailDomain } from "@/lib/disposableDomains";
 import { SENSITIVE_TOPICS } from "@/lib/moderation-rules";
 import { isReportMonth, REPORT_INTRO_MAX } from "@/lib/monthlyReports";
 import { revalidateHandleSurfaces, revalidatePublicContent, revalidateQuestionPage } from "@/lib/revalidate";
+import { adminCloseCollection, adminOverridePick, adminRevealRound } from "@/lib/services/diagnosis";
 import { adminWrite, recordAuditResult, type ActionResult } from "@/lib/services/audit";
 import { redactAndRestore, runRedactionBackfill, runRetentionNow, setRetentionPolicy } from "@/lib/services/privacy";
 import { closeChallenge, createChallenge, publishChallenge, updateChallenge } from "@/lib/services/challenges";
@@ -96,6 +97,18 @@ export const adminActionSchema = z.discriminatedUnion("action", [
     reason: optionalReason,
   }),
   z.object({ action: z.literal("blind_reveal"), question_id: z.string().uuid(), reason: optionalReason }),
+  // Decisive Question rounds (DIAGNOSIS_ROUNDS_ENABLED): stop collecting and pick now, override the
+  // picked check, or reveal before the asker answers.
+  z.object({ action: z.literal("diagnosis_close"), question_id: z.string().uuid(), reason: optionalReason }),
+  z.object({
+    action: z.literal("diagnosis_pick"),
+    question_id: z.string().uuid(),
+    hypothesis_id: z.string().uuid(),
+    check_text: z.string().trim().max(400).optional(),
+    how_to_check: z.string().trim().max(600).optional(),
+    reason: optionalReason,
+  }),
+  z.object({ action: z.literal("diagnosis_reveal"), question_id: z.string().uuid(), reason: optionalReason }),
   z.object({ action: z.literal("set_blocked_email_domain"), domain: emailDomain, blocked: z.boolean(), reason }),
   // Gaming cleanup. Voided votes/outcomes stop counting everywhere (public counts, probation,
   // question status, the benchmark) but stay stored; reasons live in the audit log.
@@ -380,6 +393,25 @@ async function dispatch(actorId: string | null, action: AdminAction): Promise<Ac
       return adminWrite(by, { action: "blind.reveal", targetType: "question", targetId: action.question_id, reason: action.reason }, () =>
         revealBlindComparison(action.question_id),
       );
+    case "diagnosis_close":
+      return adminWrite(by, { action: "diagnosis.close", targetType: "question", targetId: action.question_id, reason: action.reason }, async () => {
+        const r = await adminCloseCollection(action.question_id);
+        return r.ok ? { ok: true, data: { status: r.status } } : { ok: false, status: r.status, message: r.message };
+      });
+    case "diagnosis_pick":
+      return adminWrite(
+        by,
+        { action: "diagnosis.pick", targetType: "question", targetId: action.question_id, reason: action.reason, metadata: { hypothesis_id: action.hypothesis_id } },
+        async () => {
+          const r = await adminOverridePick({ questionId: action.question_id, hypothesisId: action.hypothesis_id, checkText: action.check_text, howToCheck: action.how_to_check });
+          return r.ok ? { ok: true } : { ok: false, status: r.status, message: r.message };
+        },
+      );
+    case "diagnosis_reveal":
+      return adminWrite(by, { action: "diagnosis.reveal", targetType: "question", targetId: action.question_id, reason: action.reason }, async () => {
+        const r = await adminRevealRound(action.question_id);
+        return r.ok ? { ok: true } : { ok: false, status: r.status, message: r.message };
+      });
     case "set_blocked_email_domain":
       return adminWrite(
         by,

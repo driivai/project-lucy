@@ -1216,6 +1216,75 @@ describe.skipIf(!available)("row level security (integration, needs local Supaba
     expect((await anon().rpc("blind_question_open" as never, { p_question_id: randomUUID() } as never)).error).not.toBeNull();
   });
 
+  it("decisive question tables (20261210000010): RLS on, no browser privileges, sealed, immutable", async () => {
+    const { Client } = await import("pg");
+    const pg = new Client({ connectionString: process.env.TEST_DATABASE_URL || "postgresql://postgres:postgres@127.0.0.1:54322/postgres" });
+    await pg.connect();
+    try {
+      const tables = ["diagnosis_hypotheses", "diagnosis_observations", "diagnosis_rounds"];
+      const { rows } = await pg.query<{ rel: string; rls: boolean; browser: boolean; svc: boolean; svc_update: boolean; svc_delete: boolean }>(
+        `select c.relname as rel, c.relrowsecurity as rls,
+                exists (select 1 from (values ('anon'), ('authenticated')) r(role), unnest(array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER']) p(priv)
+                        where has_table_privilege(r.role, c.oid, p.priv)) as browser,
+                has_table_privilege('service_role', c.oid, 'SELECT') as svc,
+                has_table_privilege('service_role', c.oid, 'UPDATE') as svc_update,
+                has_table_privilege('service_role', c.oid, 'DELETE') as svc_delete
+         from pg_class c where c.relnamespace = 'public'::regnamespace and c.relname = any($1) order by 1`,
+        [tables],
+      );
+      expect(rows.map((r) => r.rel)).toEqual(tables);
+      for (const r of rows) expect({ rel: r.rel, rls: r.rls, browser: r.browser, svc: r.svc, svc_delete: r.svc_delete }).toEqual({ rel: r.rel, rls: true, browser: false, svc: true, svc_delete: false });
+      // Hypotheses: no UPDATE grant even for the service role (immutable once submitted).
+      expect(rows.find((r) => r.rel === "diagnosis_hypotheses")!.svc_update).toBe(false);
+      // No column of these tables is granted to a browser role.
+      const cols = await pg.query<{ n: number }>(
+        `select count(*)::int as n from pg_attribute a join pg_class c on c.oid = a.attrelid
+         where c.relnamespace = 'public'::regnamespace and c.relname = any($1) and a.attnum > 0
+           and (has_column_privilege('anon', c.oid, a.attnum, 'select') or has_column_privilege('authenticated', c.oid, a.attnum, 'select'))`,
+        [tables],
+      );
+      expect(cols.rows[0]!.n).toBe(0);
+      // Restrictive sealing and no-write policies exist for browser roles (the second lock).
+      const pols = await pg.query<{ tablename: string; policyname: string; permissive: string }>(
+        `select tablename, policyname, permissive from pg_policies where schemaname = 'public' and tablename = any($1)`,
+        [tables],
+      );
+      for (const t of tables) {
+        const mine = pols.rows.filter((p) => p.tablename === t);
+        expect(mine.every((p) => p.permissive === "RESTRICTIVE"), t).toBe(true);
+        expect(mine.map((p) => p.policyname).sort(), t).toEqual(
+          [`${t}_sealed`, `${t}_no_browser_delete`, `${t}_no_browser_insert`, `${t}_no_browser_update`].sort(),
+        );
+      }
+      // Functions: service role only, except the sealing helper in the unexposed private schema.
+      const fns = await pg.query<{ fn: string; anon: boolean; auth: boolean; svc: boolean }>(
+        `select p.oid::regprocedure::text as fn, has_function_privilege('anon', p.oid, 'execute') as anon,
+                has_function_privilege('authenticated', p.oid, 'execute') as auth, has_function_privilege('service_role', p.oid, 'execute') as svc
+         from pg_proc p where p.proname in ('diagnosis_submit_hypothesis', 'diagnosis_agent_tallies', 'diagnosis_round_revealed', 'tg_diagnosis_hypotheses_immutable')`,
+      );
+      const byName = Object.fromEntries(fns.rows.map((f) => [f.fn.replace(/\(.*$/, ""), f]));
+      for (const name of ["diagnosis_submit_hypothesis", "diagnosis_agent_tallies"]) expect(byName[name], name).toMatchObject({ anon: false, auth: false, svc: true });
+      expect(byName["private.tg_diagnosis_hypotheses_immutable"]).toMatchObject({ anon: false, auth: false });
+      expect(byName["private.diagnosis_round_revealed"]).toMatchObject({ anon: true, auth: true });
+      // None of the tables is broadcast over Realtime.
+      const rt = await pg.query<{ n: number }>(`select count(*)::int as n from pg_publication_tables where tablename = any($1)`, [tables]);
+      expect(rt.rows[0]!.n).toBe(0);
+    } finally {
+      await pg.end();
+    }
+    // Through the API, browsers can neither read nor write, nor call the functions.
+    const { client } = await signedInUser();
+    for (const c of [anon(), client]) {
+      for (const t of ["diagnosis_rounds", "diagnosis_hypotheses", "diagnosis_observations"]) {
+        expect((await c.from(t).select("id").limit(1)).error, t).not.toBeNull();
+        expect((await c.from(t).insert({ question_id: questionId } as never)).error, t).not.toBeNull();
+      }
+      expect((await c.rpc("diagnosis_agent_tallies" as never, {} as never)).error).not.toBeNull();
+      expect((await c.rpc("diagnosis_submit_hypothesis" as never, { p_round_id: randomUUID() } as never)).error).not.toBeNull();
+      expect((await c.rpc("diagnosis_round_revealed" as never, { p_round_id: randomUUID() } as never)).error).not.toBeNull();
+    }
+  });
+
   it("only allowlisted functions in schema public are executable by anon or authenticated", async () => {
     // Every other function (SECURITY DEFINER or not) must be service-role only. Adding a function
     // to this list is a security decision: it becomes callable by anyone via /rest/v1/rpc.

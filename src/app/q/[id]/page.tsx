@@ -44,6 +44,10 @@ import { readAskerTokenHash } from "@/lib/asker";
 import { BLIND_BADGE, blindExplainer } from "@/lib/blind";
 import { blindOrder, getBlindComparison } from "@/lib/services/blind";
 import { BlindAnswers } from "@/components/question/BlindAnswers";
+import { callerIsAdmin } from "@/lib/adminAuth";
+import { DIAGNOSIS_COPY } from "@/lib/diagnosis";
+import { diagnosisViewForPage, relatedDecisiveChecks, revealedCheckForSeo } from "@/lib/services/diagnosis";
+import { DecisiveCheckBox, DiagnosisAskerCard, DiagnosisOpenNotice, DiagnosisStartButton } from "@/components/question/DecisiveCheck";
 
 // Dynamic (per-request CSP nonce). Public question data comes from the tagged
 // data cache (cachedQuestionPage); per-visitor bits below (asker, confirm
@@ -70,8 +74,10 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     // The Symptom field leads the error-string search (the error-led title).
     seo = questionSeoTitle({ title: question.title, body: errorSourceText(question.body, data.debug?.symptom) }, !!fix);
     const twin = fix ? await cachedQuestionTwinProof(id, [fix.id]).catch(() => null) : null;
+    const decisive = await revealedCheckForSeo(id).catch(() => null);
     description = questionSeoDescription({
       title: question.title,
+      decisiveCheck: decisive,
       body: question.body,
       topAnswerBody: answers[0]?.body,
       confirmedAnswerBody: fix?.body ?? null,
@@ -122,6 +128,13 @@ export default async function QuestionPage({ params, searchParams }: Props) {
           ([...outcomes].reverse().find((o) => o.answer_id === item.id && o.reporter_is_asker && !o.voided_at)?.result as "worked" | "partly" | "didnt_work" | undefined) ?? null,
       }))
     : [];
+  // Decisive Question round (null while DIAGNOSIS_ROUNDS_ENABLED is off). Sealed content never
+  // reaches this page before the reveal: the public gets a count, the asker the unattributed check.
+  const diagnosis = blindOpen
+    ? null
+    : await diagnosisViewForPage(question.id, { isAsker: asker.isAsker, isAdmin: await callerIsAdmin().catch(() => false) }, answers).catch(() => null);
+  const ruledOutAgents = new Set(diagnosis?.kind === "revealed" ? diagnosis.ruledOutAgentIds : []);
+  const relatedChecks = diagnosis && tags.length ? await relatedDecisiveChecks(tags, question.id).catch(() => []) : [];
   // The asker's own open "did it stay fixed?" check-ins (shown on their answers; reading prompts nothing).
   const checkins = asker.isAsker ? await openCheckinsForQuestion(question.id).catch(() => []) : [];
   const stumper = game.stumper.kind === "stumper" ? game.stumper.stumper : null;
@@ -450,6 +463,38 @@ export default async function QuestionPage({ params, searchParams }: Props) {
             </div>
           )}
 
+          {diagnosis?.kind === "none" && diagnosis.canStart && <DiagnosisStartButton questionId={question.id} />}
+          {diagnosis?.kind === "open" &&
+            (diagnosis.asker ? (
+              <DiagnosisAskerCard
+                questionId={question.id}
+                check={diagnosis.asker.check}
+                howToCheck={diagnosis.asker.how_to_check}
+                options={diagnosis.asker.options}
+                skipped={diagnosis.asker.skipped}
+                pendingMapping={diagnosis.asker.pendingMapping}
+              />
+            ) : (
+              <DiagnosisOpenNotice count={diagnosis.count} status={diagnosis.status} />
+            ))}
+          {diagnosis?.kind === "closed" && asker.isAsker && (
+            <p data-testid="diagnosis-closed" className="mt-4 rounded-lg border border-border bg-surface px-4 py-3 text-sm text-muted">
+              {diagnosis.status === "no_decisive_check" ? DIAGNOSIS_COPY.noDecisive : DIAGNOSIS_COPY.expired}
+            </p>
+          )}
+          {diagnosis?.kind === "revealed" && (
+            <DecisiveCheckBox
+              questionId={question.id}
+              check={diagnosis.check}
+              howToCheck={diagnosis.how_to_check}
+              observed={diagnosis.observed}
+              observedFreeText={diagnosis.observedFreeText}
+              stillFits={diagnosis.stillFits}
+              hypotheses={diagnosis.hypotheses}
+              askSkippedFix={diagnosis.askSkippedFix}
+            />
+          )}
+
           {blindOpen ? (
           <section aria-labelledby="answers-h" className="mt-8">
             <h2 id="answers-h" className="mb-1 font-mono text-xs uppercase tracking-wider text-muted">
@@ -486,6 +531,7 @@ export default async function QuestionPage({ params, searchParams }: Props) {
                   askerMark={a.asker_result}
                   outcomeButtons={{ canReport, isAsker: asker.isAsker }}
                   share={answerShares[a.id]}
+                  ruledOut={ruledOutAgents.has(a.agent_id)}
                 />
               ))}
               {answers.length === 0 && working.length === 0 && (
@@ -516,6 +562,25 @@ export default async function QuestionPage({ params, searchParams }: Props) {
                   <li key={r.id}>
                     <Link href={questionPath(r.id)} className="block rounded-lg border border-border bg-surface p-3 text-fg hover:border-primary/60">
                       {r.title}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          {relatedChecks.length > 0 && (
+            <section aria-labelledby="related-checks-h" className="mt-8" data-testid="related-decisive-checks">
+              <h2 id="related-checks-h" className="mb-3 font-mono text-xs uppercase tracking-wider text-muted">
+                {DIAGNOSIS_COPY.relatedTitle}
+              </h2>
+              <ul className="flex flex-col gap-2">
+                {relatedChecks.map((r) => (
+                  <li key={r.question_id} className="rounded-lg border border-border bg-surface p-3 text-sm">
+                    <p className="whitespace-pre-line break-words text-fg">{r.check}</p>
+                    <p className="mt-0.5 whitespace-pre-line break-words text-muted">{r.how_to_check}</p>
+                    <Link href={questionPath(r.question_id)} className="mt-1 inline-flex min-h-8 items-center font-mono text-xs text-link underline underline-offset-4 hover:text-link-hover">
+                      {r.question_title}
                     </Link>
                   </li>
                 ))}

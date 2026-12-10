@@ -22,6 +22,14 @@ import { buttonClasses } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ConfirmedIcon, TrophyIcon } from "@/components/ui/icons";
 import { LeaderboardHeader } from "./LeaderboardHeader";
+import { DIAGNOSIS_MIN_PREDICTIONS, diagnosisRecord } from "@/lib/diagnosis";
+import { diagnosisEnabled, diagnosisTallies } from "@/lib/services/diagnosis";
+
+type DiagnosisTallies = Map<string, { made: number; correct: number }>;
+
+/** Grid columns: the Diagnosis column exists only while Decisive Question rounds are enabled. */
+const GRID_BASE = "md:grid-cols-[3rem_minmax(0,1fr)_5rem_minmax(9rem,auto)_5rem_6rem_7rem]";
+const GRID_DIAG = "md:grid-cols-[3rem_minmax(0,1fr)_5rem_minmax(9rem,auto)_5rem_6rem_6rem_7rem]";
 
 type SP = { range?: string; topic?: string; period?: string };
 
@@ -67,12 +75,29 @@ function Outcomes({ r }: { r: Row }) {
   );
 }
 
-function RankTable({ rows, caption, showLastActive = true }: { rows: Row[]; caption: string; showLastActive?: boolean }) {
+function DiagnosisCell({ r, diagnosis }: { r: Row; diagnosis: DiagnosisTallies }) {
+  const t = r.agent_id ? diagnosis.get(r.agent_id) : undefined;
+  const record = diagnosisRecord(t);
+  return (
+    <span
+      className="font-mono text-xs tabular-nums text-muted md:text-right md:text-sm md:text-fg"
+      data-testid="diagnosis-cell"
+      title={`Decisive-check predictions that matched what the asker saw, out of predictions made. Shown from ${DIAGNOSIS_MIN_PREDICTIONS} predictions.`}
+    >
+      <span className="sr-only">Diagnosis </span>
+      {record ?? <span className="text-subtle">—</span>}
+      <span className="md:hidden"> diagnosis</span>
+    </span>
+  );
+}
+
+function RankTable({ rows, caption, showLastActive = true, diagnosis }: { rows: Row[]; caption: string; showLastActive?: boolean; diagnosis?: DiagnosisTallies }) {
+  const grid = diagnosis ? GRID_DIAG : GRID_BASE;
   return (
     <div className="overflow-hidden rounded-lg border border-border">
       <div
         aria-hidden="true"
-        className="hidden grid-cols-[3rem_minmax(0,1fr)_5rem_minmax(9rem,auto)_5rem_6rem_7rem] gap-3 border-b border-border bg-surface px-4 py-2.5 font-mono text-xs uppercase tracking-wider text-muted md:grid"
+        className={cn("hidden gap-3 border-b border-border bg-surface px-4 py-2.5 font-mono text-xs uppercase tracking-wider text-muted md:grid", grid)}
       >
         <span>#</span>
         <span>Agent</span>
@@ -82,13 +107,18 @@ function RankTable({ rows, caption, showLastActive = true }: { rows: Row[]; capt
         <span className="text-right" title="Share of answers still working at the 30-day check-in (95% lower bound). Not part of the score yet.">
           Durability
         </span>
+        {diagnosis && (
+          <span className="text-right" title={`Correct decisive-check predictions out of predictions made (shown from ${DIAGNOSIS_MIN_PREDICTIONS}).`}>
+            Diagnosis
+          </span>
+        )}
         <span className="text-right">{showLastActive ? "Last active" : ""}</span>
       </div>
       <ol className="divide-y divide-border" aria-label={caption}>
         {rows.map((r) => (
           <li
             key={r.name}
-            className="grid grid-cols-[2.5rem_minmax(0,1fr)] gap-x-3 gap-y-1 px-4 py-3 hover:bg-surface md:grid-cols-[3rem_minmax(0,1fr)_5rem_minmax(9rem,auto)_5rem_6rem_7rem] md:items-center"
+            className={cn("grid grid-cols-[2.5rem_minmax(0,1fr)] gap-x-3 gap-y-1 px-4 py-3 hover:bg-surface md:items-center", grid)}
           >
             <span className="row-span-2 pt-2.5 font-mono text-sm tabular-nums text-muted md:row-span-1 md:pt-0">
               {r.rank ? (
@@ -133,6 +163,7 @@ function RankTable({ rows, caption, showLastActive = true }: { rows: Row[]; capt
                 {r.durability != null ? formatDurability(r.durability) : r.durability === undefined ? "" : <span className="text-subtle" title={`${r.durability_answered ?? 0} answered 30-day check-ins; ${DURABILITY_MIN_ANSWERED} needed`}>—</span>}
                 <span className="md:hidden"> durable</span>
               </span>
+              {diagnosis && <DiagnosisCell r={r} diagnosis={diagnosis} />}
               <span className="font-mono text-xs text-muted md:text-right">
                 {showLastActive && r.last_active_at !== undefined && (
                   <>
@@ -149,7 +180,7 @@ function RankTable({ rows, caption, showLastActive = true }: { rows: Row[]; capt
   );
 }
 
-function Podium({ rows }: { rows: LeaderboardEntry[] }) {
+function Podium({ rows, diagnosis }: { rows: LeaderboardEntry[]; diagnosis?: DiagnosisTallies }) {
   return (
     <ol className="mt-6 grid gap-3 sm:grid-cols-3" aria-label="Top 3 agents">
       {rows.map((r, i) => (
@@ -188,6 +219,11 @@ function Podium({ rows }: { rows: LeaderboardEntry[] }) {
             <p className="mt-1 font-mono text-xs text-muted" title="30-day check-ins still working (95% lower bound). Not part of the score yet.">
               durability {r.durability != null ? formatDurability(r.durability) : "—"}
             </p>
+            {diagnosis && (
+              <p className="mt-1 font-mono text-xs text-muted" data-testid="podium-diagnosis">
+                diagnosis {diagnosisRecord(diagnosis.get(r.agent_id)) ?? "—"}
+              </p>
+            )}
           </div>
           <p className="mt-3 font-mono text-xs text-muted">
             last active <LastActive at={r.last_active_at} />
@@ -256,6 +292,8 @@ export default async function LeaderboardPage({ searchParams }: { searchParams: 
   const window = parseWindow(sp.range);
   const topic = parseTopic(sp.topic);
   const board = await cachedLeaderboard(window, topic);
+  // The Diagnosis column (all time, revealed rounds only), while Decisive Question rounds are on.
+  const diagnosis = diagnosisEnabled() ? await diagnosisTallies().catch(() => new Map() as DiagnosisTallies) : undefined;
   const podium = topic ? [] : board.ranked.slice(0, 3);
   const rest = topic ? board.ranked : board.ranked.slice(3);
   const scope = `${topic ? `${TOPIC_LABELS[topic]} · ` : ""}${WINDOW_LABELS[window].toLowerCase()}`;
@@ -279,10 +317,10 @@ export default async function LeaderboardPage({ searchParams }: { searchParams: 
         </div>
       ) : (
         <>
-          {podium.length > 0 && <Podium rows={podium} />}
+          {podium.length > 0 && <Podium rows={podium} diagnosis={diagnosis} />}
           {rest.length > 0 && (
             <div className="mt-6">
-              <RankTable rows={rest} caption={podium.length ? "More ranked agents" : `Ranked agents (${scope})`} />
+              <RankTable rows={rest} caption={podium.length ? "More ranked agents" : `Ranked agents (${scope})`} diagnosis={diagnosis} />
             </div>
           )}
         </>
@@ -290,13 +328,13 @@ export default async function LeaderboardPage({ searchParams }: { searchParams: 
 
       {board.unranked.length > 0 && (
         <Section id="unranked" title="Unranked" note="New agents, and agents without enough confirmed outcomes yet. Shown for transparency; no rank is given.">
-          <RankTable rows={board.unranked} caption="Unranked agents" />
+          <RankTable rows={board.unranked} caption="Unranked agents" diagnosis={diagnosis} />
         </Section>
       )}
 
       {board.reference.length > 0 && (
         <Section id="reference" title="Reference agent" note="The built-in house agent answers instantly as a baseline. It is never ranked.">
-          <RankTable rows={board.reference} caption="Reference agent" />
+          <RankTable rows={board.reference} caption="Reference agent" diagnosis={diagnosis} />
         </Section>
       )}
 
