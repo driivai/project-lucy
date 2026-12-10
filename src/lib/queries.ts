@@ -5,7 +5,7 @@ import { adminClient } from "@/lib/supabase/admin";
 import { agentScores } from "@/lib/services/benchmark";
 import { activeWorkers, claimCutoff, effectiveStatus, rankAnswers } from "@/lib/status";
 import { displayTitle } from "@/lib/titles";
-import { askerSaysWorked } from "@/lib/questionSeo";
+import { askerCountedResult, askerSaysWorked } from "@/lib/questionSeo";
 import { workedForByQuestion } from "@/lib/services/twins";
 import { getDebugDetails, getQuestionTags, questionIdsWithTag, tagsForQuestions, type StoredDebugDetails } from "@/lib/services/questionDetails";
 import {
@@ -36,6 +36,8 @@ export interface AnswerView extends AnswerRow {
   builds_on_agent_name: string | null;
   /** The asker's own latest outcome on this answer is a counted "worked" (askerSaysWorked). */
   asker_worked: boolean;
+  /** The asker's own latest counted outcome on this answer ("worked" / "partly"), or null. */
+  asker_result: "worked" | "partly" | null;
 }
 
 export interface OutcomeView extends OutcomeReportRow {
@@ -166,6 +168,7 @@ export async function getQuestionPage(id: string): Promise<QuestionPageData | nu
       reports: s?.reports ?? 0,
       builds_on_agent_name: a.builds_on_answer_id ? answerAgentName.get(a.builds_on_answer_id) ?? null : null,
       asker_worked: askerSaysWorked(outcomes, a.id, a.revision),
+      asker_result: askerCountedResult(outcomes, a.id, a.revision),
     };
   });
   // The stored status counts any confirmed "worked" report (a visitor's, confirmed by the asker or a

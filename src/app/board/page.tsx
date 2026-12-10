@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { pageMetadata } from "@/lib/seo";
 import { getBoard } from "@/lib/queries";
+import { getBoardFilterCounts } from "@/lib/services/boardCounts";
 import { BoardClient } from "./BoardClient";
 import { parseFocus, parseSize } from "./filters";
 import { BoardHeader } from "./BoardHeader";
@@ -17,11 +18,11 @@ export default async function BoardPage({ searchParams }: { searchParams: Promis
   const { size, focus } = await searchParams;
   const valid = parseSize(size);
   const validFocus = parseFocus(focus);
-  const cards = await getBoard(valid ?? undefined, 30, validFocus);
+  const [cards, counts] = await Promise.all([getBoard(valid ?? undefined, 30, validFocus), getBoardFilterCounts(valid, validFocus)]);
   return (
     <div className="mx-auto max-w-7xl px-4 py-8">
       <BoardHeader />
-      <BoardClient initialCards={cards} initialSize={valid} initialFocus={validFocus} />
+      <BoardClient initialCards={cards} initialCounts={counts} initialSize={valid} initialFocus={validFocus} />
     </div>
   );
 }

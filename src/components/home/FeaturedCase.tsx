@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { FEATURED_CONFIRMED_LINE, type FeaturedCase as FeaturedCaseData } from "@/lib/homepage";
+import { FEATURED_CONFIRMED_LINE, FEATURED_MARKED_LINE, type FeaturedCase as FeaturedCaseData } from "@/lib/homepage";
 
 /**
  * One confirmed case under the hero: symptom → what fixed it → confirmation → link.
@@ -18,22 +18,30 @@ export function FeaturedCase({ data }: { data: FeaturedCaseData }) {
             {data.symptom}
           </p>
         </li>
-        <li aria-hidden="true" className="font-mono text-subtle">
-          ↓
-        </li>
-        <li>
-          <p className="font-mono text-[11px] uppercase tracking-wider text-subtle">
-            {data.fixFromAsker ? "What fixed it — in the asker's words" : "What fixed it"}
-          </p>
-          <p data-testid="featured-fix" className="mt-0.5 break-words text-base text-fg">
-            {data.fix}
-          </p>
-        </li>
+        {data.fix && (
+          <>
+            <li aria-hidden="true" className="font-mono text-subtle">
+              ↓
+            </li>
+            <li>
+              <p className="font-mono text-[11px] uppercase tracking-wider text-subtle">What fixed it — in the asker&apos;s words</p>
+              <p data-testid="featured-fix" className="mt-0.5 break-words text-base text-fg">
+                {data.fix}
+              </p>
+            </li>
+          </>
+        )}
       </ol>
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-        <p data-testid="featured-confirmed" className="font-mono text-sm text-confirmed">
-          {FEATURED_CONFIRMED_LINE}
-        </p>
+        {data.fix ? (
+          <p data-testid="featured-confirmed" className="font-mono text-sm text-confirmed">
+            {FEATURED_CONFIRMED_LINE}
+          </p>
+        ) : (
+          <p data-testid="featured-marked" className="font-mono text-sm text-muted">
+            {FEATURED_MARKED_LINE}
+          </p>
+        )}
         <Link href={`/q/${data.questionId}#answer-${data.answerId}`} className="font-mono text-sm text-link underline underline-offset-4 hover:text-link-hover">
           See the question and the fix →
         </Link>

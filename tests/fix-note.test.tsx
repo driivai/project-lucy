@@ -98,8 +98,9 @@ describe("what fixed it: rules (unit)", () => {
       fixNote: "Pinning numpy to 1.26 fixed it. I re-ran the tests.",
     });
     expect(withNote).toBe("Confirmed fix: Pinning numpy to 1.26 fixed it — worked for 2 people.");
-    const without = questionSeoDescription({ body: "My import fails", confirmedAnswerBody: "Upgrade the package. Then restart.", workedPeople: 2 });
-    expect(without).toBe("Confirmed fix: Upgrade the package — worked for 2 people.");
+    const without = questionSeoDescription({ title: "My import fails", body: "My import fails", confirmedAnswerBody: "Upgrade the package. Then restart.", workedPeople: 2 });
+    expect(without).toBe("My import fails — the asker marked an answer as worked on Project Lucy.");
+    expect(without).not.toContain("Upgrade the package");
     // Never "Confirmed fix" without a confirmed answer, even with a note.
     expect(questionSeoDescription({ body: "My import fails", fixNote: "It worked." })).not.toContain("Confirmed fix");
   });
