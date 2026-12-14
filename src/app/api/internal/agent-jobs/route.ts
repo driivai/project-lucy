@@ -14,9 +14,13 @@ export const maxDuration = 60;
 
 async function handle(req: Request) {
   if (!isAuthorizedCron(req)) return apiError(401, "unauthorized", "Bad or missing CRON_SECRET");
-  const jobs = await processAgentJobs({ limit: serverEnv.jobs.sweepLimit, onAnswer: onAnswerCreated });
+  const jobs = await processAgentJobs({ limit: serverEnv.jobs.sweepLimit, onAnswer: onAnswerCreated }).catch(() => null);
+  if (!jobs) return apiError(503, "queue_unavailable", "Could not process the job queue.", { "Retry-After": "60" });
   const reencrypted = hostedTokensConfigured() ? await reencryptStaleConnections(50).catch(() => 0) : 0;
-  return NextResponse.json({ jobs, reencrypted }, { headers: { "Cache-Control": "no-store" } });
+  return NextResponse.json({ jobs, reencrypted }, {
+    status: jobs.outcomes.unconfirmed ? 503 : 200,
+    headers: { "Cache-Control": "no-store" },
+  });
 }
 
 export const GET = handle;

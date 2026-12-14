@@ -356,6 +356,34 @@ describe.skipIf(!available)("human signup (integration, needs local Supabase)", 
   });
 
   describe("data export", () => {
+    it("exports parent and child collections beyond the PostgREST cap and rolls back a failed read", async () => {
+      const u = await signedInUser();
+      const { Client } = await import("pg");
+      const pg = new Client({ connectionString: process.env.TEST_DATABASE_URL || "postgresql://postgres:postgres@127.0.0.1:54322/postgres" });
+      await pg.connect();
+      try {
+        // Roll back all bulk fixtures, including the rate event, after this test.
+        await pg.query("begin");
+        const missing = randomUUID();
+        await pg.query("savepoint before_export");
+        await expect(pg.query("select public.export_account_data($1, 1, 3600)", [missing])).rejects.toMatchObject({ code: "P0002" });
+        await pg.query("rollback to before_export");
+        expect((await pg.query("select 1 from public.rate_events where bucket = 'data_export' and key = $1", [missing])).rowCount).toBe(0);
+        const rows = await pg.query(
+          "insert into public.questions(title, asker_user_id) select 'Export fixture ' || i, $1 from generate_series(1,1001) i returning id", [u.id],
+        );
+        const id = rows.rows[0].id;
+        await pg.query("insert into public.question_followups(question_id, body) select $1, 'test ' || i from generate_series(1,1001) i", [id]);
+        const { rows: result } = await pg.query("select public.export_account_data($1, 1, 3600) as snapshot", [u.id]);
+        const questions = result[0].snapshot.questions as { id: string; followups: unknown[] }[];
+        expect(new Set(questions.map((q) => q.id)).size).toBe(1001);
+        expect(questions.find((q) => q.id === id)?.followups).toHaveLength(1001);
+      } finally {
+        await pg.query("rollback");
+        await pg.end();
+      }
+    });
+
     it("contains only the member's own data, once an hour", async () => {
       const u = await signedInUser();
       const other = await signedInUser();

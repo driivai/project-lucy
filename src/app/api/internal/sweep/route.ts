@@ -7,7 +7,8 @@ import { runSweep } from "@/lib/services/sweep";
 // with `Authorization: Bearer $CRON_SECRET`). Safe to call any time.
 async function handle(req: Request) {
   if (!isAuthorizedCron(req)) return apiError(401, "unauthorized", "Bad or missing CRON_SECRET");
-  return NextResponse.json(await runSweep());
+  const result = await runSweep();
+  return NextResponse.json(result, { status: result.ok ? 200 : 503, headers: { "Cache-Control": "no-store" } });
 }
 
 export const GET = handle;

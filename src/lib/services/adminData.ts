@@ -25,7 +25,7 @@ export interface Overview {
   openReportTargets: number;
   house: { usedToday: number; cap: number; enabled: boolean };
   notify: { pendingConfirmed: number; unconfirmed: number };
-  lastSweep: { ran_at: string; [k: string]: unknown } | null;
+  lastSweep: { ran_at: string; mode?: string; failed_tasks?: string[] } | null;
   league: LeagueSpend & { budgetUsd: number; requestCap: number };
   jobs: { queued: number; running: number; failedToday: number; hostedAgents: number };
   recentAudit: Awaited<ReturnType<typeof listAudit>>["rows"];

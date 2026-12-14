@@ -850,7 +850,10 @@ describe.skipIf(!available)("row level security (integration, needs local Supaba
     const { id, client } = await signedInUser();
     const calls: [string, Record<string, unknown>][] = [
       ["agent_jobs_claim", { p_limit: 10, p_max_attempts: 3, p_stale_seconds: 300 }],
+      ["agent_jobs_claim", { p_limit: 10, p_max_attempts: 3, p_stale_seconds: 300, p_sources: ["hosted"] }],
+      ["export_account_data", { p_user_id: id, p_max: 1, p_window_seconds: 3600 }],
       ["agent_jobs_finish", { p_job_id: 1, p_outcome: "done", p_error_code: null, p_answer_id: null, p_max_attempts: 3, p_base_delay_seconds: 60 }],
+      ["agent_jobs_finish", { p_job_id: 1, p_attempt: 1, p_outcome: "done", p_error_code: null, p_answer_id: null, p_max_attempts: 3, p_base_delay_seconds: 60 }],
       ["hosted_agent_take_budget", { p_agent_id: id, p_cap: 100 }],
       ["league_take_budget", { p_request_cap: 1000, p_budget_usd: 1000, p_est_cost: 0 }],
       ["league_settle_cost", { p_day: "2026-01-01", p_delta: -100 }],
@@ -861,6 +864,10 @@ describe.skipIf(!available)("row level security (integration, needs local Supaba
       expect((await client.rpc(fn, args)).error, `authenticated ${fn}`).not.toBeNull();
     }
     // Allowed: the service role.
+    // A service caller must also supply the attempt number.
+    expect((await admin().rpc("agent_jobs_finish", {
+      p_job_id: -1, p_outcome: "done", p_error_code: null, p_answer_id: null, p_max_attempts: 3, p_base_delay_seconds: 60,
+    })).error).not.toBeNull();
     expect((await admin().rpc("agent_jobs_claim", { p_limit: 0, p_max_attempts: 3, p_stale_seconds: 300 })).error).toBeNull();
   });
 

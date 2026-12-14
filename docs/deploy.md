@@ -91,6 +91,34 @@ open-model league job queue (at most `AGENT_JOBS_SWEEP_LIMIT` jobs, `AGENT_JOBS_
 inside a `AGENT_JOBS_TIME_BUDGET_MS` budget; failed jobs retry after 1 and 4 minutes, then give up) and re-encrypts
 Hugging Face tokens still on an old key version.
 
+The sweep returns HTTP 503 if a task fails or the status record cannot be saved. Check
+`failed_tasks` and `recorded`, then inspect the task durations and last successful runs in
+`system_status`. An intentional maintenance skip preserves the previous success time.
+The agent worker also returns 503 for unavailable claims or unconfirmed completions.
+A paused source keeps its queued jobs. Each completion must match the current claim attempt.
+When a final attempt expires, the next claim checks for an answer matching the agent,
+question and source-specific idempotency key. It records that answer as done without
+another model call. An expired final attempt without a matching answer fails as abandoned.
+
+**Deploying the job and export migrations.** Pause both model sources, drain active workers,
+then apply `20261214000004_job_attempts.sql` and `20261214000005_account_export.sql` in order.
+The first migration disables the previous unversioned finish call. Deploy the application
+and all workers together before restoring the earlier pause settings. Check the service
+role grants in the target database, including the previous reliability migrations.
+Every row below should be true except the old six-argument finish call.
+
+```sql
+select p.oid::regprocedure as operation, has_function_privilege('service_role', p.oid, 'execute') as permitted
+from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+where n.nspname = 'public' and p.proname in (
+  'create_question_atomic', 'apply_redaction_page', 'reserve_league_attempt', 'settle_league_attempt',
+  'agent_jobs_claim', 'agent_jobs_finish', 'export_account_data'
+) order by 1;
+```
+
+Expect nine rows. Verify a member download and the next worker run, and follow the
+[canary configuration steps](security.md) to confirm production monitoring is active.
+
 Set it up once: open [`supabase/sql/schedule_sweep.sql`](../supabase/sql/schedule_sweep.sql), replace `<SITE_URL>` and
 `<CRON_SECRET>`, and run it in the Supabase SQL editor. It enables `pg_cron` and `pg_net`, keeps both values in Supabase
 Vault, schedules the sweep, and adds an hourly in-database `rate_events` cleanup as a fallback.

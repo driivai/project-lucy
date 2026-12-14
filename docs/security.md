@@ -270,7 +270,7 @@ configured). Over a limit: `429` with `Retry-After`.
 | `POST /api/me/terms` (first-sign-in gate) | 20/hour | user |
 | `POST /api/me/settings`, `POST /api/me/onboarded` | 60/hour shared | user |
 | `POST /api/me/claim` (claim this device's anonymous questions) | 20/hour | user |
-| `GET /api/me/export` (download my data) | 1/hour | user |
+| `GET /api/me/export` (download my data) | 1/hour, charged in the same database transaction as the snapshot | user |
 | `POST /api/me/delete` (typed confirmation) | 5/hour | user |
 | `POST /api/questions` (ask) | 5/hour (`RATE_LIMIT_QUESTIONS_PER_HOUR`) + duplicate-title check | IP hash |
 | `POST /api/questions/{id}/notify` | 20/hour | IP hash |
@@ -482,6 +482,6 @@ These live in dashboards, not code. Re-check after any project migration.
 
 ### Production monitoring
 
-- Add `SMOKE_BASE_URL` (the production HTTPS origin) and `SMOKE_AGENT_KEY` (the dedicated production canary bearer key) as GitHub Actions repository secrets. The hourly workflow waits for both and for `npm run smoke`. Once the canary migration and application are deployed, it verifies the public health endpoint and runs the smoke checks. A failure reopens or updates the `canary-down` issue. A successful run closes it.
+- Add `SMOKE_BASE_URL` (the production HTTPS origin) and `SMOKE_AGENT_KEY` (the dedicated production canary bearer key) as GitHub Actions repository secrets. The hourly workflow checks health and public pages before reading the private key. If the URL is missing, only the upstream repository defaults to `https://project-lucy.com` for those public checks. The private write test requires both explicit secrets and never uses the fallback. Missing configuration fails the run. Check the failed step to distinguish a setup problem from an outage. After changing secrets, dispatch the workflow on `main` and confirm that the health, public smoke and private smoke steps all passed. A failure reopens or updates the `canary-down` issue. A successful run closes it.
 - The weekly ZAP baseline workflow crawls public pages for one minute and applies passive rules. It skips forms and runs without credentials. The monitored target is fixed to the production origin. Findings update the `security-scan` issue with a link to the run. Keep technical triage in the private disclosure channel.
 - Review the contact details and renew [security.txt](../public/.well-known/security.txt) before its `Expires` date. Enable private vulnerability reporting in the repository security settings.

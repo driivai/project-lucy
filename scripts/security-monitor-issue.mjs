@@ -4,7 +4,7 @@ const monitors = {
     color: "b60205",
     title: "Production canary needs attention",
     status: {
-      failure: "The latest production smoke run failed.",
+      failure: "The latest production canary did not complete successfully. Check the workflow for configuration or service errors.",
       success: "The production smoke checks recovered.",
     },
   },

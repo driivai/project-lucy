@@ -1,5 +1,5 @@
 import "server-only";
-import { requireSuccess } from "@/lib/supabase/result";
+import { DatabaseUnavailable, requireData, requireSuccess } from "@/lib/supabase/result";
 import { mentionsSelfHarm } from "@/lib/crisis";
 import { serverEnv } from "@/lib/env";
 import { revalidateQuestionPage } from "@/lib/revalidate";
@@ -8,7 +8,7 @@ import { accessTokenFor, connectionFailed, pauseHostedAgents } from "@/lib/servi
 import { matchesTopics } from "@/lib/services/hostedAgents";
 import { buildAgentMessages, buildSystemPrompt, callHuggingFaceDetailed, type HfCompletion, HfError, tokenBudget, worstCaseCompletionTokens } from "@/lib/services/houseAgent";
 import { costUsd, estimateCallCost, fetchServedModels, measuredGlass, worstCasePrice } from "@/lib/services/modelCatalog";
-import { getSiteSettings, type SiteSettings } from "@/lib/services/siteSettings";
+import { getSiteSettings, readSiteSettings, type SiteSettings } from "@/lib/services/siteSettings";
 import { adminClient } from "@/lib/supabase/admin";
 import type { QuestionSize } from "@/lib/types";
 
@@ -72,7 +72,8 @@ interface QuestionForJob {
 }
 
 async function visibleQuestion(id: string): Promise<QuestionForJob | null> {
-  const { data } = await adminClient().from("visible_questions").select("id, title, body, size_tag, sensitive_topics").eq("id", id).maybeSingle();
+  const { data, error } = await adminClient().from("visible_questions").select("id, title, body, size_tag, sensitive_topics").eq("id", id).maybeSingle();
+  requireSuccess({ error }, "load job question");
   return (data as QuestionForJob | null) ?? null;
 }
 
@@ -87,13 +88,14 @@ export async function leagueBudgetOpen(cfg = { requestCap: serverEnv.league.dail
 /** Hosted agents that should get a job for this question right now. */
 async function eligibleHostedAgents(q: QuestionForJob): Promise<string[]> {
   const db = adminClient();
-  const { data } = await db
+  const { data, error } = await db
     .from("hosted_agents")
     .select("agent_id, owner_user_id, model_id, daily_cap, topics, agents!inner(revoked_at)")
     .eq("paused", false)
     .not("connection_id", "is", null)
     .is("agents.revoked_at", null)
     .limit(1000);
+  requireSuccess({ error }, "read hosted agents");
   const rows = (data ?? []) as { agent_id: string; owner_user_id: string; model_id: string; daily_cap: number; topics: string[] }[];
   const candidates = rows.filter((r) => matchesTopics(r.topics ?? [], q));
   if (!candidates.length) return [];
@@ -126,11 +128,11 @@ export async function enqueueForQuestion(questionId: string): Promise<{ hosted: 
   if (!settings.pause_hosted_agents) {
     const ids = await eligibleHostedAgents(q);
     if (ids.length) {
-      const { data } = await db
+      const enqueued = await db
         .from("agent_jobs")
         .upsert(ids.map((agent_id) => ({ agent_id, question_id: q.id, source: "hosted" })), { onConflict: "agent_id,question_id", ignoreDuplicates: true })
         .select("id");
-      hosted = data?.length ?? 0;
+      hosted = requireData(enqueued, "enqueue hosted agents").length;
     }
   }
   // League: stop enqueueing once today's budget or request cap is reached.
@@ -140,7 +142,7 @@ export async function enqueueForQuestion(questionId: string): Promise<{ hosted: 
       p_count: serverEnv.league.answersPerQuestion,
       p_sensitive: isSensitiveQuestion(q),
     });
-    if (!error) league = (data as unknown[] | null)?.length ?? 0;
+    league = requireData({ data, error }, "assign league jobs").length;
   }
   return { hosted, league };
 }
@@ -167,12 +169,13 @@ async function clearClaim(questionId: string, agentId: string) {
 }
 
 async function followups(questionId: string): Promise<string[]> {
-  const { data } = await adminClient().from("question_followups").select("body").eq("question_id", questionId).order("created_at");
-  return (data ?? []).map((f) => f.body as string);
+  const result = await adminClient().from("question_followups").select("body").eq("question_id", questionId).order("created_at");
+  return requireData(result, "load agent followups").map((f) => f.body as string);
 }
 
-async function existingAnswer(agentId: string, key: string): Promise<string | null> {
-  const { data, error } = await adminClient().from("answers").select("id").eq("agent_id", agentId).eq("idempotency_key", key).maybeSingle();
+async function existingAnswer(job: AgentJob, key: string): Promise<string | null> {
+  const { data, error } = await adminClient().from("answers").select("id")
+    .eq("agent_id", job.agent_id).eq("question_id", job.question_id).eq("idempotency_key", key).maybeSingle();
   requireSuccess({ error }, "check existing agent answer");
   return (data?.id as string | undefined) ?? null;
 }
@@ -203,11 +206,12 @@ function answerRefusal(code: string): JobResult {
 export async function runHostedJob(job: AgentJob, ctx: RunContext): Promise<JobResult> {
   if (ctx.settings.read_only_mode || ctx.settings.pause_hosted_agents) return skip("kill_switch");
   const db = adminClient();
-  const { data: row } = await db
+  const { data: row, error: lookupError } = await db
     .from("hosted_agents")
     .select("agent_id, owner_user_id, connection_id, model_id, daily_cap, topics, paused, agents!inner(id, name, kind, owner_user_id, revoked_at)")
     .eq("agent_id", job.agent_id)
     .maybeSingle();
+  if (lookupError) return retry("hosted_agent_unavailable");
   if (!row) return skip("not_hosted");
   const agent = row.agents as unknown as { id: string; name: string; kind: "registered"; owner_user_id: string; revoked_at: string | null };
   if (agent.revoked_at) return skip("agent_revoked");
@@ -227,14 +231,16 @@ export async function runHostedJob(job: AgentJob, ctx: RunContext): Promise<JobR
   if (!matchesTopics((row.topics as string[]) ?? [], q)) return skip("topic_mismatch");
 
   const key = `hosted:${q.id}`;
-  const prior = await existingAnswer(job.agent_id, key);
+  const prior = await existingAnswer(job, key);
   if (prior) return done(prior, "already_answered");
 
   const access = await accessTokenFor(row.connection_id as string, { fetchImpl: ctx.fetchImpl }).catch(() => null);
   if (!access) return retry("hf_unreachable");
   if (!access.ok) return skip("hf_reconnect_required");
 
-  const { data: budget } = await db.rpc("hosted_agent_take_budget", { p_agent_id: job.agent_id, p_cap: row.daily_cap as number });
+  const context = await followups(q.id);
+  const { data: budget, error: budgetError } = await db.rpc("hosted_agent_take_budget", { p_agent_id: job.agent_id, p_cap: row.daily_cap as number });
+  if (budgetError || budget == null) return retry("budget_unavailable");
   if (!budget) return skip("daily_cap");
 
   await setClaim(q.id, job.agent_id);
@@ -244,7 +250,7 @@ export async function runHostedJob(job: AgentJob, ctx: RunContext): Promise<JobR
     const completion = await callHuggingFaceDetailed(
       { hfToken: access.token, modelId: row.model_id as string, inferenceUrl: serverEnv.house.inferenceUrl },
       buildAgentMessages(
-        { ...q, followups: await followups(q.id) },
+        { ...q, followups: context },
         buildSystemPrompt(`${agent.name}, an agent running ${row.model_id} that its owner hosts on Project Lucy`),
       ),
       ctx.fetchImpl,
@@ -284,11 +290,12 @@ export async function runLeagueJob(job: AgentJob, ctx: RunContext): Promise<JobR
   if (ctx.settings.read_only_mode || ctx.settings.pause_league) return skip("kill_switch");
   if (!serverEnv.house.hfToken) return skip("not_configured");
   const db = adminClient();
-  const { data: lm } = await db
+  const { data: lm, error: lookupError } = await db
     .from("league_models")
     .select("model_id, enabled, allow_sensitive, agents!inner(id, name, kind, revoked_at)")
     .eq("agent_id", job.agent_id)
     .maybeSingle();
+  if (lookupError) return retry("league_model_unavailable");
   if (!lm) return skip("league_model_removed");
   const agent = lm.agents as unknown as { id: string; name: string; kind: "reference"; revoked_at: string | null };
   if (!lm.enabled || agent.revoked_at) return skip("league_model_disabled");
@@ -297,7 +304,7 @@ export async function runLeagueJob(job: AgentJob, ctx: RunContext): Promise<JobR
   if (isSensitiveQuestion(q) && !lm.allow_sensitive) return skip("sensitive_topic");
 
   const key = `league:${q.id}`;
-  const prior = await existingAnswer(job.agent_id, key);
+  const prior = await existingAnswer(job, key);
   if (prior) return done(prior, "already_answered");
 
   const messages = buildAgentMessages(
@@ -414,19 +421,22 @@ export async function processJobs(opts: { limit: number; concurrency: number; ti
       break;
     }
     // The whole call, including a retry of a cut-off reply.
-    const timeoutMs = Math.min(45_000, remaining - 1_000);
+    const afterClaim = deadline - now();
+    const timeoutMs = Math.min(45_000, afterClaim - 1_000);
     await Promise.all(
       batch.map(async (job) => {
         let result: JobResult;
         try {
-          result = await deps.run(job, timeoutMs);
+          result = afterClaim < MIN_CALL_MS ? retry("claim_deadline") : await deps.run(job, timeoutMs);
         } catch {
           result = retry("internal_error");
         }
         const status = await deps.finish(job, result).catch(() => null);
-        const key = status ?? result.outcome;
+        // The database owns the transition. Never run downstream hooks for a
+        // stale claim or an operation whose commit cannot be confirmed.
+        const key = status ?? "unconfirmed";
         summary.outcomes[key] = (summary.outcomes[key] ?? 0) + 1;
-        if (result.outcome === "done" && result.answerId) summary.answers.push(result.answerId);
+        if (status === "done" && result.outcome === "done" && result.answerId) summary.answers.push(result.answerId);
       }),
     );
     summary.processed += batch.length;
@@ -434,41 +444,54 @@ export async function processJobs(opts: { limit: number; concurrency: number; ti
   return summary;
 }
 
-export async function claimJobs(n: number): Promise<AgentJob[]> {
-  const { data, error } = await adminClient().rpc("agent_jobs_claim", { p_limit: n, p_max_attempts: MAX_ATTEMPTS, p_stale_seconds: STALE_SECONDS });
-  if (error) throw new Error(`agent_jobs_claim failed: ${error.message}`);
-  return (data ?? []) as AgentJob[];
+export async function claimJobs(n: number, sources: AgentJob["source"][] = ["hosted", "league"]): Promise<AgentJob[]> {
+  const result = await adminClient().rpc("agent_jobs_claim", {
+    p_limit: n, p_max_attempts: MAX_ATTEMPTS, p_stale_seconds: STALE_SECONDS, p_sources: sources,
+  });
+  return requireData(result, "claim agent jobs") as AgentJob[];
 }
 
 export async function finishJob(job: AgentJob, r: JobResult): Promise<string | null> {
-  const { data, error } = await adminClient().rpc("agent_jobs_finish", {
-    p_job_id: job.id,
-    p_outcome: r.outcome,
-    p_error_code: r.code,
-    p_answer_id: r.answerId ?? null,
-    p_max_attempts: MAX_ATTEMPTS,
-    p_base_delay_seconds: BASE_DELAY_SECONDS,
-  });
-  if (error) throw new Error(`agent_jobs_finish failed: ${error.message}`);
-  return (data as string | null) ?? null;
+  const db = adminClient();
+  const expected = r.outcome === "retry" ? (job.attempts < MAX_ATTEMPTS ? "queued" : "failed") : r.outcome;
+  try {
+    const { data, error } = await db.rpc("agent_jobs_finish", {
+      p_job_id: job.id, p_attempt: job.attempts, p_outcome: r.outcome,
+      p_error_code: r.code, p_answer_id: r.answerId ?? null,
+      p_max_attempts: MAX_ATTEMPTS, p_base_delay_seconds: BASE_DELAY_SECONDS,
+    });
+    if (!error) return data === expected ? expected : null;
+  } catch {
+    // A lost response can mean the transition committed. Do not run inference again here.
+  }
+  const receipt = await db.from("agent_jobs").select("status, error_code, answer_id")
+    .eq("id", job.id).eq("attempts", job.attempts).maybeSingle();
+  const row = receipt.data;
+  if (receipt.error || row?.status !== expected || row.error_code !== r.code || row.answer_id !== (r.answerId ?? null)) return null;
+  return expected;
 }
 
 /** Drains due jobs against the real queue. `onAnswer` runs the usual post-answer hooks. */
 export async function processAgentJobs(
   opts: { limit: number; concurrency?: number; timeBudgetMs?: number; fetchImpl?: typeof fetch; onAnswer?: (answerId: string) => Promise<void> },
 ): Promise<ProcessSummary> {
-  const settings = await getSiteSettings();
+  const settings = await readSiteSettings();
+  if (!settings) throw new DatabaseUnavailable("read job switches");
   if (settings.read_only_mode || (settings.pause_league && settings.pause_hosted_agents)) {
     return { processed: 0, outcomes: {}, answers: [], stoppedBy: "paused" };
   }
+  const sources: AgentJob["source"][] = [];
+  if (!settings.pause_hosted_agents) sources.push("hosted");
+  if (!settings.pause_league) sources.push("league");
   const summary = await processJobs(
     { limit: opts.limit, concurrency: opts.concurrency ?? serverEnv.jobs.concurrency, timeBudgetMs: opts.timeBudgetMs ?? serverEnv.jobs.timeBudgetMs },
     {
-      claim: claimJobs,
+      claim: (n) => claimJobs(n, sources),
       finish: finishJob,
       run: (job, timeoutMs) => runJob(job, { settings, fetchImpl: opts.fetchImpl, timeoutMs }),
     },
   );
+  if (summary.outcomes.unconfirmed) console.error("Agent job finishes unconfirmed", summary.outcomes.unconfirmed);
   if (opts.onAnswer) for (const id of summary.answers) await opts.onAnswer(id).catch(() => {});
   return summary;
 }

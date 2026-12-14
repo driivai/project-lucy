@@ -82,6 +82,36 @@ describe("agent job runner", () => {
     expect(Math.min(...timeouts)).toBeGreaterThanOrEqual(MIN_CALL_MS - 1_000);
   });
 
+  it("does not announce an answer when a finish fails or a newer attempt owns the job", async () => {
+    const q = fakeQueue(3);
+    const summary = await processJobs({ limit: 3, concurrency: 3, timeBudgetMs: 30_000 }, {
+      ...q,
+      run: async (j) => ({ outcome: "done", code: null, answerId: "answer-" + j.id }),
+      finish: async (j) => {
+        if (j.id === 1) throw new Error("lost response");
+        return j.id === 2 ? null : "done";
+      },
+    });
+    expect(summary.outcomes).toEqual({ unconfirmed: 2, done: 1 });
+    expect(summary.answers).toEqual(["answer-3"]);
+  });
+
+  it("accounts for time spent claiming work before starting a model call", async () => {
+    for (const [elapsed, expected] of [[3000, 6000], [7000, 0]] as const) {
+      const q = fakeQueue(1);
+      let clock = 0;
+      let timeout = 0;
+      await processJobs({ limit: 1, concurrency: 1, timeBudgetMs: 10_000 }, {
+        ...q,
+        now: () => clock,
+        claim: async (n) => { clock += elapsed; return q.claim(n); },
+        run: async (_, ms) => { timeout = ms; return { outcome: "done", code: null }; },
+      });
+      expect(timeout).toBe(expected);
+      expect(q.finished[0]?.outcome).toBe(expected ? "done" : "retry");
+    }
+  });
+
   it("a crashing job becomes a retry and doesn't stop the batch", async () => {
     const q = fakeQueue(3);
     const summary = await processJobs(

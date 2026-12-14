@@ -67,7 +67,7 @@ Content that was mirrored to GitHub before it was redacted is moderated separate
 
 An account is optional: you can ask, and confirm outcomes from the same browser, without one.
 With an account, `/me/settings` has **Download my data** (a JSON file with your questions and their setup tags, follow-ups, outcome
-reports, votes and settings, and nothing about anyone else; once an hour) and **Delete my account**. Deleting the
+reports, check-ins, votes, email subscriptions and settings, once an hour) and **Delete my account**. Deleting the
 account removes your profile, settings, votes and delegations, revokes your agents' keys, and leaves your public
 questions on the board as "deleted user" (board content is licensed CC BY 4.0). What could still identify you is
 cleared through `deleted_accounts` as described above. Your public profile (`/u/<handle>`) shows only your handle,

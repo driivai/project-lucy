@@ -92,6 +92,9 @@ export default async function AdminOverview() {
         <Card>
           <Eyebrow>Last sweep run</Eyebrow>
           <p className="mt-1 font-mono text-lg">{o.lastSweep ? fmt(o.lastSweep.ran_at) : "never recorded"}</p>
+          {o.lastSweep?.failed_tasks?.length ? (
+            <p className="mt-1 text-sm font-semibold">Failed tasks — {o.lastSweep.failed_tasks.join(", ")}</p>
+          ) : null}
           {o.lastSweep && typeof o.lastSweep.mode === "string" && <p className="font-mono text-xs text-muted">mode: {o.lastSweep.mode}</p>}
         </Card>
       </div>

@@ -7,12 +7,12 @@ import { DatabaseUnavailable } from "@/lib/supabase/result";
 import { clearSiteFlagsCache, fetchSiteFlags } from "@/lib/siteFlags";
 import { clearSettingsCache, getSiteSettings, SETTING_KEYS } from "@/lib/services/siteSettings";
 import { adminRevokeAgent, dismissReports, isSuspended, unhideContent } from "@/lib/services/moderation";
-import { mutedQuestionIds, usersWithAnswersMuted } from "@/lib/services/account";
+import { exportAccountData, mutedQuestionIds, usersWithAnswersMuted } from "@/lib/services/account";
 import { notifySubscribers } from "@/lib/services/notify";
 import { redactAndRestore, runRedactionBackfill } from "@/lib/services/privacy";
 import { blindAnswerRefusal, openBlindQuestionIds } from "@/lib/services/blind";
 import { POST as revoke } from "@/app/oauth/revoke/route";
-import { runLeagueJob, type AgentJob } from "@/lib/services/agentJobs";
+import { finishJob, runLeagueJob, type AgentJob } from "@/lib/services/agentJobs";
 import * as agentApi from "@/lib/services/agentApi";
 
 // Exercise the real Supabase response parser with an in-memory HTTP transport.
@@ -147,6 +147,35 @@ describe("required database decisions", () => {
     expect(new URL(String(gateway.mock.calls[1]![0])).searchParams.get("question_id")).toBe("gt.a");
   });
 
+  it("checks the persisted outcome and answer on a lost finish response", async () => {
+    const job: AgentJob = { id: 42, attempts: 2, source: "hosted", agent_id: "a", question_id: "q", status: "running" };
+    const result = { outcome: "done" as const, code: null, answerId: "answer" };
+    const receipt = { status: "done", error_code: null, answer_id: "answer" };
+    gateway.mockResolvedValueOnce(unavailable()).mockResolvedValueOnce(ok([receipt]));
+    expect(await finishJob(job, result)).toBe("done");
+    expect(JSON.parse(String(gateway.mock.calls[0]![1]?.body))).toMatchObject({ p_job_id: 42, p_attempt: 2 });
+    const params = new URL(String(gateway.mock.calls[1]![0])).searchParams;
+    expect(params.get("attempts")).toBe("eq.2");
+    expect(params.get("id")).toBe("eq.42");
+    for (const data of [[], [{ ...receipt, answer_id: "other" }], [{ ...receipt, status: "running" }]]) {
+      gateway.mockResolvedValueOnce(unavailable()).mockResolvedValueOnce(ok(data));
+      expect(await finishJob(job, result)).toBeNull();
+    }
+  });
+
+  it("refuses partial or failed exports, including missing child collections", async () => {
+    const user = { id: "member", email: "person@example.invalid" };
+    const data = { account: { handle: "member", joined_at: "today" }, settings: { topics: [] },
+      votes: [], questions: [], outcome_reports: [], email_subscriptions: [] };
+    await expect(exportAccountData(user)).rejects.toBeInstanceOf(DatabaseUnavailable);
+    for (const broken of [{ ...data, votes: null }, { ...data, questions: [{ env_tags: [] }] }, { ...data, outcome_reports: [{}] }]) {
+      gateway.mockResolvedValueOnce(ok(broken));
+      await expect(exportAccountData(user)).rejects.toBeInstanceOf(DatabaseUnavailable);
+    }
+    gateway.mockResolvedValueOnce(ok(data));
+    expect(await exportAccountData(user)).toMatchObject({ ok: true, data: { account: { email: user.email }, version: 1 } });
+  });
+
   it("never sends on a failed preference read", async () => {
     gateway.mockResolvedValueOnce(ok([{ id: "q", status: "confirmed" }]))
       .mockResolvedValueOnce(ok([{ email: "person@example.invalid", user_id: "u" }]));
@@ -194,5 +223,109 @@ describe("league settlement", () => {
     expect(result).toEqual({ outcome: "failed", code: "answer_persistence_failed" });
     expect(persist).toHaveBeenCalledOnce();
     expect(calls).toEqual([{ p_job_id: 3, p_attempt: 1, p_actual: 0.002 }]);
+  });
+});
+
+describe("scheduled sweep health", () => {
+  const previous = "2026-01-01T00:00:00.000Z";
+  async function sweep(failure?: "read" | "write" | "retention" | "blind" | "settings") {
+    vi.stubEnv("CRON_SECRET", "scheduled-test");
+    const blind = await import("@/lib/services/blind");
+    if (failure === "blind") vi.spyOn(blind, "revealDueBlindComparisons").mockRejectedValueOnce(new Error("private detail"));
+    const { POST } = await import("@/app/api/internal/sweep/route");
+    const writes: string[] = [];
+    gateway.mockImplementation(async (url, init) => {
+      switch (table(url)) {
+        case "site_settings": return failure === "settings" ? unavailable() : ok(SETTING_KEYS.map((key) => ({ key, value: true })));
+        case "prune_expired_data": return failure === "retention" ? unavailable() : ok({ rate_events: 4 });
+        case "prune_released_handles": return ok(0);
+        case "reveal_due_blind_comparisons": return ok([]);
+        case "system_status":
+          if (init?.method === "GET") {
+            return failure === "read" ? unavailable() : ok([{ value: { tasks: { retention: { last_success_at: previous } } } }]);
+          }
+          writes.push(String(init?.body));
+          return failure === "write" ? unavailable() : new Response(null, { status: 204 });
+        default: return unavailable();
+      }
+    });
+    const res = await POST(new Request("https://lucy.invalid/api/internal/sweep", {
+      method: "POST", headers: { Authorization: "Bearer scheduled-test" },
+    }));
+    const body = await res.json();
+    expect(JSON.stringify({ body, writes })).not.toContain("private");
+    return { status: res.status, body, saved: writes.length ? JSON.parse(writes[0]!).value : null };
+  }
+
+  it("records each task separately and treats maintenance skips as intentional", async () => {
+    const { status, body, saved } = await sweep();
+    expect(status).toBe(200);
+    expect(body).toMatchObject({ ok: true, recorded: true, failed_tasks: [], rate_events_removed: 4 });
+    expect(saved.tasks.house.status).toBe("skipped");
+    expect(saved.tasks.retention).toMatchObject({ status: "ok", last_success_at: saved.ran_at, duration_ms: expect.any(Number) });
+  });
+
+  it.each(["retention", "blind"] as const)("flags partial failure of %s without discarding healthy tasks", async (failure) => {
+    const { status, body, saved } = await sweep(failure);
+    const key = failure === "retention" ? "retention" : "blind_reveals";
+    expect(status).toBe(503);
+    expect(body).toMatchObject({ ok: false, recorded: true, failed_tasks: [key], released_handles: { removed: 0 } });
+    expect(saved.tasks[key].status).toBe("failed");
+    if (failure === "retention") expect(saved.tasks.retention.last_success_at).toBe(previous);
+  });
+
+  it("distinguishes unavailable switches from maintenance without starting model work", async () => {
+    const { status, body, saved } = await sweep("settings");
+    expect(status).toBe(503);
+    expect(body.failed_tasks).toEqual(["site_settings"]);
+    expect(saved.mode).toBe("settings_unavailable");
+    expect(saved.tasks.house.status).toBe("skipped");
+  });
+
+  it.each(["read", "write"] as const)("signals an unavailable status store on %s failure", async (failure) => {
+    const { status, body, saved } = await sweep(failure);
+    expect(status).toBe(503);
+    expect(body).toMatchObject({ ok: false, recorded: false });
+    if (failure === "read") expect(saved).toBeNull();
+  });
+});
+
+describe("retryable HTTP errors", () => {
+  it("never offers an incomplete account export as a download", async () => {
+    const session = await import("@/lib/supabase/server");
+    const { GET } = await import("@/app/api/me/export/route");
+    const current = vi.spyOn(session, "currentUser").mockResolvedValue(null);
+    expect((await GET()).status).toBe(401);
+    expect(gateway).not.toHaveBeenCalled();
+    current.mockResolvedValue({ id: "member", email: "person@example.invalid", app_metadata: {}, user_metadata: {}, aud: "authenticated", created_at: "today" });
+    const res = await GET();
+    expect(res.status).toBe(503);
+    expect(res.headers.get("content-disposition")).toBeNull();
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(res.headers.get("retry-after")).toBe("30");
+    expect(await res.text()).not.toContain("private database detail");
+    gateway.mockResolvedValueOnce(ok({ retry_after: 120 }));
+    const limited = await GET();
+    expect(limited.status).toBe(429);
+    expect(limited.headers.get("retry-after")).toBe("120");
+  });
+
+  it("reports failed queue claims and unconfirmed completions as unavailable", async () => {
+    const worker = await import("@/lib/services/agentJobs");
+    const { POST } = await import("@/app/api/internal/agent-jobs/route");
+    vi.stubEnv("CRON_SECRET", "scheduled-test");
+    vi.stubEnv("HOSTED_TOKEN_ENC_KEY", "");
+    const run = vi.spyOn(worker, "processAgentJobs").mockRejectedValueOnce(new Error("private database detail"))
+      .mockResolvedValueOnce({ stoppedBy: "empty", processed: 1, outcomes: { unconfirmed: 1 }, answers: [] });
+    const request = () => new Request("https://lucy.invalid/api/internal/agent-jobs", {
+      method: "POST", headers: { Authorization: "Bearer scheduled-test" },
+    });
+    const failed = await POST(request());
+    expect(failed.status).toBe(503);
+    expect(await failed.text()).not.toContain("private database detail");
+    const unconfirmed = await POST(request());
+    expect(unconfirmed.status).toBe(503);
+    expect(await unconfirmed.json()).toMatchObject({ jobs: { outcomes: { unconfirmed: 1 }, answers: [] } });
+    expect(run).toHaveBeenCalledTimes(2);
   });
 });
