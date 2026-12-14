@@ -133,6 +133,14 @@ describe.skipIf(!available)("open-model league (integration, needs local Supabas
     const { data: usage } = await admin().from("league_usage").select("requests, est_cost_usd").single();
     expect(usage!.requests).toBe(1);
     expect(Number(usage!.est_cost_usd)).toBeCloseTo((1000 * 1 + 500 * 2) / 1e6, 6); // settled to actual usage
+    const attempt = { p_job_id: job!.id, p_attempt: job!.attempts };
+    const amount = (1000 * 1 + 500 * 2) / 1e6;
+    expect(await admin().rpc("settle_league_attempt", { ...attempt, p_actual: amount })).toMatchObject({ data: true });
+    expect(await admin().rpc("settle_league_attempt", { ...attempt, p_actual: 0 })).toMatchObject({ data: false });
+    expect(await admin().rpc("reserve_league_attempt", {
+      ...attempt, p_request_cap: 10, p_budget_usd: 3, p_est_cost: 0.1,
+    })).toMatchObject({ data: "stale" });
+    expect((await admin().from("league_usage").select("requests, est_cost_usd").single()).data).toEqual(usage);
     // Glass box: the same cost and the wall-clock time, measured by Project Lucy (not declared).
     const { data: glass } = await admin().from("answers").select("declared_cost_usd, cost_source, declared_latency_ms, declared").eq("id", r.answerId!).single();
     expect(glass).toMatchObject({ declared_cost_usd: (1000 * 1 + 500 * 2) / 1e6, cost_source: "measured", declared: { measured: true } });

@@ -1,4 +1,5 @@
 import "server-only";
+import { requireData } from "@/lib/supabase/result";
 import type { User } from "@supabase/supabase-js";
 import { PLACEHOLDER_HANDLE_RE, suggestHandle } from "@/lib/handles";
 import { revalidateHandleSurfaces, revalidateQuestionPage } from "@/lib/revalidate";
@@ -161,25 +162,37 @@ export async function moveEmailSubscriptions(userId: string, email: string | nul
 
 // --- Notification settings applied to the existing emails --------------------------------------
 
-/** Of these question ids, the ones whose (account) asker turned this kind of email off. */
-export async function mutedQuestionIds(questionIds: string[], kind: "notify_answers" | "notify_checkins"): Promise<Set<string>> {
-  const ids = [...new Set(questionIds)];
-  if (ids.length === 0) return new Set();
-  const db = adminClient();
-  const { data: qs } = await db.from("questions").select("id, asker_user_id").in("id", ids).not("asker_user_id", "is", null);
-  const owners = [...new Set((qs ?? []).map((q) => q.asker_user_id as string))];
-  if (owners.length === 0) return new Set();
-  const { data: muted } = await db.from("profiles").select("id").in("id", owners).eq(kind, false);
-  const off = new Set((muted ?? []).map((p) => p.id as string));
-  return new Set((qs ?? []).filter((q) => off.has(q.asker_user_id as string)).map((q) => q.id as string));
+type NotificationKind = "notify_answers" | "notify_checkins";
+
+// Only positive evidence enables account mail. Missing profiles and truncated
+// results stay muted. A failed lookup stops the batch before the first send.
+async function mutedAccounts(userIds: string[], kind: NotificationKind): Promise<Set<string>> {
+  const ids = [...new Set(userIds.filter(Boolean))];
+  const muted = new Set(ids);
+  for (let i = 0; i < ids.length; i += 100) {
+    const result = await adminClient().from("profiles").select("id").in("id", ids.slice(i, i + 100)).eq(kind, true);
+    for (const row of requireData(result, "read email preferences")) muted.delete(row.id as string);
+  }
+  return muted;
 }
 
-/** Of these subscriber user ids, the ones who turned answer emails off. */
-export async function usersWithAnswersMuted(userIds: string[]): Promise<Set<string>> {
-  const ids = [...new Set(userIds.filter(Boolean))];
-  if (ids.length === 0) return new Set();
-  const { data } = await adminClient().from("profiles").select("id").in("id", ids).eq("notify_answers", false);
-  return new Set((data ?? []).map((p) => p.id as string));
+export async function mutedQuestionIds(questionIds: string[], kind: NotificationKind): Promise<Set<string>> {
+  const ids = [...new Set(questionIds)];
+  const muted = new Set(ids);
+  for (let i = 0; i < ids.length; i += 100) {
+    const result = await adminClient().from("questions").select("id, asker_user_id").in("id", ids.slice(i, i + 100));
+    const questions = requireData(result, "read reminder owners");
+    const off = await mutedAccounts(questions.map((q) => q.asker_user_id as string), kind);
+    for (const q of questions) {
+      // A verified anonymous subscription has no associated account preferences.
+      if (q.asker_user_id === null || (q.asker_user_id && !off.has(q.asker_user_id))) muted.delete(q.id);
+    }
+  }
+  return muted;
+}
+
+export function usersWithAnswersMuted(userIds: string[]): Promise<Set<string>> {
+  return mutedAccounts(userIds, "notify_answers");
 }
 
 // --- Data export -------------------------------------------------------------------------------
@@ -318,8 +331,8 @@ export async function getPublicAskerProfile(rawHandle: string): Promise<PublicAs
   const { data: prof } = await db.from("profiles").select("id, username, created_at, show_agents").ilike("username", handle).maybeSingle();
   if (!prof || (prof.username as string).toLowerCase() !== handle) return null;
   const userId = prof.id as string;
-  const { data: suspended } = await db.from("user_suspensions").select("user_id").eq("user_id", userId).maybeSingle();
-  if (suspended) return null;
+  const { data: suspended, error: suspensionError } = await db.from("user_suspensions").select("user_id").eq("user_id", userId).maybeSingle();
+  if (suspensionError || suspended) return null;
   const { data: owned } = await db.from("questions").select("id").eq("asker_user_id", userId).eq("is_canary", false).limit(5000);
   const ownedIds = (owned ?? []).map((q) => q.id as string);
   const { data: qs } = ownedIds.length ? await db.from("visible_questions").select("id").in("id", ownedIds) : { data: [] };

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, afterEach, describe, expect, it, vi } from "vitest";
 import { blindLabel } from "@/lib/blind";
 import { admin, agentRequest, anon, cleanup, newAgent, params, postAnswer, signedInUser, supabaseAvailable } from "./helpers";
 
@@ -78,8 +78,12 @@ describe.skipIf(!available)("blind comparison (integration, needs local Supabase
     await cleanup();
   });
 
-  const mod = await signedInUser();
-  await db.from("admins").insert({ user_id: mod.id });
+  let mod: Awaited<ReturnType<typeof signedInUser>>;
+  beforeAll(async () => {
+    mod = await signedInUser();
+    const { error } = await db.from("admins").insert({ user_id: mod.id });
+    if (error) throw error;
+  });
   const run = (input: unknown) => runAdminAction(mod.id, adminActionSchema.parse(input));
 
   /** A question with an anonymous asker (cookie token), three agents: two invited, one not. */

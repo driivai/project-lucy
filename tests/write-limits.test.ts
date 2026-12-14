@@ -5,6 +5,12 @@ import { admin, cleanup, makeQuestion, signedInUser, supabaseAvailable } from ".
 import { BODY_LIMITS, WRITE_LIMITS, maxBodyBytes } from "@/lib/limits";
 import { readJson } from "@/lib/http";
 
+// Exercise middleware routing independently of whether a local flags database is running.
+vi.mock("@/lib/siteFlags", async (original) => ({
+  ...(await original<typeof import("@/lib/siteFlags")>()),
+  fetchSiteFlags: async () => ({ read_only_mode: false }),
+}));
+
 // --- request body caps -------------------------------------------------------
 
 describe("request body size caps", () => {

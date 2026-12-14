@@ -1,6 +1,12 @@
 import { NextRequest } from "next/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { isCrossSiteRequest } from "@/lib/sameOrigin";
+
+// Exercise CSRF independently of whether a local flags database is running.
+vi.mock("@/lib/siteFlags", async (original) => ({
+  ...(await original<typeof import("@/lib/siteFlags")>()),
+  fetchSiteFlags: async () => ({ read_only_mode: false }),
+}));
 
 const req = (headers: Record<string, string>, url = "https://lucy.example/api/questions") => new Request(url, { method: "POST", headers });
 

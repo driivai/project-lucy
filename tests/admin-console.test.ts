@@ -207,12 +207,12 @@ describe("admin console access rules (static)", () => {
     }
   });
 
-  it("the flags reader fails open when the database can't be reached", async () => {
+  it("the flags reader pauses writes when the database can't be reached", async () => {
     clearSiteFlagsCache();
     const boom = (async () => {
       throw new Error("network down");
     }) as unknown as typeof fetch;
-    expect(await fetchSiteFlags(boom)).toEqual({});
+    expect(await fetchSiteFlags(boom)).toEqual({ read_only_mode: true });
     clearSiteFlagsCache();
   });
 });

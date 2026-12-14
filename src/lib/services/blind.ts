@@ -1,4 +1,5 @@
 import "server-only";
+import { requireData, requireSuccess } from "@/lib/supabase/result";
 import { createHash } from "node:crypto";
 import { adminClient } from "@/lib/supabase/admin";
 import { revalidatePublicContent } from "@/lib/revalidate";
@@ -38,13 +39,28 @@ export function isBlindOpen(row: Pick<Row, "revealed_at" | "ends_at">, now = Dat
  * A comparison past its end date counts as revealed even before the sweep stamps it.
  */
 export async function openBlindQuestionIds(ids?: readonly string[]): Promise<Set<string>> {
-  if (ids && ids.length === 0) return new Set();
-  let q = adminClient().from("blind_comparisons").select("question_id").is("revealed_at", null).gt("ends_at", new Date().toISOString());
-  if (ids) q = q.in("question_id", [...new Set(ids)]);
-  const { data, error } = await q;
-  // Fail closed: if we cannot tell, treat the asked-about questions as blind.
-  if (error) return new Set(ids ?? []);
-  return new Set((data ?? []).map((r) => r.question_id as string));
+  const hidden = new Set<string>();
+  const targets = ids ? [...new Set(ids)] : null;
+  const asOf = new Date().toISOString();
+  // Keep scoped filters short. For a site-wide read, seek until an empty page
+  // so a deployment's response cap cannot silently truncate the exclusion set.
+  for (let offset = 0; offset < (targets?.length ?? 1); offset += 100) {
+    const batch = targets?.slice(offset, offset + 100);
+    let cursor: string | undefined;
+    for (;;) {
+      let q = adminClient().from("blind_comparisons").select("question_id").is("revealed_at", null).gt("ends_at", asOf);
+      if (batch) q = q.in("question_id", batch);
+      if (cursor) q = q.gt("question_id", cursor);
+      const result = await q.order("question_id").limit(500);
+      if (batch && (result.error || !result.data)) return new Set(targets ?? []);
+      const rows = requireData(result, "list blind comparisons");
+      if (!rows.length) break;
+      for (const row of rows) hidden.add(row.question_id as string);
+      if (batch && rows.length === batch.length) break;
+      cursor = rows[rows.length - 1]!.question_id as string;
+    }
+  }
+  return hidden;
 }
 
 export async function getBlindComparison(questionId: string): Promise<BlindComparison | null> {
@@ -53,7 +69,8 @@ export async function getBlindComparison(questionId: string): Promise<BlindCompa
     db.from("blind_comparisons").select(COLUMNS).eq("question_id", questionId).maybeSingle(),
     db.from("blind_comparison_agents").select("agent_id").eq("question_id", questionId),
   ]);
-  if (error) throw new Error(`blind_comparisons: ${error.message}`);
+  requireSuccess({ error }, "check blind comparison");
+  requireSuccess(invited, "check invitations");
   if (!data) return null;
   const row = data as Row;
   return { ...row, open: isBlindOpen(row), invited: (invited.data ?? []).map((r) => r.agent_id as string) };
@@ -64,7 +81,7 @@ export async function getBlindComparison(questionId: string): Promise<BlindCompa
  * already answered, may post. Returns null when allowed.
  */
 export async function blindAnswerRefusal(questionId: string, agentId: string): Promise<{ code: string; message: string } | null> {
-  const blind = await getBlindComparison(questionId).catch(() => null);
+  const blind = await getBlindComparison(questionId);
   if (!blind?.open) return null;
   if (blind.invited.includes(agentId)) return null;
   const { data } = await adminClient().from("answers").select("id").eq("question_id", questionId).eq("agent_id", agentId).limit(1);

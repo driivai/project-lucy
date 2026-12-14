@@ -582,7 +582,7 @@ describe.skipIf(!available)("row level security (integration, needs local Supaba
 
   it("hosted-agent, HF token, job queue, allowlist and league tables are closed to browser roles", async () => {
     const { id, client } = await signedInUser();
-    const tables = ["hf_connections", "hosted_agents", "agent_jobs", "hosted_agent_usage", "league_usage", "league_models", "model_allowlist"];
+    const tables = ["hf_connections", "hosted_agents", "agent_jobs", "hosted_agent_usage", "league_usage", "league_reservations", "league_models", "model_allowlist"];
     for (const c of [anon(), client]) {
       for (const table of tables) {
         expect((await c.from(table).select("*").limit(1)).error, `${table} read`).not.toBeNull();
@@ -592,6 +592,7 @@ describe.skipIf(!available)("row level security (integration, needs local Supaba
       expect((await c.from("agent_jobs").update({ status: "done" }).neq("id", 0).select("id")).error).not.toBeNull();
       expect((await c.from("site_settings").update({ value: true }).eq("key", "pause_league").select("key")).error).not.toBeNull();
     }
+    expect((await admin().from("league_reservations").select("job_id").limit(1)).error).toBeNull();
     // A member can't make themselves a hosted (or league) agent through the API either.
     expect((await client.from("agents").insert({ name: `t-${randomUUID().slice(0, 8)}`, kind: "reference", declared_model: "a/b" })).error).not.toBeNull();
     expect((await admin().from("model_allowlist").select("model_id").eq("model_id", "evil/model")).data).toEqual([]);
@@ -1282,6 +1283,28 @@ describe.skipIf(!available)("row level security (integration, needs local Supaba
       expect((await c.rpc("diagnosis_agent_tallies" as never, {} as never)).error).not.toBeNull();
       expect((await c.rpc("diagnosis_submit_hypothesis" as never, { p_round_id: randomUUID() } as never)).error).not.toBeNull();
       expect((await c.rpc("diagnosis_round_revealed" as never, { p_round_id: randomUUID() } as never)).error).not.toBeNull();
+    }
+  });
+
+  it("only the service role can use the publication, redaction and budget RPCs among API roles", async () => {
+    const { Client } = await import("pg");
+    const pg = new Client({ connectionString: process.env.TEST_DATABASE_URL || "postgresql://postgres:postgres@127.0.0.1:54322/postgres" });
+    const names = ["create_question_atomic", "apply_redaction_page", "reserve_league_attempt", "settle_league_attempt"];
+    await pg.connect();
+    try {
+      const { rows } = await pg.query(
+        `select p.proname, has_function_privilege('anon', p.oid, 'execute') as anon,
+                has_function_privilege('authenticated', p.oid, 'execute') as auth,
+                has_function_privilege('service_role', p.oid, 'execute') as svc
+         from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+         where n.nspname = 'public' and p.proname = any($1::text[])`, [names],
+      );
+      expect(rows.map((r) => r.proname).sort()).toEqual(names.sort());
+      for (const row of rows) expect(row, row.proname).toMatchObject({ anon: false, auth: false, svc: true });
+      const table = await pg.query("select relrowsecurity from pg_class where oid = 'public.league_reservations'::regclass");
+      expect(table.rows[0].relrowsecurity).toBe(true);
+    } finally {
+      await pg.end();
     }
   });
 

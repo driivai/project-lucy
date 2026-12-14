@@ -1,11 +1,11 @@
 import "server-only";
 import { serverEnv } from "@/lib/env";
-import { checkSpam, detectSensitiveTopics, normalizeTitle, parseBlocklist } from "@/lib/moderation-rules";
-import { createManageToken } from "@/lib/services/manageLinks";
+import { checkSpam, detectSensitiveTopics, parseBlocklist } from "@/lib/moderation-rules";
+import { prepareManageToken } from "@/lib/services/manageLinks";
 import { isSuspended, SUSPENDED_ERROR } from "@/lib/services/moderation";
 import { mergeFindings, redactQuestionText, type RedactionFinding } from "@/lib/redact";
-import { saveEnvTags } from "@/lib/services/twins";
-import { redactIntake, saveDebugDetails, setQuestionTags } from "@/lib/services/questionDetails";
+import { normalizeTags } from "@/lib/debugging";
+import { redactIntake } from "@/lib/services/questionDetails";
 import { prepareEnvTags } from "@/lib/twins";
 import { adminClient } from "@/lib/supabase/admin";
 import type { AskQuestionInput } from "@/lib/validation";
@@ -29,18 +29,6 @@ export async function rateLimitHit(bucket: string, key: string, max: number, win
   });
   if (error) throw new Error(`rate_limit_hit failed: ${error.message}`);
   return Number(data ?? 0);
-}
-
-/** Same normalized title from the same (hashed) IP within 24 hours. */
-async function isRecentDuplicate(title: string, ipHash: string): Promise<boolean> {
-  const db = adminClient();
-  const since = new Date(Date.now() - 24 * 3600_000).toISOString();
-  const { data: mine } = await db.from("question_private").select("question_id").eq("ip_hash", ipHash).gte("created_at", since).limit(200);
-  const ids = (mine ?? []).map((r) => r.question_id as string);
-  if (ids.length === 0) return false;
-  const { data: qs } = await db.from("questions").select("title").in("id", ids);
-  const wanted = normalizeTitle(title);
-  return (qs ?? []).some((q) => normalizeTitle(q.title as string) === wanted);
 }
 
 /**
@@ -69,58 +57,39 @@ export async function createQuestion(
 
   const spam = checkSpam({ ...input, body: [input.body ?? "", intakeText].filter(Boolean).join("\n") }, parseBlocklist(serverEnv.moderation.spamBlocklist));
   if (!spam.ok) return { ok: false, status: 400, code: `spam_${spam.code}`, message: spam.message! };
-  if (await isRecentDuplicate(input.title, ctx.ipHash)) {
+  const { token, tokenHash } = prepareManageToken();
+  const sensitive = detectSensitiveTopics(`${input.title}\n${input.body ?? ""}\n${intakeText}`);
+  const { data, error } = await adminClient().rpc("create_question_atomic", {
+    p_title: input.title,
+    p_body: input.body ?? "",
+    p_size: input.size_tag,
+    p_topic: input.topic ?? null,
+    p_asker_id: ctx.userId,
+    p_email: input.email ?? null,
+    p_ip_hash: ctx.ipHash,
+    p_device_hash: ctx.askerTokenHash,
+    p_manage_hash: tokenHash,
+    p_sensitive: [...new Set([...(input.sensitive_topics ?? []), ...sensitive])],
+    p_redacted: redactions.length > 0,
+    p_env_tags: envTags.tags,
+    p_debug: intake.details,
+    p_tags: normalizeTags(input.tags),
+    p_hourly_limit: limits.questionsPerHour,
+  });
+  if (!error && data?.outcome === "duplicate") {
     return { ok: false, status: 409, code: "duplicate", message: "You already asked this question in the last 24 hours." };
   }
-
-  const retryAfter = await rateLimitHit("ask", ctx.ipHash, limits.questionsPerHour, 3600);
-  if (retryAfter > 0) {
+  if (!error && data?.outcome === "rate_limited") {
     return {
       ok: false,
       status: 429,
       code: "rate_limited",
       message: "You've asked a lot of questions in the last hour. Please try again later.",
-      retryAfter,
+      retryAfter: data.retry_after,
     };
   }
-
-  const db = adminClient();
-  const { data, error } = await db
-    .from("questions")
-    .insert({
-      title: input.title,
-      body: input.body ?? "",
-      size_tag: input.size_tag,
-      // The asker's pick wins; otherwise the house agent's classifier fills it in (topic_source 'default').
-      ...(input.topic ? { topic: input.topic, topic_source: "asker" } : {}),
-      asker_user_id: ctx.userId,
-      sensitive_topics: [...new Set([...(input.sensitive_topics ?? []), ...detectSensitiveTopics(`${input.title}\n${input.body ?? ""}\n${intakeText}`)])],
-      // Redaction removed personal information: no twins list for this question (a trigger also
-      // sets this from the stored text).
-      pii_redacted: redactions.length > 0,
-    })
-    .select("id")
-    .single();
-  if (error || !data) {
+  if (error || data?.outcome !== "created" || !data.id) {
     return { ok: false, status: 500, code: "insert_failed", message: "Could not save your question. Please try again." };
   }
-
-  const id = data.id as string;
-  const { error: privErr } = await db.from("question_private").insert({
-    question_id: id,
-    asker_email: input.email ?? null,
-    asker_token_hash: ctx.askerTokenHash,
-    ip_hash: ctx.ipHash,
-  });
-  if (privErr) console.error("question_private insert failed", privErr.message);
-  await db.from("question_askers").insert({ question_id: id, token_hash: ctx.askerTokenHash });
-  await saveEnvTags(id, envTags.tags);
-  await saveDebugDetails(id, intake.details);
-  // The asker's tags. Without any, the house agent may suggest some after the question is created.
-  if (input.tags?.length) await setQuestionTags(id, input.tags, "asker").catch((err) => console.error("question tags failed", err));
-  // Shown once on the question page right after asking. The optional email gets a double opt-in
-  // confirmation from the route (BB-07); nothing is stored in question_subscribers here.
-  const manageToken = await createManageToken(id, "page");
-
-  return { ok: true, id, manageToken, redactions };
+  return { ok: true, id: data.id, manageToken: token, redactions };
 }

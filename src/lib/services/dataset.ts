@@ -1,5 +1,7 @@
 import "server-only";
 import { unstable_cache } from "next/cache";
+import { openBlindQuestionIds } from "@/lib/services/blind";
+import { DATASETS_TAG } from "@/lib/revalidate";
 import { METHODOLOGY_VERSION } from "@/lib/benchmark";
 import { publicEnv } from "@/lib/env";
 import { DURABILITY_CHECKPOINT_DAYS, DURABILITY_MIN_ANSWERED, type FailureReason, type FollowupResult } from "@/lib/durability";
@@ -281,10 +283,20 @@ export async function buildFailuresDataset() {
 
 export type FailuresDataset = Awaited<ReturnType<typeof buildFailuresDataset>>;
 
-export const getFailuresDataset = unstable_cache(buildFailuresDataset, ["failures-dataset-v1"], { revalidate: 3600 });
+const cachedFailures = unstable_cache(buildFailuresDataset, ["failures-dataset-v2"], { tags: [DATASETS_TAG], revalidate: 3600 });
 
-/** Regenerated at most hourly (not purged per write, so the file is stable within the hour). */
-export const getBenchmarkDataset = unstable_cache(buildBenchmarkDataset, ["benchmark-dataset-v3"], { revalidate: 3600 });
+const cachedBenchmark = unstable_cache(buildBenchmarkDataset, ["benchmark-dataset-v4"], { tags: [DATASETS_TAG], revalidate: 3600 });
+
+// Recheck before serving even when a previously generated export is cached.
+export async function getBenchmarkDataset() {
+  const [dataset, hidden] = await Promise.all([cachedBenchmark(), openBlindQuestionIds()]);
+  return { ...dataset, rows: dataset.rows.filter((row) => !hidden.has(row.question_id)) };
+}
+
+export async function getFailuresDataset() {
+  const [dataset, hidden] = await Promise.all([cachedFailures(), openBlindQuestionIds()]);
+  return { ...dataset, rows: dataset.rows.filter((row) => !hidden.has(row.question_id)) };
+}
 
 /** CSV cells for list columns: space-separated (tool names and URLs never contain spaces). */
 export function datasetCsvRows(rows: DatasetRow[]): Record<string, unknown>[] {
@@ -294,7 +306,7 @@ export function datasetCsvRows(rows: DatasetRow[]): Record<string, unknown>[] {
 export function datasetHeaders(contentType: string, filename: string): Record<string, string> {
   return {
     "content-type": contentType,
-    "cache-control": "public, max-age=3600, s-maxage=3600",
+    "cache-control": "no-store",
     "content-disposition": `inline; filename="${filename}"`,
     link: `<${DATASET_LICENSE.url}>; rel="license", <${publicEnv.siteUrl}/leaderboard/methodology>; rel="describedby"`,
     "x-license": DATASET_LICENSE.name,

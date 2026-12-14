@@ -31,12 +31,12 @@ export function clearSiteFlagsCache() {
   cache = null;
 }
 
-/** Current flags, cached for a few seconds per instance. Fails open (no flags) on errors. */
+/** Never use stale permission to write. Incomplete flags also make the status route return 503. */
 export async function fetchSiteFlags(fetchImpl: typeof fetch = fetch): Promise<Flags> {
   if (cache && Date.now() - cache.at < TTL_MS) return cache.flags;
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  if (!url || !key) return {};
+  if (!url || !key) return { read_only_mode: true };
   try {
     const res = await fetchImpl(`${url}/rest/v1/rpc/get_site_flags`, {
       method: "POST",
@@ -45,11 +45,12 @@ export async function fetchSiteFlags(fetchImpl: typeof fetch = fetch): Promise<F
       cache: "no-store",
       signal: AbortSignal.timeout(1500),
     });
-    if (!res.ok) return cache?.flags ?? {};
+    if (!res.ok) return { read_only_mode: true };
     const flags = (await res.json()) as Flags;
-    cache = { at: Date.now(), flags: flags && typeof flags === "object" ? flags : {} };
+    if (typeof flags?.read_only_mode !== "boolean") return { read_only_mode: true };
+    cache = { at: Date.now(), flags };
     return cache.flags;
   } catch {
-    return cache?.flags ?? {};
+    return { read_only_mode: true };
   }
 }

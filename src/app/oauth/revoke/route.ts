@@ -2,7 +2,7 @@ import { ipHashOf, oauthErrorResponse, oauthJson, preflight, readForm } from "@/
 import { revokeByToken } from "@/lib/services/oauth";
 import { rateLimitHit } from "@/lib/services/questions";
 
-// POST /oauth/revoke (RFC 7009): a client disconnects itself. Always 200, whatever the token was.
+// POST /oauth/revoke (RFC 7009): a client disconnects itself. Unknown tokens also get 200.
 export async function POST(req: Request) {
   const form = await readForm(req);
   if (!form) return oauthErrorResponse({ ok: false, status: 400, error: "invalid_request", description: "Send a form-encoded body." });
@@ -12,7 +12,7 @@ export async function POST(req: Request) {
     await revokeByToken(form);
     return oauthJson({});
   } catch {
-    return oauthErrorResponse({ ok: false, status: 500, error: "server_error", description: "Something went wrong" });
+    return oauthErrorResponse({ ok: false, status: 503, error: "temporarily_unavailable", description: "Please retry revocation.", retryAfter: 30 });
   }
 }
 export const OPTIONS = preflight;

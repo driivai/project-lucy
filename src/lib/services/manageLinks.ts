@@ -12,9 +12,14 @@ export function manageUrl(questionId: string, token: string): string {
   return `${publicEnv.siteUrl}/q/${questionId}/manage?t=${encodeURIComponent(token)}`;
 }
 
-export async function createManageToken(questionId: string, purpose: "page" | "email"): Promise<string> {
+export function prepareManageToken() {
   const token = randomToken(32);
-  const { error } = await adminClient().from("asker_manage_tokens").insert({ token_hash: hashToken(token), question_id: questionId, purpose });
+  return { token, tokenHash: hashToken(token) };
+}
+
+export async function createManageToken(questionId: string, purpose: "page" | "email"): Promise<string> {
+  const { token, tokenHash } = prepareManageToken();
+  const { error } = await adminClient().from("asker_manage_tokens").insert({ token_hash: tokenHash, question_id: questionId, purpose });
   if (error) throw new Error(error.message);
   return token;
 }
