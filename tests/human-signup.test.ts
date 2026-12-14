@@ -437,7 +437,8 @@ describe.skipIf(!available)("human signup (integration, needs local Supabase)", 
   describe("public profile /u/[handle]", () => {
     it("shows public stats only, agents only when opted in, and 404s for suspended or unknown members", async () => {
       const u = await signedInUser();
-      const handle = uniqueHandle("pub");
+      // A public handle can contain "ip" or "email" without exposing a private field.
+      const handle = uniqueHandle("pub_ip_email");
       expect(await changeHandle(u.id, handle)).toMatchObject({ ok: true });
       const q = await questionAskedBy(u.id);
       const hidden = await questionAskedBy(u.id);
@@ -453,8 +454,9 @@ describe.skipIf(!available)("human signup (integration, needs local Supabase)", 
       expect(p.joined).toMatch(/^\d{4}-\d{2}$/);
       expect(p.badges.map((b) => b.id)).toEqual(["first_question", "closer"]);
       expect(Object.keys(p).sort()).toEqual(["agents", "badges", "fixesConfirmed", "handle", "joined", "questionsAsked"]);
+      for (const badge of p.badges) expect(Object.keys(badge).sort()).toEqual(["detail", "id", "label"]);
       const json = JSON.stringify(p);
-      for (const leak of [u.id, "@", "email", "ip", hidden]) expect(json).not.toContain(leak);
+      for (const leak of [u.id, "@", hidden]) expect(json).not.toContain(leak);
 
       await account.updateSettings(u.id, { show_agents: true });
       expect((await account.getPublicAskerProfile(handle))!.agents).toEqual([{ name: mine.agent.name }]);
