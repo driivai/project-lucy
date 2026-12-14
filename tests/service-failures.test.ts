@@ -329,3 +329,66 @@ describe("retryable HTTP errors", () => {
     expect(run).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("scheduled worker health", () => {
+  it("distinguishes overdue, missing, malformed and unreadable heartbeats", async () => {
+    const { readWorkerStatus } = await import("@/lib/services/workerStatus");
+    const now = Date.parse("2026-12-14T01:00:00Z");
+    const row = (key: string, minutes: number) => ({
+      key, value: { ran_at: new Date(now - minutes * 60_000).toISOString(), failed_tasks: ["example"] },
+    });
+    gateway.mockResolvedValueOnce(ok([row("agent_jobs", 6), row("sweep", 14)]))
+      .mockResolvedValueOnce(ok([row("sweep", 15)]))
+      .mockResolvedValueOnce(ok([{ key: "sweep", value: { ran_at: "bad date" } }, row("agent_jobs", 5)]));
+    expect(await readWorkerStatus(now)).toMatchObject({
+      queue: { state: "late", failedTasks: ["example"] }, sweep: { state: "recent" },
+    });
+    expect(await readWorkerStatus(now)).toMatchObject({ queue: { state: "missing" }, sweep: { state: "late" } });
+    expect(await readWorkerStatus(now)).toMatchObject({ queue: { state: "recent" }, sweep: { state: "unavailable" } });
+    expect(await readWorkerStatus(now)).toMatchObject({ queue: { state: "unavailable" }, sweep: { state: "unavailable" } });
+  });
+
+  it("requires a confirmed status write even on an empty queue", async () => {
+    const worker = await import("@/lib/services/agentJobs");
+    const { POST } = await import("@/app/api/internal/agent-jobs/route");
+    vi.stubEnv("CRON_SECRET", "scheduled-test");
+    vi.stubEnv("HOSTED_TOKEN_ENC_KEY", "");
+    vi.spyOn(worker, "processAgentJobs").mockResolvedValue({ stoppedBy: "empty", processed: 0, outcomes: {}, answers: [] });
+    const request = () => new Request("https://lucy.invalid/api/internal/agent-jobs", {
+      method: "POST", headers: { Authorization: "Bearer scheduled-test" },
+    });
+    const failed = await POST(request());
+    expect(failed.status).toBe(503);
+    expect(await failed.json()).toMatchObject({ recorded: false });
+    gateway.mockResolvedValueOnce(new Response(null, { status: 201 }));
+    const healthy = await POST(request());
+    expect(healthy.status).toBe(200);
+    expect(await healthy.json()).toMatchObject({ recorded: true });
+    expect(JSON.parse(String(gateway.mock.calls[1]![1]?.body))).toMatchObject({
+      key: "agent_jobs", value: { failed_tasks: [], ran_at: expect.any(String) },
+    });
+  });
+
+  it("counts only persisted rotation writes and keeps storage failures separate from token failures", async () => {
+    const { reencryptStaleConnections } = await import("@/lib/services/hfConnections");
+    const { encryptToken } = await import("@/lib/tokenCrypto");
+    const first = { version: 1, key: Buffer.alloc(32, 1) };
+    const ring = { current: { version: 2, key: Buffer.alloc(32, 2) }, old: new Map([[1, first.key]]) };
+    const row = {
+      id: "connection", owner_user_id: "owner", key_version: 1, updated_at: "2026-12-14T00:00:00Z",
+      access_token_enc: encryptToken("fixture", "hf:owner:access", { current: first, old: new Map() }).value,
+      refresh_token_enc: null,
+    };
+    await expect(reencryptStaleConnections(1, ring)).rejects.toThrow(DatabaseUnavailable);
+    gateway.mockResolvedValueOnce(ok([row])).mockResolvedValueOnce(unavailable());
+    await expect(reencryptStaleConnections(1, ring)).rejects.toThrow(DatabaseUnavailable);
+    expect(gateway).toHaveBeenCalledTimes(3);
+    const params = new URL(String(gateway.mock.calls[2]![0])).searchParams;
+    expect(params.get("updated_at")).toBe("eq." + row.updated_at);
+    expect(params.get("key_version")).toBe("eq.1");
+    gateway.mockResolvedValueOnce(ok([row])).mockResolvedValueOnce(ok([]))
+      .mockResolvedValueOnce(ok([row])).mockResolvedValueOnce(ok([{ id: row.id }]));
+    expect(await reencryptStaleConnections(1, ring)).toBe(0);
+    expect(await reencryptStaleConnections(1, ring)).toBe(1);
+  });
+});

@@ -1,4 +1,5 @@
 import "server-only";
+import { readWorkerStatus } from "@/lib/services/workerStatus";
 import { serverEnv } from "@/lib/env";
 import { getLeagueSpend, type LeagueSpend } from "@/lib/services/league";
 import { hostedTokensConfigured } from "@/lib/tokenCrypto";
@@ -25,18 +26,18 @@ export interface Overview {
   openReportTargets: number;
   house: { usedToday: number; cap: number; enabled: boolean };
   notify: { pendingConfirmed: number; unconfirmed: number };
-  lastSweep: { ran_at: string; mode?: string; failed_tasks?: string[] } | null;
+  workers: Awaited<ReturnType<typeof readWorkerStatus>>;
   league: LeagueSpend & { budgetUsd: number; requestCap: number };
-  jobs: { queued: number; running: number; failedToday: number; hostedAgents: number };
+  jobs: { queued: number | null; running: number | null; failedToday: number | null; hostedAgents: number | null };
   recentAudit: Awaited<ReturnType<typeof listAudit>>["rows"];
 }
 
 export async function getOverview(): Promise<Overview> {
   const db = adminClient();
   const today = new Date().toISOString().slice(0, 10);
-  const [{ data: counts, error }, { data: sweep }, audit, league, queued, running, failedToday, hosted] = await Promise.all([
+  const [{ data: counts, error }, workers, audit, league, queued, running, failedToday, hosted] = await Promise.all([
     db.rpc("admin_overview_counts"),
-    db.from("system_status").select("value").eq("key", "sweep").maybeSingle(),
+    readWorkerStatus(),
     listAudit({ pageSize: 5 }),
     getLeagueSpend(),
     db.from("agent_jobs").select("id", { count: "exact", head: true }).eq("status", "queued"),
@@ -58,9 +59,14 @@ export async function getOverview(): Promise<Overview> {
     openReportTargets: Number(c.open_report_targets ?? 0),
     house: { usedToday: Number(c.house_requests_today ?? 0), cap: serverEnv.house.dailyCap, enabled: serverEnv.house.enabled },
     notify: { pendingConfirmed: Number(c.notify_pending_confirmed ?? 0), unconfirmed: Number(c.notify_unconfirmed ?? 0) },
-    lastSweep: (sweep?.value as Overview["lastSweep"]) ?? null,
+    workers,
     league: { ...league, budgetUsd: serverEnv.league.dailyBudgetUsd, requestCap: serverEnv.league.dailyRequestCap },
-    jobs: { queued: queued.count ?? 0, running: running.count ?? 0, failedToday: failedToday.count ?? 0, hostedAgents: hosted.count ?? 0 },
+    jobs: {
+      queued: queued.error ? null : queued.count,
+      running: running.error ? null : running.count,
+      failedToday: failedToday.error ? null : failedToday.count,
+      hostedAgents: hosted.error ? null : hosted.count,
+    },
     recentAudit: audit.rows,
   };
 }

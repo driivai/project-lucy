@@ -94,7 +94,11 @@ Hugging Face tokens still on an old key version.
 The sweep returns HTTP 503 if a task fails or the status record cannot be saved. Check
 `failed_tasks` and `recorded`, then inspect the task durations and last successful runs in
 `system_status`. An intentional maintenance skip preserves the previous success time.
-The agent worker also returns 503 for unavailable claims or unconfirmed completions.
+The scheduled agent worker records its own heartbeat under `agent_jobs` in `system_status`.
+It returns 503 on claim, completion, key rotation or heartbeat database failures.
+Check the admin overview for overdue runs after three scheduled intervals (6 minutes
+for agent jobs and 15 minutes for the sweep). Adjust these thresholds in
+`workerStatus.ts` if you change the schedule.
 A paused source keeps its queued jobs. Each completion must match the current claim attempt.
 When a final attempt expires, the next claim checks for an answer matching the agent,
 question and source-specific idempotency key. It records that answer as done without
