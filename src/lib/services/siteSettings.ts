@@ -34,13 +34,13 @@ export const SETTING_META: Record<SettingKey, { label: string; description: stri
 
 export { PAUSED_MESSAGES } from "@/lib/siteFlags";
 
-const DEFAULTS: SiteSettings = {
-  pause_new_questions: false,
-  pause_house_agent: false,
-  pause_new_agent_registrations: false,
-  read_only_mode: false,
-  pause_league: false,
-  pause_hosted_agents: false,
+const PAUSED: SiteSettings = {
+  pause_new_questions: true,
+  pause_house_agent: true,
+  pause_new_agent_registrations: true,
+  read_only_mode: true,
+  pause_league: true,
+  pause_hosted_agents: true,
 };
 
 let cache: { at: number; value: SiteSettings } | null = null;
@@ -52,14 +52,20 @@ export function clearSettingsCache() {
 
 export async function getSiteSettings(): Promise<SiteSettings> {
   if (cache && Date.now() - cache.at < TTL_MS) return cache.value;
-  const { data, error } = await adminClient().from("site_settings").select("key, value");
-  if (error) return cache?.value ?? DEFAULTS; // fail open: a settings read error must not take the site down
-  const value = { ...DEFAULTS };
-  for (const row of data ?? []) {
-    if ((SETTING_KEYS as readonly string[]).includes(row.key)) value[row.key as SettingKey] = row.value === true;
+  try {
+    const { data, error } = await adminClient().from("site_settings").select("key, value");
+    if (error || !data) return { ...PAUSED };
+    const value = { ...PAUSED };
+    for (const key of SETTING_KEYS) {
+      const flag = data.find((row) => row.key === key)?.value;
+      if (typeof flag !== "boolean") return { ...PAUSED };
+      value[key] = flag;
+    }
+    cache = { at: Date.now(), value };
+    return value;
+  } catch {
+    return { ...PAUSED };
   }
-  cache = { at: Date.now(), value };
-  return value;
 }
 
 export async function writeSetting(key: SettingKey, value: boolean, by: string): Promise<void> {

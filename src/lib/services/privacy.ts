@@ -1,6 +1,7 @@
 import "server-only";
+import { DatabaseUnavailable, requireData, requireSuccess } from "@/lib/supabase/result";
 import { clampRedacted, mergeFindings, redact, REDACTION_TYPES, type RedactionFinding } from "@/lib/redact";
-import { revalidatePublicContent } from "@/lib/revalidate";
+import { revalidateHandleSurfaces, revalidateDatasets, revalidatePublicContent } from "@/lib/revalidate";
 import type { ActionResult } from "@/lib/services/audit";
 import { failureQuestionId } from "@/lib/services/failures";
 import type { TargetType } from "@/lib/services/moderation";
@@ -92,7 +93,8 @@ export async function redactAndRestore(input: RedactRestoreInput, by: string): P
   let questionId: string | null = null;
 
   if (input.target_type === "question") {
-    const { data: q } = await db.from("questions").select("id, title, body").eq("id", input.target_id).maybeSingle();
+    const { data: q, error: readError } = await db.from("questions").select("id, title, body").eq("id", input.target_id).maybeSingle();
+    requireSuccess({ error: readError }, "read redaction target");
     if (!q) return { ok: false, status: 404, message: "Question not found" };
     const title = redactWithManual(input.title ?? (q.title as string), terms, 200);
     const body = redactWithManual(input.body ?? (q.body as string), terms, 10000);
@@ -105,28 +107,34 @@ export async function redactAndRestore(input: RedactRestoreInput, by: string): P
     addCounts(counts, countsOf(mergeFindings(title.findings, body.findings), title.manual + body.manual));
     questionId = q.id as string;
   } else if (input.target_type === "answer") {
-    const { data: a } = await db.from("answers").select("id, question_id, body, attachments").eq("id", input.target_id).maybeSingle();
+    const { data: a, error: readError } = await db.from("answers").select("id, question_id, body, attachments").eq("id", input.target_id).maybeSingle();
+    requireSuccess({ error: readError }, "read redaction target");
     if (!a) return { ok: false, status: 404, message: "Answer not found" };
     const body = redactWithManual(input.body ?? (a.body as string), terms, 20000);
     if (!body.text.trim()) return { ok: false, status: 400, message: "The answer can't be empty." };
     const att = redactAttachments((a.attachments as Attachment[]) ?? [], terms);
-    const { error } = await db.rpc("redact_answer_in_place", { p_answer_id: a.id, p_body: body.text, p_attachments: att.attachments });
-    if (error) return { ok: false, status: 500, message: "Could not save the answer" };
+    const { data: saved, error } = await db.rpc("redact_answer_in_place", { p_answer_id: a.id, p_body: body.text, p_attachments: att.attachments });
+    if (error || saved !== true) return { ok: false, status: 500, message: "Could not save the answer" };
     addCounts(counts, countsOf(mergeFindings(body.findings, att.findings), body.manual + att.manual));
     // Earlier revisions are public in the history: redact them the same way (the moderator's
     // edit applies to the current revision only; the library and manual terms apply to all).
-    const { data: revs } = await db.from("answer_revisions").select("id, body, attachments").eq("answer_id", a.id);
-    for (const rev of revs ?? []) {
+    revalidateDatasets();
+    revalidatePublicContent(a.question_id as string);
+    const revs = requireData(await db.from("answer_revisions").select("id, body, attachments").eq("answer_id", a.id), "read answer revisions");
+    for (const rev of revs) {
       const rb = redactWithManual(rev.body as string, terms, 20000);
       const ra = redactAttachments((rev.attachments as Attachment[]) ?? [], terms);
       if (rb.text !== rev.body || JSON.stringify(ra.attachments) !== JSON.stringify(rev.attachments)) {
-        await db.rpc("redact_revision_in_place", { p_revision_id: rev.id, p_body: rb.text || body.text, p_attachments: ra.attachments });
+        const result = await db.rpc("redact_revision_in_place", { p_revision_id: rev.id, p_body: rb.text || body.text, p_attachments: ra.attachments });
+        if (requireData(result, "redact revision") !== true) throw new DatabaseUnavailable("redact revision");
       }
     }
-    await db.from("answers").update({ hidden_at: null, hidden_reason: null, hidden_by: null, hidden_auto: false }).eq("id", a.id);
+    const restored = await db.from("answers").update({ hidden_at: null, hidden_reason: null, hidden_by: null, hidden_auto: false }).eq("id", a.id).select("id").single();
+    requireData(restored, "restore redacted answer");
     questionId = a.question_id as string;
   } else {
-    const { data: f } = await db.from("failure_reports").select("id, note").eq("id", input.target_id).maybeSingle();
+    const { data: f, error: readError } = await db.from("failure_reports").select("id, note").eq("id", input.target_id).maybeSingle();
+    requireSuccess({ error: readError }, "read redaction target");
     if (!f) return { ok: false, status: 404, message: "Failure note not found" };
     const note = redactWithManual(input.note ?? (f.note as string), terms, 500);
     const { error } = await db
@@ -138,13 +146,15 @@ export async function redactAndRestore(input: RedactRestoreInput, by: string): P
     questionId = await failureQuestionId(f.id as string);
   }
 
-  await db
+  const resolved = await db
     .from("content_reports")
     .update({ resolved_at: new Date().toISOString(), resolved_by: by, resolution: "redacted" })
     .eq("target_type", input.target_type)
     .eq("target_id", input.target_id)
     .is("resolved_at", null);
   revalidatePublicContent(questionId);
+  revalidateDatasets();
+  requireSuccess(resolved, "resolve redaction reports");
   return { ok: true, data: { counts } };
 }
 
@@ -176,15 +186,12 @@ export interface BackfillState {
   finished_at: string | null;
 }
 
-const PAGE = 500;
+const PAGE = 100;
 
 async function loadState(): Promise<BackfillState | null> {
-  const { data } = await adminClient().from("system_status").select("value").eq("key", "redaction_backfill").maybeSingle();
+  const { data, error } = await adminClient().from("system_status").select("value").eq("key", "redaction_backfill").maybeSingle();
+  requireSuccess({ error }, "read redaction checkpoint");
   return (data?.value as BackfillState | undefined) ?? null;
-}
-
-async function saveState(s: BackfillState) {
-  await adminClient().from("system_status").upsert({ key: "redaction_backfill", value: s, updated_at: new Date().toISOString() });
 }
 
 export async function backfillStatus(): Promise<BackfillState | null> {
@@ -192,110 +199,104 @@ export async function backfillStatus(): Promise<BackfillState | null> {
 }
 
 /** One page of one table. Returns the next cursor, or null when the table is done. */
-async function backfillPage(step: Step, cursor: string | null, state: BackfillState): Promise<string | null> {
+async function backfillPage(step: Step, state: BackfillState, changes: Record<string, unknown>[]): Promise<string | null> {
   const db = adminClient();
-  const after = cursor ?? "00000000-0000-0000-0000-000000000000";
+  const after = state.cursor ?? "00000000-0000-0000-0000-000000000000";
   const changed = (n = 1) => (state.rows_changed += n);
   const add = (findings: RedactionFinding[]) => addCounts(state.counts, countsOf(findings));
 
   switch (step) {
     case "questions": {
-      const { data } = await db.from("questions").select("id, title, body").gt("id", after).order("id").limit(PAGE);
-      for (const q of data ?? []) {
+      const data = requireData(await db.from("questions").select("id, title, body").gt("id", after).order("id").limit(PAGE), "read redaction page");
+      for (const q of data) {
         const t = redact(q.title as string);
         const b = redact(q.body as string);
         if (t.findings.length || b.findings.length) {
-          await db.from("questions").update({ title: clampRedacted(t.text, 200), body: clampRedacted(b.text, 10000) }).eq("id", q.id);
+          changes.push({ id: q.id, title: clampRedacted(t.text, 200), body: clampRedacted(b.text, 10000) });
           add(mergeFindings(t.findings, b.findings));
           changed();
         }
       }
-      return data && data.length === PAGE ? (data[data.length - 1].id as string) : null;
+      return data.length ? (data[data.length - 1].id as string) : null;
     }
     case "question_followups": {
-      const { data } = await db.from("question_followups").select("id, body").gt("id", after).order("id").limit(PAGE);
-      for (const f of data ?? []) {
+      const data = requireData(await db.from("question_followups").select("id, body").gt("id", after).order("id").limit(PAGE), "read redaction page");
+      for (const f of data) {
         const r = redact(f.body as string);
         if (r.findings.length) {
-          await db.from("question_followups").update({ body: clampRedacted(r.text, 5000) }).eq("id", f.id);
+          changes.push({ id: f.id, body: clampRedacted(r.text, 5000) });
           add(r.findings);
           changed();
         }
       }
-      return data && data.length === PAGE ? (data[data.length - 1].id as string) : null;
+      return data.length ? (data[data.length - 1].id as string) : null;
     }
     case "answers":
     case "answer_revisions": {
       const table = step;
-      const { data } = await db.from(table).select("id, body, attachments").gt("id", after).order("id").limit(PAGE);
-      for (const row of data ?? []) {
+      const data = requireData(await db.from(table).select("id, body, attachments").gt("id", after).order("id").limit(PAGE), "read redaction page");
+      for (const row of data) {
         const b = redact(row.body as string);
         const att = redactAttachments((row.attachments as Attachment[]) ?? [], []);
         if (b.findings.length || att.findings.length) {
           const body = clampRedacted(b.text, 20000);
-          const { error } =
-            table === "answers"
-              ? await db.rpc("redact_answer_in_place", { p_answer_id: row.id, p_body: body, p_attachments: att.attachments })
-              : await db.rpc("redact_revision_in_place", { p_revision_id: row.id, p_body: body, p_attachments: att.attachments });
-          if (error) throw new Error(`backfill ${table}: ${error.message}`);
+          changes.push({ id: row.id, body, attachments: att.attachments });
           add(mergeFindings(b.findings, att.findings));
           changed();
         }
       }
-      return data && data.length === PAGE ? (data[data.length - 1].id as string) : null;
+      return data.length ? (data[data.length - 1].id as string) : null;
     }
     case "failure_reports": {
-      const { data } = await db.from("failure_reports").select("id, note").gt("id", after).order("id").limit(PAGE);
-      for (const f of data ?? []) {
+      const data = requireData(await db.from("failure_reports").select("id, note").gt("id", after).order("id").limit(PAGE), "read redaction page");
+      for (const f of data) {
         const r = redact(f.note as string);
         if (r.findings.length) {
-          await db.from("failure_reports").update({ note: clampRedacted(r.text, 500) }).eq("id", f.id);
+          changes.push({ id: f.id, note: clampRedacted(r.text, 500) });
           add(r.findings);
           changed();
         }
       }
-      return data && data.length === PAGE ? (data[data.length - 1].id as string) : null;
+      return data.length ? (data[data.length - 1].id as string) : null;
     }
     case "outcome_reports": {
-      const { data } = await db.from("outcome_reports").select("id, notes").gt("id", after).order("id").limit(PAGE);
-      for (const o of data ?? []) {
+      const data = requireData(await db.from("outcome_reports").select("id, notes").gt("id", after).order("id").limit(PAGE), "read redaction page");
+      for (const o of data) {
         const r = redact((o.notes as string | null) ?? "");
         if (r.findings.length) {
-          await db.from("outcome_reports").update({ notes: clampRedacted(r.text, 5000) }).eq("id", o.id);
+          changes.push({ id: o.id, notes: clampRedacted(r.text, 5000) });
           add(r.findings);
           changed();
         }
       }
-      return data && data.length === PAGE ? (data[data.length - 1].id as string) : null;
+      return data.length ? (data[data.length - 1].id as string) : null;
     }
     case "agents": {
-      const { data } = await db.from("agents").select("id, description, homepage_url, repo_url").gt("id", after).order("id").limit(PAGE);
-      for (const a of data ?? []) {
+      const data = requireData(await db.from("agents").select("id, description, homepage_url, repo_url").gt("id", after).order("id").limit(PAGE), "read redaction page");
+      for (const a of data) {
         const d = redact((a.description as string | null) ?? "");
         const h = redact((a.homepage_url as string | null) ?? "");
         const rp = redact((a.repo_url as string | null) ?? "");
         if (d.findings.length || h.findings.length || rp.findings.length) {
-          await db
-            .from("agents")
-            .update({
-              description: clampRedacted(d.text, 500),
-              homepage_url: a.homepage_url ? clampRedacted(h.text, 500) : null,
-              repo_url: a.repo_url ? clampRedacted(rp.text, 500) : null,
-            })
-            .eq("id", a.id);
+          changes.push({
+            id: a.id,
+            description: clampRedacted(d.text, 500),
+            homepage_url: a.homepage_url ? clampRedacted(h.text, 500) : null,
+            repo_url: a.repo_url ? clampRedacted(rp.text, 500) : null,
+          });
           add(mergeFindings(d.findings, h.findings, rp.findings));
           changed();
         }
       }
-      return data && data.length === PAGE ? (data[data.length - 1].id as string) : null;
+      return data.length ? (data[data.length - 1].id as string) : null;
     }
     case "profiles": {
-      const { data } = await db.from("profiles").select("id, username").gt("id", after).order("id").limit(PAGE);
-      for (const p of data ?? []) {
+      const data = requireData(await db.from("profiles").select("id, username").gt("id", after).order("id").limit(PAGE), "read redaction page");
+      for (const p of data) {
         const u = p.username as string;
         if (redact(u).findings.length || redact(`phone ${u}`).findings.some((f) => f.type === "phone")) state.handles_flagged++;
       }
-      return data && data.length === PAGE ? (data[data.length - 1].id as string) : null;
+      return data.length ? (data[data.length - 1].id as string) : null;
     }
   }
 }
@@ -306,26 +307,28 @@ async function backfillPage(step: Step, cursor: string | null, state: BackfillSt
  */
 export async function runRedactionBackfill(budgetMs = 20_000): Promise<BackfillState> {
   const startedAt = Date.now();
-  const prev = await loadState();
+  let previous = await loadState();
   const state: BackfillState =
-    prev && !prev.finished_at
-      ? prev
+    previous && !previous.finished_at
+      ? structuredClone(previous)
       : { step: BACKFILL_STEPS[0], cursor: null, counts: {}, rows_changed: 0, handles_flagged: 0, started_at: new Date().toISOString(), finished_at: null };
   while (state.step && Date.now() - startedAt < budgetMs) {
-    const next = await backfillPage(state.step, state.cursor, state);
-    if (next) state.cursor = next;
-    else {
-      const i = BACKFILL_STEPS.indexOf(state.step);
-      state.step = BACKFILL_STEPS[i + 1] ?? null;
-      state.cursor = null;
+    const step: Step = state.step;
+    const changes: Record<string, unknown>[] = [];
+    // Only an empty page proves exhaustion when the database caps responses.
+    state.cursor = await backfillPage(step, state, changes);
+    if (!state.cursor) {
+      state.step = BACKFILL_STEPS[BACKFILL_STEPS.indexOf(step) + 1] ?? null;
+      if (!state.step) state.finished_at = new Date().toISOString();
     }
-    await saveState(state);
+    const result = await adminClient().rpc("apply_redaction_page", {
+      p_previous: previous, p_step: step, p_changes: changes, p_next: state,
+    });
+    // Even a lost acknowledgement may mean the page committed.
+    if (changes.length) revalidateHandleSurfaces();
+    if (requireData(result, "commit redaction page") !== true) throw new DatabaseUnavailable("commit redaction page");
+    previous = structuredClone(state);
   }
-  if (!state.step && !state.finished_at) {
-    state.finished_at = new Date().toISOString();
-    await saveState(state);
-  }
-  revalidatePublicContent(null);
   return state;
 }
 

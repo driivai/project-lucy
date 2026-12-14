@@ -1,7 +1,8 @@
 import "server-only";
+import { requireSuccess } from "@/lib/supabase/result";
 import { CANARY_QUESTION_ID } from "@/lib/canaryIds";
 import { serverEnv } from "@/lib/env";
-import { revalidatePublicContent } from "@/lib/revalidate";
+import { revalidateDatasets, revalidatePublicContent } from "@/lib/revalidate";
 import { failureQuestionId, hideFailureNote, reportableFailureNote, unhideFailureNote } from "@/lib/services/failures";
 import { rateLimitHit } from "@/lib/services/questions";
 import { adminClient } from "@/lib/supabase/admin";
@@ -35,7 +36,8 @@ export async function isAdmin(userId: string | null | undefined): Promise<boolea
 
 export async function isSuspended(userId: string | null | undefined): Promise<boolean> {
   if (!userId) return false;
-  const { data } = await adminClient().from("user_suspensions").select("user_id").eq("user_id", userId).maybeSingle();
+  const { data, error } = await adminClient().from("user_suspensions").select("user_id").eq("user_id", userId).maybeSingle();
+  requireSuccess({ error }, "check suspension");
   return !!data;
 }
 
@@ -58,6 +60,7 @@ async function targetQuestionId(type: TargetType, id: string): Promise<string | 
 
 /** Visibility changed: purge the cached public pages and the sitemap data. */
 async function revalidateTarget(type: TargetType, id: string) {
+  revalidateDatasets();
   revalidatePublicContent(await targetQuestionId(type, id));
 }
 
@@ -65,6 +68,7 @@ export async function hideContent(type: TargetType, id: string, reason: string, 
   const db = adminClient();
   if (type === "failure_note") {
     const changed = await hideFailureNote(id, auto);
+    if (changed) revalidateDatasets();
     if (!auto) await resolveReports(type, id, by, "hidden");
     return changed;
   }
@@ -74,75 +78,63 @@ export async function hideContent(type: TargetType, id: string, reason: string, 
     .eq("id", id)
     .is("hidden_at", null)
     .select("id");
-  if (error) throw new Error(error.message);
-  if (!auto) {
-    await db
-      .from("content_reports")
-      .update({ resolved_at: new Date().toISOString(), resolved_by: by, resolution: "hidden" })
-      .eq("target_type", type)
-      .eq("target_id", id)
-      .is("resolved_at", null);
-  }
+  requireSuccess({ error }, "hide content");
   const changed = (data ?? []).length > 0;
   if (changed) await revalidateTarget(type, id);
+  if (!auto) await resolveReports(type, id, by, "hidden");
   return changed;
 }
 
 async function resolveReports(type: TargetType, id: string, by: string | null, resolution: "hidden" | "unhidden" | "dismissed") {
-  await adminClient()
+  const result = await adminClient()
     .from("content_reports")
     .update({ resolved_at: new Date().toISOString(), resolved_by: by, resolution })
     .eq("target_type", type)
     .eq("target_id", id)
     .is("resolved_at", null);
+  requireSuccess(result, "resolve moderation reports");
 }
 
 export async function unhideContent(type: TargetType, id: string, by: string) {
-  const db = adminClient();
   if (type === "failure_note") {
     await unhideFailureNote(id);
-    await resolveReports(type, id, by, "unhidden");
-    return;
+    revalidateDatasets();
+  } else {
+    const result = await adminClient().from(table(type))
+      .update({ hidden_at: null, hidden_reason: null, hidden_by: null, hidden_auto: false }).eq("id", id).select("id").single();
+    requireSuccess(result, "restore moderated content");
+    await revalidateTarget(type, id);
   }
-  await db.from(table(type)).update({ hidden_at: null, hidden_reason: null, hidden_by: null, hidden_auto: false }).eq("id", id);
-  await revalidateTarget(type, id);
-  await db
-    .from("content_reports")
-    .update({ resolved_at: new Date().toISOString(), resolved_by: by, resolution: "unhidden" })
-    .eq("target_type", type)
-    .eq("target_id", id)
-    .is("resolved_at", null);
+  await resolveReports(type, id, by, "unhidden");
 }
 
 export async function dismissReports(type: TargetType, id: string, by: string) {
-  await adminClient()
-    .from("content_reports")
-    .update({ resolved_at: new Date().toISOString(), resolved_by: by, resolution: "dismissed" })
-    .eq("target_type", type)
-    .eq("target_id", id)
-    .is("resolved_at", null);
+  await resolveReports(type, id, by, "dismissed");
 }
 
 /** Moderator revocation: recorded as such, so the owner can't rotate or un-revoke it (BB-01). */
 export async function adminRevokeAgent(agentId: string, by: string) {
-  const { data } = await adminClient()
+  const { data, error } = await adminClient()
     .from("agents")
     .update({ revoked_at: new Date().toISOString(), revoked_by_admin: true, revoked_by: by })
     .eq("id", agentId)
     .eq("kind", "registered")
     .eq("is_canary", false)
     .select("id, name");
+  requireSuccess({ error }, "revoke agent");
   const agent = (data ?? [])[0] ?? null;
   if (agent) revalidatePublicContent(null);
   return agent;
 }
 
 export async function suspendUser(userId: string, reason: string, by: string) {
-  await adminClient().from("user_suspensions").upsert({ user_id: userId, reason: reason.slice(0, 500), created_by: by });
+  const result = await adminClient().from("user_suspensions").upsert({ user_id: userId, reason: reason.slice(0, 500), created_by: by });
+  requireSuccess(result, "update suspension");
 }
 
 export async function unsuspendUser(userId: string) {
-  await adminClient().from("user_suspensions").delete().eq("user_id", userId);
+  const result = await adminClient().from("user_suspensions").delete().eq("user_id", userId);
+  requireSuccess(result, "update suspension");
 }
 
 /**

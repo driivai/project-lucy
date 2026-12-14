@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { admin, anon, cleanup, makeQuestion, signedInUser, supabaseAvailable } from "./helpers";
 import {
   buildHouseMessages,
@@ -276,7 +276,7 @@ const available = await supabaseAvailable();
 describe.skipIf(!available)("house agent failures (integration, needs local Supabase)", async () => {
   const house = await import("@/lib/services/houseAgent");
   const pg = new Client({ connectionString: process.env.TEST_DATABASE_URL || "postgresql://postgres:postgres@127.0.0.1:54322/postgres" });
-  await pg.connect();
+  beforeAll(async () => { await pg.connect(); });
   const base = { enabled: true, ...CFG, modelId: "test/model", dailyCap: 1000 };
   const ok = () => stubFetch([{ content: "Keep a reference to each task." }]);
   const down = () => stubFetch([{ status: 503, text: "overloaded" }]);

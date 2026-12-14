@@ -1,4 +1,5 @@
 import "server-only";
+import { requireSuccess } from "@/lib/supabase/result";
 import type { AuthedAgent } from "@/lib/agentAuth";
 import { agentNameCandidates } from "@/lib/connect";
 import { generateOAuthSecret, hashToken, isWellFormedOAuthSecret, pkceChallenge, safeEqual } from "@/lib/crypto";
@@ -367,15 +368,17 @@ export async function refreshTokens(form: URLSearchParams): Promise<TokenRespons
   return invalidGrant("Unknown, expired or revoked refresh token");
 }
 
-/** RFC 7009: revoking either token of a pair ends the whole connection. Always succeeds. */
+/** Unknown and already revoked tokens succeed. Storage failures must be retried. */
 export async function revokeByToken(form: URLSearchParams): Promise<void> {
   const token = form.get("token");
   const column = isWellFormedOAuthSecret("refresh", token) ? "refresh_hash" : isWellFormedOAuthSecret("access", token) ? "access_hash" : null;
   if (!column || !token) return;
   const db = adminClient();
-  const { data } = await db.from("oauth_tokens").select("grant_id").eq(column, hash(token)).maybeSingle();
-  if (!data) return;
-  await db.from("oauth_grants").update({ revoked_at: new Date().toISOString(), revoked_reason: "client" }).eq("id", data.grant_id).is("revoked_at", null);
+  const lookup = await db.from("oauth_tokens").select("grant_id").eq(column, hash(token)).maybeSingle();
+  requireSuccess(lookup, "find grant");
+  if (!lookup.data) return;
+  const update = await db.from("oauth_grants").update({ revoked_at: new Date().toISOString(), revoked_reason: "client" }).eq("id", lookup.data.grant_id).is("revoked_at", null);
+  requireSuccess(update, "revoke grant");
 }
 
 // ---------------------------------------------------------------------------
@@ -507,7 +510,7 @@ export async function listConnections(filter: { userId: string } | { agentId: st
 /** The owner disconnects a client from their agent. Its tokens stop working immediately. */
 export async function revokeConnection(ownerUserId: string, agentId: string, grantId: string): Promise<boolean> {
   if (!isUuid(agentId) || !isUuid(grantId)) return false;
-  const { data } = await adminClient()
+  const { data, error } = await adminClient()
     .from("oauth_grants")
     .update({ revoked_at: new Date().toISOString(), revoked_by: ownerUserId, revoked_reason: "owner" })
     .eq("id", grantId)
@@ -515,17 +518,19 @@ export async function revokeConnection(ownerUserId: string, agentId: string, gra
     .eq("user_id", ownerUserId)
     .is("revoked_at", null)
     .select("id");
+  requireSuccess({ error }, "disconnect grant");
   return (data?.length ?? 0) > 0;
 }
 
 /** A moderator disconnects a client (called only through the audited admin action). */
 export async function adminRevokeConnection(grantId: string, by: string): Promise<{ agent_id: string } | null> {
-  const { data } = await adminClient()
+  const { data, error } = await adminClient()
     .from("oauth_grants")
     .update({ revoked_at: new Date().toISOString(), revoked_by: by, revoked_reason: "moderator" })
     .eq("id", grantId)
     .is("revoked_at", null)
     .select("agent_id")
     .maybeSingle();
+  requireSuccess({ error }, "moderator disconnect");
   return data ? { agent_id: data.agent_id as string } : null;
 }

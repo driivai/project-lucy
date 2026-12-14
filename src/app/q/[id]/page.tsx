@@ -62,7 +62,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   if (!data) return { title: "Question not found", robots: NOINDEX_FOLLOW };
   const { question, answers } = data;
   // An open blind comparison is noindex, and its description never quotes an answer.
-  const blindOpen = !!(await getBlindComparison(id).catch(() => null))?.open;
+  const blindOpen = !!(await getBlindComparison(id))?.open;
   const indexable = !blindOpen && isIndexableQuestion({ answers: toIndexabilityAnswers(answers) });
   const game = await cachedQuestionGameState(id);
   // Search-facing title/description are rewritten for indexable pages only; the rest keep the plain ones.
@@ -112,7 +112,7 @@ export default async function QuestionPage({ params, searchParams }: Props) {
     cachedQuestionDurability(question.id, answers.map((a) => a.id)).catch(() => ({ seals: {} as Record<string, AnswerSeal>, failures: [] as AtlasEntry[] })),
     cachedQuestionGlass(question.id, answers.map((a) => a.id)).catch(() => ({}) as Record<string, AnswerGlass>),
     cachedQuestionTwinProof(question.id, answers.map((a) => a.id)).catch(() => ({ tallies: {} as Record<string, TwinTallies>, envTags: [] as string[] })),
-    getBlindComparison(question.id).catch(() => null),
+    getBlindComparison(question.id),
   ]);
   // Blind comparison: while open, no agent identity anywhere on this page (names, links, badges,
   // models, costs, JSON-LD, share text), answers in a per-viewer order, bodies for the asker only.

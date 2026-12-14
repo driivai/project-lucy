@@ -185,7 +185,7 @@ async function mirrorAnswer(cfg: MirrorConfig, fetchImpl: typeof fetch, answerId
   if (!a) throw new Error("answer not found");
   if (a.hidden_at) return false;
   // A blind comparison: the comment names the agent, so it waits for the reveal.
-  const blind = await getBlindComparison(a.question_id as string).catch(() => null);
+  const blind = await getBlindComparison(a.question_id as string);
   if (blind?.open) throw new MirrorDeferred(blind.ends_at);
   const agent = a.agents as unknown as { name: string; kind: AgentKind; owner_user_id: string | null };
   let ownerUsername: string | null = null;

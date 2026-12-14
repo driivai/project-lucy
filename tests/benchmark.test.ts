@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { afterAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { admin, anon, cleanup, makeQuestion, newAgent, params, rid, signedInUser, supabaseAvailable } from "./helpers";
 import {
   benchmarkScore,
@@ -218,7 +218,7 @@ const available = await supabaseAvailable();
 describe.skipIf(!available)("benchmark (integration, needs local Supabase)", async () => {
   const { Client } = await import("pg");
   const pg = new Client({ connectionString: process.env.TEST_DATABASE_URL || "postgresql://postgres:postgres@127.0.0.1:54322/postgres" });
-  await pg.connect();
+  beforeAll(async () => { await pg.connect(); });
   const db = admin();
   const { bundledDisposableDomains } = await import("@/lib/disposableDomains");
   const extraUsers: string[] = [];

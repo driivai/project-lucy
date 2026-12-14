@@ -22,7 +22,7 @@ const REVEAL_TEXT = { asker_reported: "the asker tried every answer", expired: "
 
 async function load(id: string) {
   if (!isUuid(id)) return null;
-  const [data, blind] = await Promise.all([cachedQuestionPage(id), getBlindComparison(id).catch(() => null)]);
+  const [data, blind] = await Promise.all([cachedQuestionPage(id), getBlindComparison(id)]);
   if (!data || !blind || blind.open) return null;
   return { data, blind };
 }

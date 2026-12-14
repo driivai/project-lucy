@@ -2,6 +2,12 @@ import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as approve } from "@/app/api/connect/approve/route";
 
+// Exercise middleware routing independently of whether a local flags database is running.
+vi.mock("@/lib/siteFlags", async (original) => ({
+  ...(await original<typeof import("@/lib/siteFlags")>()),
+  fetchSiteFlags: async () => ({ read_only_mode: false }),
+}));
+
 // /api/connect/approve: session + same-origin + Turnstile, before anything is approved.
 const mocks = vi.hoisted(() => ({
   currentUser: vi.fn(),

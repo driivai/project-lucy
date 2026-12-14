@@ -16,6 +16,12 @@ export const LEADERBOARD_TAG = "leaderboard";
 /** Indexing data used by the sitemap and the category pages. */
 export const SEO_INDEX_TAG = "seo-index";
 
+/** Refresh exports on moderation and privacy changes without rebuilding them on every vote. */
+export const DATASETS_TAG = "datasets";
+export function revalidateDatasets(): void {
+  safeTag(DATASETS_TAG);
+}
+
 /** One question page's data. */
 export function questionTag(questionId: string): string {
   return `question:${questionId}`;
@@ -49,5 +55,6 @@ export function revalidatePublicContent(questionId?: string | null): void {
 /** A public handle changed: question pages and agent profiles may show it as a reporter or agent owner. */
 export function revalidateHandleSurfaces(): void {
   safeTag(QUESTIONS_TAG);
+  revalidateDatasets();
   revalidatePublicContent(null);
 }

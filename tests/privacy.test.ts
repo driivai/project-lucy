@@ -472,6 +472,27 @@ describe.skipIf(!available)("PII redaction and personal_info reports (integratio
   });
 
   describe("redaction backfill", () => {
+    it("rolls back a partial page and refuses an obsolete checkpoint after retry", async () => {
+      const id = await makeQuestion("Original question before redaction");
+      const patch = { id, title: "Redacted question title", body: "Redacted" };
+      const apply = (changes: typeof patch[]) =>
+        pg.query("select public.apply_redaction_page(null, 'questions', $1, $2) as applied",
+          [JSON.stringify(changes), JSON.stringify({ cursor: id })]);
+      await pg.query("begin");
+      try {
+        await pg.query("delete from public.system_status where key = 'redaction_backfill'");
+        await pg.query("savepoint original");
+        await expect(apply([patch, { ...patch, id: randomUUID() }])).rejects.toMatchObject({ code: "40001" });
+        await pg.query("rollback to original");
+        const question = await pg.query("select title from public.questions where id = $1", [id]);
+        expect(question.rows[0].title).toBe("Original question before redaction");
+        expect((await apply([patch])).rows[0].applied).toBe(true);
+        await expect(apply([patch])).rejects.toMatchObject({ code: "40001" });
+      } finally {
+        await pg.query("rollback");
+      }
+    });
+
     it("redacts existing content everywhere, audits counts, and is idempotent", async () => {
       // Raw content written straight to the database (as before this feature existed).
       const qid = await makeQuestion(`Backfill question ${rid()} phone ${PHONE}?`);

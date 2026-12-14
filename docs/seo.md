@@ -161,7 +161,7 @@ data is cached instead, with `unstable_cache` and tags:
 | Leaderboard | `cachedLeaderboard(window, topic)` | `leaderboard` |
 | Profile benchmark detail | `cachedAgentBenchmark(agentId)` | `agents`, `leaderboard` |
 | Monthly snapshots | `cachedSnapshot(period)` | `leaderboard` (1 h) |
-| Open dataset | `getBenchmarkDataset()` | none: regenerated hourly |
+| Open dataset | `getBenchmarkDataset()` | `datasets` tag and hourly refresh, with live blind exclusions before each response |
 | Sitemap and category index | `getSeoIndex()` | `seo-index` |
 
 Writes call `revalidatePublicContent()` or `revalidateQuestionPage()` from

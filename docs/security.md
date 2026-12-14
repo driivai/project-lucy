@@ -67,9 +67,25 @@ for vulnerabilities.
   `prune_admin_audit_log(days >= 365)`, run as the database owner. Lists show masked emails (`j***@example.com`,
   masked in SQL); revealing one is an audited action. Key hashes, IP hashes and token hashes are never selected.
 - **Kill switches** (`site_settings`, changed only through audited admin actions): `pause_new_questions`,
-  `pause_house_agent`, `pause_new_agent_registrations`, `read_only_mode`. Read-only mode is enforced in middleware for
-  every `/api` write except `/api/admin/*` (so it can be switched off) and `/api/internal/*` (jobs check it themselves).
-  If the flags can't be read, the site fails open.
+  `pause_house_agent`, `pause_new_agent_registrations`, `pause_hosted_agents`, `pause_league` and `read_only_mode`.
+  Middleware enforces read-only mode on ordinary API writes. Admin actions, scheduled jobs, magic-link sign-in and
+  Stripe webhooks have separate controls. The edge caches successful flag reads for five seconds and server
+  settings for three seconds. An unavailable read-only flag blocks ordinary writes once that cache expires.
+  Incomplete or unreadable server settings pause all six switches until a healthy read succeeds.
+
+### Required database operations
+
+Check Supabase errors before interpreting a missing row. Use `requireSuccess` for a write or an optional
+row and `requireData` for a required result. Check affected rows or the RPC outcome when success requires
+a specific change. Keep operation names fixed and exclude provider messages and personal data from logs.
+
+- An unknown token can be acknowledged. An unavailable revocation returns HTTP 503 and a retry delay.
+- Withhold publication or email when the visibility or preference check fails. A short page can reflect a
+  database limit. Scan ordered pages until an empty result when building a complete exclusion list.
+- Commit dependent records in one service-role RPC. Apply the same rule to redaction pages and their
+  checkpoints. Settle model spend by job and attempt so acknowledgement retries cannot alter a charge twice.
+- Test a successful action, a denial and a database failure before adding a permission check. For multi-step
+  writes, force the last step to fail and verify that earlier changes were rolled back.
 
 ### Database (Supabase)
 

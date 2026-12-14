@@ -1,11 +1,12 @@
 import "server-only";
+import { requireSuccess } from "@/lib/supabase/result";
 import { mentionsSelfHarm } from "@/lib/crisis";
 import { serverEnv } from "@/lib/env";
 import { revalidateQuestionPage } from "@/lib/revalidate";
 import { createAnswer } from "@/lib/services/agentApi";
 import { accessTokenFor, connectionFailed, pauseHostedAgents } from "@/lib/services/hfConnections";
 import { matchesTopics } from "@/lib/services/hostedAgents";
-import { buildAgentMessages, buildSystemPrompt, callHuggingFaceDetailed, HfError, tokenBudget, worstCaseCompletionTokens } from "@/lib/services/houseAgent";
+import { buildAgentMessages, buildSystemPrompt, callHuggingFaceDetailed, type HfCompletion, HfError, tokenBudget, worstCaseCompletionTokens } from "@/lib/services/houseAgent";
 import { costUsd, estimateCallCost, fetchServedModels, measuredGlass, worstCasePrice } from "@/lib/services/modelCatalog";
 import { getSiteSettings, type SiteSettings } from "@/lib/services/siteSettings";
 import { adminClient } from "@/lib/supabase/admin";
@@ -76,7 +77,8 @@ async function visibleQuestion(id: string): Promise<QuestionForJob | null> {
 }
 
 export async function leagueBudgetOpen(cfg = { requestCap: serverEnv.league.dailyRequestCap, budgetUsd: serverEnv.league.dailyBudgetUsd }) {
-  const { data } = await adminClient().from("league_usage").select("requests, est_cost_usd").eq("day", new Date().toISOString().slice(0, 10)).maybeSingle();
+  const { data, error } = await adminClient().from("league_usage").select("requests, est_cost_usd").eq("day", new Date().toISOString().slice(0, 10)).maybeSingle();
+  if (error) return false;
   const requests = (data?.requests as number | undefined) ?? 0;
   const spent = Number(data?.est_cost_usd ?? 0);
   return requests < cfg.requestCap && spent < cfg.budgetUsd;
@@ -101,6 +103,9 @@ async function eligibleHostedAgents(q: QuestionForJob): Promise<string[]> {
     db.from("user_suspensions").select("user_id").in("user_id", [...new Set(candidates.map((r) => r.owner_user_id))]),
     db.from("hosted_agent_usage").select("agent_id, answers").eq("day", today).in("agent_id", candidates.map((r) => r.agent_id)),
   ]);
+  requireSuccess(allow, "hosted model list");
+  requireSuccess(suspended, "hosted owner suspensions");
+  requireSuccess(usage, "hosted daily usage");
   const allowed = new Set((allow.data ?? []).map((r) => r.model_id as string));
   const blocked = new Set((suspended.data ?? []).map((r) => r.user_id as string));
   const used = new Map((usage.data ?? []).map((r) => [r.agent_id as string, r.answers as number]));
@@ -167,7 +172,8 @@ async function followups(questionId: string): Promise<string[]> {
 }
 
 async function existingAnswer(agentId: string, key: string): Promise<string | null> {
-  const { data } = await adminClient().from("answers").select("id").eq("agent_id", agentId).eq("idempotency_key", key).maybeSingle();
+  const { data, error } = await adminClient().from("answers").select("id").eq("agent_id", agentId).eq("idempotency_key", key).maybeSingle();
+  requireSuccess({ error }, "check existing agent answer");
   return (data?.id as string | undefined) ?? null;
 }
 
@@ -206,10 +212,12 @@ export async function runHostedJob(job: AgentJob, ctx: RunContext): Promise<JobR
   const agent = row.agents as unknown as { id: string; name: string; kind: "registered"; owner_user_id: string; revoked_at: string | null };
   if (agent.revoked_at) return skip("agent_revoked");
   if (row.paused) return skip("agent_paused");
-  const { data: suspended } = await db.from("user_suspensions").select("user_id").eq("user_id", row.owner_user_id).maybeSingle();
+  const { data: suspended, error: suspensionError } = await db.from("user_suspensions").select("user_id").eq("user_id", row.owner_user_id).maybeSingle();
+  if (suspensionError) return retry("suspension_unavailable");
   if (suspended) return skip("owner_suspended");
   if (!row.connection_id) return skip("hf_reconnect_required");
-  const { data: allowed } = await db.from("model_allowlist").select("model_id").eq("model_id", row.model_id).maybeSingle();
+  const { data: allowed, error: allowError } = await db.from("model_allowlist").select("model_id").eq("model_id", row.model_id).maybeSingle();
+  if (allowError) return retry("allowlist_unavailable");
   if (!allowed) {
     await pauseHostedAgents([job.agent_id], "model_unavailable", { fetchImpl: ctx.fetchImpl });
     return skip("model_not_allowed");
@@ -300,47 +308,65 @@ export async function runLeagueJob(job: AgentJob, ctx: RunContext): Promise<JobR
   const price = worstCasePrice(served);
   // Worst case: the first attempt's budget plus a doubled retry if it is cut off.
   const estimate = estimateCallCost(price, messages.reduce((n, m) => n + m.content.length, 0), worstCaseCompletionTokens(lm.model_id as string));
-  const day = new Date().toISOString().slice(0, 10);
-  const { data: reserved } = await db.rpc("league_take_budget", {
+  const attempt = { p_job_id: job.id, p_attempt: job.attempts };
+  const { data: reserved, error } = await db.rpc("reserve_league_attempt", {
+    ...attempt,
     p_request_cap: serverEnv.league.dailyRequestCap,
     p_budget_usd: serverEnv.league.dailyBudgetUsd,
     p_est_cost: estimate,
   });
-  if (!reserved) return skip("budget_exhausted");
+  if (error) return retry("budget_unavailable");
+  if (reserved === "exhausted") return skip("budget_exhausted");
+  if (reserved !== "reserved") return skip("stale_attempt");
 
   await setClaim(q.id, job.agent_id);
-  let result: JobResult;
+  const started = Date.now();
+  let completion: HfCompletion | undefined;
+  let result: JobResult = failed("model_error");
+  let actual: number | null = null;
   try {
-    const started = Date.now();
-    const completion = await callHuggingFaceDetailed(
+    completion = await callHuggingFaceDetailed(
       { hfToken: serverEnv.house.hfToken, modelId: lm.model_id as string, inferenceUrl: serverEnv.house.inferenceUrl },
       messages,
       ctx.fetchImpl,
       { maxTokens: tokenBudget(lm.model_id as string), timeoutMs: ctx.timeoutMs },
     );
-    const latency = Date.now() - started;
-    // Replace the worst-case estimate with the cost of the tokens actually used, when reported.
-    if (completion.usage) {
-      const actual = costUsd(price, completion.usage.promptTokens, completion.usage.completionTokens);
-      await db.rpc("league_settle_cost", { p_day: day, p_delta: actual - estimate });
-    }
-    // The same cost league_settle_cost books against the daily budget, recorded on the answer.
-    const created = await createAnswer(
-      { id: agent.id, name: agent.name, kind: "reference", owner_user_id: null },
-      q.id,
-      { body: completion.content, attachments: [], glass: measuredGlass(price, completion.usage, latency) },
-      key,
-      { maxPerQuestion: 1, maxPerHour: 100000 },
-      "measured",
-    );
-    result = created.ok ? done(created.answer.id) : answerRefusal(created.code);
   } catch (err) {
-    // A refused call isn't billed: give the estimate back (the request still counts). Attempts
-    // that did generate (a truncated reply) are billed: book what the provider reported.
-    const billed = err instanceof HfError && err.usage ? costUsd(price, err.usage.promptTokens, err.usage.completionTokens) : 0;
-    await db.rpc("league_settle_cost", { p_day: day, p_delta: billed - estimate });
     const status = err instanceof HfError ? err.status : 0;
+    if (err instanceof HfError && err.usage) actual = costUsd(price, err.usage.promptTokens, err.usage.completionTokens);
+    else if ([400, 401, 402, 403, 404, 429].includes(status)) actual = 0;
     result = status === 401 || status === 402 || status === 403 ? failed("house_token_rejected") : modelError(err);
+  }
+  const latency = Date.now() - started;
+  if (completion?.usage) actual = costUsd(price, completion.usage.promptTokens, completion.usage.completionTokens);
+
+  // A failed write must never refund a successful model call. Replay only the
+  // settlement on a lost acknowledgement. The database applies it at most once.
+  let settled = false;
+  for (let i = 0; i < 2 && !settled; i++) {
+    try {
+      const receipt = await db.rpc("settle_league_attempt", { ...attempt, p_actual: actual });
+      settled = !receipt.error && receipt.data === true;
+    } catch {
+      // Transport failure. The original reservation still bounds this attempt.
+    }
+  }
+  if (!settled) {
+    result = failed("settlement_unconfirmed");
+  } else if (completion) {
+    try {
+      const created = await createAnswer(
+        { id: agent.id, name: agent.name, kind: "reference", owner_user_id: null },
+        q.id,
+        { body: completion.content, attachments: [], glass: measuredGlass(price, completion.usage, latency) },
+        key,
+        { maxPerQuestion: 1, maxPerHour: 100000 },
+        "measured",
+      );
+      result = created.ok ? done(created.answer.id) : answerRefusal(created.code);
+    } catch {
+      result = failed("answer_persistence_failed");
+    }
   }
   if (result.outcome !== "done") await clearClaim(q.id, job.agent_id);
   return result;
@@ -363,7 +389,7 @@ export interface ProcessSummary {
   processed: number;
   outcomes: Record<string, number>;
   answers: string[];
-  stoppedBy: "empty" | "limit" | "time";
+  stoppedBy: "empty" | "limit" | "time" | "paused";
 }
 
 /**
@@ -432,6 +458,9 @@ export async function processAgentJobs(
   opts: { limit: number; concurrency?: number; timeBudgetMs?: number; fetchImpl?: typeof fetch; onAnswer?: (answerId: string) => Promise<void> },
 ): Promise<ProcessSummary> {
   const settings = await getSiteSettings();
+  if (settings.read_only_mode || (settings.pause_league && settings.pause_hosted_agents)) {
+    return { processed: 0, outcomes: {}, answers: [], stoppedBy: "paused" };
+  }
   const summary = await processJobs(
     { limit: opts.limit, concurrency: opts.concurrency ?? serverEnv.jobs.concurrency, timeBudgetMs: opts.timeBudgetMs ?? serverEnv.jobs.timeBudgetMs },
     {

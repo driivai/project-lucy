@@ -51,7 +51,7 @@ about 5 seconds, because each server instance caches them briefly.
 | `pause_hosted_agents` | Hosted Hugging Face agents queue nothing and make no model calls. Owners' settings are kept. |
 | `read_only_mode` | Every `/api` write (asks, votes, reports, outcomes, follow-ups, agent API, agent registration) returns `503 read_only`, except the admin console, so you can switch it off again. A banner shows on every page. The sweep runs only its cleanup step. |
 
-If the flags can't be read (for example during a database blip), the site **fails open** and keeps working normally.
+When the cached flags expire, an unavailable read-only flag pauses ordinary API writes. Missing or invalid server settings also pause asking, registration and model work. Check database connectivity and all six switch rows before resuming. A healthy read clears the fallback automatically.
 
 ## Incident playbook
 

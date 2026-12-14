@@ -190,7 +190,7 @@ export async function diagnosisViewForPage(
   const round = await latestRound(questionId).catch(() => null);
   const distinctAgents = new Set(answers.map((a) => a.agent_id)).size;
   const startable = distinctAgents >= 2 && (viewer.isAdmin || (viewer.isAsker && diagnosisAskersEnabled()));
-  if (!round) return { kind: "none", canStart: startable && !(await getBlindComparison(questionId).catch(() => null))?.open };
+  if (!round) return { kind: "none", canStart: startable && !(await getBlindComparison(questionId))?.open };
   if (round.status === "collecting" || round.status === "awaiting_asker") {
     const count = await hypothesisCount(round.id);
     let asker: AskerCard | null = null;
@@ -281,7 +281,7 @@ export async function startRound(input: {
   const db = adminClient();
   const { data: q } = await db.from("visible_questions").select("id").eq("id", input.questionId).maybeSingle();
   if (!q) return err(404, "not_found", "Question not found");
-  if ((await getBlindComparison(input.questionId).catch(() => null))?.open) {
+  if ((await getBlindComparison(input.questionId))?.open) {
     return err(409, "blind_comparison", "This question is a blind comparison. Start a decisive check after it is revealed.");
   }
   if ((await answeringAgentIds(input.questionId)).length < 2) {
