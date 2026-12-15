@@ -21,7 +21,7 @@ const isAdminPath = (p: string) => p === "/admin" || p.startsWith("/admin/");
 // it can't be used to force a 404 (or a second request) on any other page.
 const NOT_FOUND_MARKER = "x-lucy-404";
 
-export async function middleware(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   // API: only the global request-size gate (no CSP nonce or session refresh needed).
   if (request.nextUrl.pathname.startsWith("/api/")) {
     if (["POST", "PUT", "PATCH"].includes(request.method)) {

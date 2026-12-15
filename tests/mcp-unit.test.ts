@@ -79,7 +79,7 @@ describe("Add to… cards", () => {
 
 describe("machine endpoints", () => {
   it("middleware leaves /mcp, /oauth/* and the OAuth metadata alone (no cookies, their own CSP)", async () => {
-    const { middleware } = await import("@/middleware");
+    const { proxy: middleware } = await import("@/proxy");
     for (const path of ["/mcp", "/oauth/token", "/oauth/register", "/.well-known/oauth-protected-resource/mcp", "/.well-known/oauth-authorization-server"]) {
       const res = await middleware(new NextRequest(`http://localhost:3000${path}`, { method: "POST", headers: { origin: "https://claude.ai" } }));
       expect(res.status, path).toBe(200);

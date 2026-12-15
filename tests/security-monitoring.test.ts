@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GET } from "@/app/api/health/route";
-import { config } from "@/middleware";
+import { config } from "@/proxy";
 import nextConfig from "../next.config";
 import packageInfo from "../package.json";
 

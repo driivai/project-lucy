@@ -23,7 +23,7 @@ describe("request body size caps", () => {
   });
 
   it("middleware rejects a declared oversized body with 413 and lets normal ones through", async () => {
-    const { middleware } = await import("@/middleware");
+    const { proxy: middleware } = await import("@/proxy");
     const req = (path: string, size: number, method = "POST") =>
       new NextRequest(`http://localhost:3000${path}`, { method, headers: { "content-length": String(size), "content-type": "application/json" } });
     const big = await middleware(req("/api/questions", 70_000));

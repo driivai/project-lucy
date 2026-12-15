@@ -131,7 +131,7 @@ describe("POST /api/connect/approve", () => {
   });
 
   it("is covered by the CSRF gate (cookie-authenticated), unlike the device endpoints", async () => {
-    const { middleware } = await import("@/middleware");
+    const { proxy: middleware } = await import("@/proxy");
     const call = (path: string) =>
       middleware(new NextRequest(`http://localhost:3000${path}`, { method: "POST", headers: { "content-type": "application/json", origin: "https://evil.example" } }));
     expect((await call("/api/connect/approve")).status).toBe(403);
