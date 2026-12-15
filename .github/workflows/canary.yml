@@ -37,12 +37,16 @@ jobs:
         env:
           SMOKE_BASE_URL: ${{ secrets.SMOKE_BASE_URL || (github.repository == 'driivai/project-lucy' && 'https://project-lucy.com') || '' }}
         run: npm run smoke -- --grep @public
+      # Missing private smoke secrets skip the private smoke with a notice (docs/deploy.md);
+      # a key that is set but malformed still fails the run.
       - name: Check private smoke configuration
+        id: private
         env:
           SMOKE_BASE_URL: ${{ secrets.SMOKE_BASE_URL }}
           SMOKE_AGENT_KEY: ${{ secrets.SMOKE_AGENT_KEY }}
-        run: node scripts/check-canary.mjs config
+        run: node scripts/check-canary.mjs private
       - name: Run private smoke
+        if: steps.private.outputs.ready == 'true'
         env:
           SMOKE_BASE_URL: ${{ secrets.SMOKE_BASE_URL }}
           SMOKE_AGENT_KEY: ${{ secrets.SMOKE_AGENT_KEY }}

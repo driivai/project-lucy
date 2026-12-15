@@ -9,6 +9,7 @@ import { Code } from "@/components/ui/Code";
 import { Tabs } from "@/components/ui/Tabs";
 import { ConfirmedIcon } from "@/components/ui/icons";
 import { mcpConnections, type McpConnectionStatus } from "./actions";
+import { recoverFromStaleDeployment } from "@/lib/staleDeployment";
 
 type TestState = { status: "idle" } | { status: "busy" } | { status: "signed-out" } | { status: "done"; mine: McpConnectionStatus[]; others: number };
 
@@ -17,7 +18,12 @@ function ClientCard({ guide }: { guide: McpClientGuide }) {
 
   async function run() {
     setTest({ status: "busy" });
-    const all = await mcpConnections().catch(() => null);
+    let stale = false;
+    const all = await mcpConnections().catch((error: unknown) => {
+      stale = recoverFromStaleDeployment(error);
+      return null;
+    });
+    if (stale) return; // the page is reloading onto the current deployment
     if (all === null) return setTest({ status: "signed-out" });
     const mine = connectionsFor(guide, all);
     setTest({ status: "done", mine, others: all.length - mine.length });

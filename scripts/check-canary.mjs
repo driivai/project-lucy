@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { appendFileSync, readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 // No dependencies or credentials needed for the public check. Never echo the
@@ -14,18 +14,20 @@ function httpsOrigin(origin) {
 
 export async function checkHealth(origin, request = fetch) {
   const url = httpsOrigin(origin);
+  let behind = false;
   try {
     const response = await request(new URL("/api/health", url), {
       signal: AbortSignal.timeout(15_000), redirect: "error", cache: "no-store",
     });
-    if (response.ok) {
-      const data = await response.json();
-      if (data?.ok === true && data.db === true && typeof data.version === "string" && data.version.trim()) return;
-    }
+    const data = await response.json();
+    if (response.ok && data?.ok === true && data.db === true && typeof data.version === "string" && data.version.trim()) return;
+    if (response.status === 503 && data?.migrations === "behind") behind = true;
   } catch {
     // Use the same safe error for timeouts, network failures and malformed JSON.
   }
-  throw new Error("The production health check failed.");
+  throw new Error(behind
+    ? "The production database is missing migrations from the deployed build. Apply them (docs/deploy.md)."
+    : "The production health check failed.");
 }
 
 export function checkConfig(origin, key, command) {
@@ -34,16 +36,31 @@ export function checkConfig(origin, key, command) {
   if (typeof command !== "string" || !command.trim()) throw new Error("The smoke command is missing from package.json.");
 }
 
+/**
+ * Whether the private smoke can run. Unset secrets skip it (forks, or before the owner has
+ * created the smoke agent) so the hourly canary fails only on real problems. Once a key is
+ * set, a malformed key or origin still fails.
+ */
+export function privateSmokeReady(origin, key, command) {
+  if (!key) return { ready: false, notice: "SMOKE_AGENT_KEY is not configured: skipping the private smoke (docs/deploy.md)." };
+  if (!/^lucy_[A-Za-z0-9]{40}$/.test(key)) throw new Error("SMOKE_AGENT_KEY is not a lucy_ agent key. Configure the dedicated smoke agent's key.");
+  if (!origin) return { ready: false, notice: "SMOKE_BASE_URL is not configured: skipping the private smoke (docs/deploy.md)." };
+  checkConfig(origin, key, command);
+  return { ready: true, notice: null };
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     switch (process.argv[2]) {
       case "health": await checkHealth(process.env.SMOKE_BASE_URL); break;
-      case "config": {
+      case "private": {
         const command = JSON.parse(readFileSync("package.json", "utf8")).scripts?.smoke;
-        checkConfig(process.env.SMOKE_BASE_URL, process.env.SMOKE_AGENT_KEY, command);
+        const { ready, notice } = privateSmokeReady(process.env.SMOKE_BASE_URL, process.env.SMOKE_AGENT_KEY, command);
+        if (notice) console.log("::notice::" + notice);
+        if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `ready=${ready}\n`);
         break;
       }
-      default: throw new Error("Expected health or config.");
+      default: throw new Error("Expected health or private.");
     }
   } catch (error) {
     console.error("::error::" + error.message);
