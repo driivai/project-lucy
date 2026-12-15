@@ -7,6 +7,7 @@ import { timeAgo } from "@/lib/time";
 import { usePolling } from "@/components/usePolling";
 import { buttonClasses } from "@/components/ui/Button";
 import { toast } from "@/components/ui/Toast";
+import { recoverFromStaleDeployment } from "@/lib/staleDeployment";
 import { cn } from "@/components/ui/cn";
 import { ArrowRightIcon, ConfirmedIcon, SpinnerIcon } from "@/components/ui/icons";
 
@@ -39,7 +40,10 @@ export function AgentLiveStatus({
   const done = !!activity?.answered || status?.state === "expired";
 
   async function run() {
-    const next = await check().catch(() => null);
+    const next = await check().catch((error: unknown) => {
+      recoverFromStaleDeployment(error); // reloads onto the current deployment after a deploy
+      return null;
+    });
     if (!next) return;
     setStatus(next);
     if (next.activity?.answered && !announced.current) {
