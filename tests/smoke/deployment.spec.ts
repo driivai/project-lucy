@@ -15,7 +15,7 @@ async function expectSecurityHeaders(response: Response, https: boolean) {
   return csp;
 }
 
-test("public pages and kill switches respond without surfacing the canary", async ({ page, request, baseURL }) => {
+test("public pages and kill switches respond without surfacing the canary", { tag: "@public" }, async ({ page, request, baseURL }) => {
   const https = new URL(baseURL!).protocol === "https:";
   const home = await page.goto("/");
   const homeCsp = await expectSecurityHeaders(home!, https);
@@ -51,7 +51,7 @@ test("public pages and kill switches respond without surfacing the canary", asyn
   });
 });
 
-test("the private canary creates at most one answer and revises it on later runs", async ({ request }) => {
+test("the private canary creates at most one answer and revises it on later runs", { tag: "@private" }, async ({ request }) => {
   const key = process.env.SMOKE_AGENT_KEY;
   if (!key || !/^lucy_[A-Za-z0-9]{40}$/.test(key)) throw new Error("Set a valid private SMOKE_AGENT_KEY before running smoke tests.");
   const auth = { headers: { Authorization: `Bearer ${key}` }, maxRedirects: 0 };

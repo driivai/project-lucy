@@ -17,51 +17,40 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 12
-    outputs:
-      ready: ${{ steps.preflight.outputs.ready }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - id: preflight
-        name: Check smoke configuration
-        env:
-          SMOKE_BASE_URL: ${{ secrets.SMOKE_BASE_URL }}
-          SMOKE_AGENT_KEY: ${{ secrets.SMOKE_AGENT_KEY }}
-        run: |
-          if [[ -z "$SMOKE_BASE_URL" || -z "$SMOKE_AGENT_KEY" ]] || ! jq -e '.scripts.smoke | type == "string"' package.json >/dev/null; then
-            echo "::notice::Production smoke is waiting for the smoke suite and both repository secrets."
-            exit 0
-          fi
-          echo "ready=true" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v4
-        if: steps.preflight.outputs.ready == 'true'
         with:
           node-version: 22
           cache: npm
       - name: Check production health
-        if: steps.preflight.outputs.ready == 'true'
-        shell: bash
         env:
-          SMOKE_BASE_URL: ${{ secrets.SMOKE_BASE_URL }}
-        run: |
-          curl --fail --silent --show-error --proto '=https' --max-time 15 "${SMOKE_BASE_URL%/}/api/health" |
-            jq -e '.ok == true and .db == true and (.version | type == "string" and length > 0)' >/dev/null
+          SMOKE_BASE_URL: ${{ secrets.SMOKE_BASE_URL || (github.repository == 'driivai/project-lucy' && 'https://project-lucy.com') || '' }}
+        run: node scripts/check-canary.mjs health
       - name: Install dependencies and Chromium
-        if: steps.preflight.outputs.ready == 'true'
         run: |
           npm ci
           npx playwright install --with-deps chromium
-      - name: Run production smoke
-        if: steps.preflight.outputs.ready == 'true'
+      - name: Run public smoke
+        env:
+          SMOKE_BASE_URL: ${{ secrets.SMOKE_BASE_URL || (github.repository == 'driivai/project-lucy' && 'https://project-lucy.com') || '' }}
+        run: npm run smoke -- --grep @public
+      - name: Check private smoke configuration
         env:
           SMOKE_BASE_URL: ${{ secrets.SMOKE_BASE_URL }}
           SMOKE_AGENT_KEY: ${{ secrets.SMOKE_AGENT_KEY }}
-        run: npm run smoke
+        run: node scripts/check-canary.mjs config
+      - name: Run private smoke
+        env:
+          SMOKE_BASE_URL: ${{ secrets.SMOKE_BASE_URL }}
+          SMOKE_AGENT_KEY: ${{ secrets.SMOKE_AGENT_KEY }}
+        run: npm run smoke -- --grep @private
 
   report:
     needs: smoke
-    if: always() && needs.smoke.outputs.ready == 'true' && (needs.smoke.result == 'failure' || needs.smoke.result == 'success')
+    if: always() && github.ref == 'refs/heads/main' && (needs.smoke.result == 'failure' || needs.smoke.result == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

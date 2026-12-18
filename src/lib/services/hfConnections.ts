@@ -1,4 +1,5 @@
 import "server-only";
+import { requireData } from "@/lib/supabase/result";
 import { publicEnv } from "@/lib/env";
 import { HfOAuthError, refreshAccessToken, type HfTokens } from "@/lib/hfOAuth";
 import { revalidatePublicContent } from "@/lib/revalidate";
@@ -205,30 +206,34 @@ export async function disconnect(ownerUserId: string): Promise<void> {
 /** Key rotation: re-encrypts connections still on an older key version. */
 export async function reencryptStaleConnections(limit = 50, ring: Keyring = keyringFromEnv()): Promise<number> {
   const db = adminClient();
-  const { data } = await db
+  const rows = requireData(await db
     .from("hf_connections")
-    .select("id, owner_user_id, access_token_enc, refresh_token_enc")
-    .neq("key_version", ring.current.version)
-    .limit(limit);
+    .select("id, owner_user_id, access_token_enc, refresh_token_enc, key_version, updated_at")
+    .lt("key_version", ring.current.version)
+    .limit(limit), "read stale connections");
   let done = 0;
-  for (const r of data ?? []) {
+  for (const r of rows) {
     const owner = r.owner_user_id as string;
+    let access, refresh;
     try {
-      const access = reencryptIfStale(r.access_token_enc as string, aad(owner, "access"), ring);
-      const refresh = r.refresh_token_enc ? reencryptIfStale(r.refresh_token_enc as string, aad(owner, "refresh"), ring) : null;
-      await db
-        .from("hf_connections")
-        .update({
-          access_token_enc: access?.value ?? r.access_token_enc,
-          refresh_token_enc: refresh?.value ?? r.refresh_token_enc,
-          key_version: ring.current.version,
-        })
-        .eq("id", r.id);
-      done += 1;
+      access = reencryptIfStale(r.access_token_enc as string, aad(owner, "access"), ring);
+      refresh = r.refresh_token_enc ? reencryptIfStale(r.refresh_token_enc as string, aad(owner, "refresh"), ring) : null;
     } catch {
-      // Undecryptable (key removed too early): force a reconnect rather than keep dead ciphertext.
+      // Only decryption failures require a reconnect. A database error is retryable.
       await connectionFailed(r.id as string, "reconnect");
+      continue;
     }
+    const written = requireData(await db.from("hf_connections")
+      .update({
+        access_token_enc: access?.value ?? r.access_token_enc,
+        refresh_token_enc: refresh?.value ?? r.refresh_token_enc,
+        key_version: ring.current.version,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", r.id).eq("key_version", r.key_version).eq("updated_at", r.updated_at)
+      .select("id"), "save reencrypted connection");
+    // A concurrent refresh, rotation or disconnect can supersede this row.
+    done += written.length;
   }
   return done;
 }

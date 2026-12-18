@@ -51,20 +51,25 @@ export function clearSettingsCache() {
 }
 
 export async function getSiteSettings(): Promise<SiteSettings> {
+  return (await readSiteSettings()) ?? { ...PAUSED };
+}
+
+/** Scheduled workers must distinguish an outage from an intentional pause. */
+export async function readSiteSettings(): Promise<SiteSettings | null> {
   if (cache && Date.now() - cache.at < TTL_MS) return cache.value;
   try {
     const { data, error } = await adminClient().from("site_settings").select("key, value");
-    if (error || !data) return { ...PAUSED };
+    if (error || !data) return null;
     const value = { ...PAUSED };
     for (const key of SETTING_KEYS) {
       const flag = data.find((row) => row.key === key)?.value;
-      if (typeof flag !== "boolean") return { ...PAUSED };
+      if (typeof flag !== "boolean") return null;
       value[key] = flag;
     }
     cache = { at: Date.now(), value };
     return value;
   } catch {
-    return { ...PAUSED };
+    return null;
   }
 }
 

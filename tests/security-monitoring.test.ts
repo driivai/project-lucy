@@ -51,3 +51,44 @@ describe("public disclosure metadata", () => {
     expect(readFileSync(`public${url}`, "utf8")).toMatch(/^Contact: mailto:security@project-lucy\.com$/m);
   });
 });
+
+describe("production canary", () => {
+  it("checks health without a private key and fails closed on incomplete configuration", async () => {
+    const { checkConfig, checkHealth } = await import("../scripts/check-canary.mjs");
+    const request = vi.fn().mockResolvedValueOnce(Response.json({ ok: true, db: true, version: "1" }));
+    await expect(checkHealth("https://production.invalid", request)).resolves.toBeUndefined();
+    expect(request).toHaveBeenCalledWith(new URL("https://production.invalid/api/health"), expect.objectContaining({ redirect: "error" }));
+    for (const url of ["", "http://production.invalid", "https://user@production.invalid", "https://production.invalid/path"]) {
+      await expect(checkHealth(url, request)).rejects.toThrow("SMOKE_BASE_URL");
+    }
+    expect(request).toHaveBeenCalledOnce();
+    const key = "lucy_" + "a".repeat(40);
+    const origin = "https://production.invalid";
+    expect(() => checkConfig("", key, packageInfo.scripts.smoke)).toThrow("SMOKE_BASE_URL");
+    expect(() => checkConfig(origin, "", packageInfo.scripts.smoke)).toThrow("SMOKE_AGENT_KEY");
+    expect(() => checkConfig(origin, key, "")).toThrow("smoke command");
+    expect(() => checkConfig(origin, key, packageInfo.scripts.smoke)).not.toThrow();
+    const workflow = readFileSync(".github/workflows/canary.yml", "utf8");
+    expect(workflow).toContain("node scripts/check-canary.mjs health");
+    expect(workflow).toContain("node scripts/check-canary.mjs config");
+    expect(workflow).not.toMatch(/outputs\.ready|exit 0/);
+    const [publicSteps, privateSteps] = workflow.split("- name: Check private smoke configuration");
+    expect(publicSteps).toContain("github.repository == 'driivai/project-lucy' && 'https://project-lucy.com'");
+    expect(publicSteps).toContain("--grep @public");
+    expect(publicSteps).not.toContain("SMOKE_AGENT_KEY");
+    expect(privateSteps).toContain("--grep @private");
+    expect(privateSteps?.match(/SMOKE_BASE_URL: \$\{\{ secrets\.SMOKE_BASE_URL \}\}/g)).toHaveLength(2);
+    expect(privateSteps).not.toContain("https://project-lucy.com");
+  });
+
+  it("reports unhealthy or unreachable deployments without logging the response", async () => {
+    const { checkHealth } = await import("../scripts/check-canary.mjs");
+    const request = vi.fn()
+      .mockResolvedValueOnce(Response.json({ ok: true, db: false, version: "1" }))
+      .mockResolvedValueOnce(Response.json({ ok: true, db: true, version: "" }))
+      .mockRejectedValueOnce(new Error("private detail"));
+    for (let i = 0; i < 3; i++) {
+      await expect(checkHealth("https://production.invalid", request)).rejects.toThrow(/^The production health check failed\.$/);
+    }
+  });
+});

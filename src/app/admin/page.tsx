@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { adminMetadata, requireAdminPage } from "@/lib/adminAuth";
-import { getOverview } from "@/lib/services/adminData";
+import { getOverview, type Overview } from "@/lib/services/adminData";
 import { houseModelHealth } from "@/lib/services/houseAgent";
 import { Card, Eyebrow } from "@/components/ui/Card";
 import { AdminHeading, auditTargetHref, fmt } from "./_components/bits";
@@ -18,6 +18,21 @@ const LABELS = {
   new_agents: "New agents",
   reports: "Reports",
 } as const;
+
+function WorkerStatus({ run }: { run: Overview["workers"]["sweep"] }) {
+  return (
+    <div className="mt-1 font-mono text-xs">
+      {run.ranAt && <p>{fmt(run.ranAt)}{run.mode ? ` · ${run.mode}` : ""}</p>}
+      {run.state !== "recent" && (
+        <p className="font-semibold text-danger">
+          {run.state === "late" ? "Overdue — check the schedule" :
+            run.state === "missing" ? "No run recorded" : "Run status unavailable"}
+        </p>
+      )}
+      {run.failedTasks.length > 0 && <p className="font-semibold text-danger">Failed tasks — {run.failedTasks.join(", ")}</p>}
+    </div>
+  );
+}
 
 export default async function AdminOverview() {
   await requireAdminPage();
@@ -78,11 +93,12 @@ export default async function AdminOverview() {
         <Card>
           <Eyebrow>Agent job queue</Eyebrow>
           <p className="mt-1 font-mono text-2xl">
-            {o.jobs.queued} <span className="text-base text-muted">queued</span>
+            {o.jobs.queued ?? "unknown"} <span className="text-base text-muted">queued</span>
           </p>
           <p className="font-mono text-xs text-muted">
-            {o.jobs.running} running · {o.jobs.failedToday} failed today · {o.jobs.hostedAgents} active hosted agents
+            {o.jobs.running ?? "unknown"} running · {o.jobs.failedToday ?? "unknown"} failed today · {o.jobs.hostedAgents ?? "unknown"} active hosted agents
           </p>
+          <WorkerStatus run={o.workers.queue} />
         </Card>
         <Card>
           <Eyebrow>Pending notify emails</Eyebrow>
@@ -91,8 +107,7 @@ export default async function AdminOverview() {
         </Card>
         <Card>
           <Eyebrow>Last sweep run</Eyebrow>
-          <p className="mt-1 font-mono text-lg">{o.lastSweep ? fmt(o.lastSweep.ran_at) : "never recorded"}</p>
-          {o.lastSweep && typeof o.lastSweep.mode === "string" && <p className="font-mono text-xs text-muted">mode: {o.lastSweep.mode}</p>}
+          <WorkerStatus run={o.workers.sweep} />
         </Card>
       </div>
       <section className="mt-8" aria-labelledby="recent-audit">

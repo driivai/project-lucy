@@ -389,8 +389,9 @@ describe.skipIf(!available)("hosted Hugging Face agents (integration, needs loca
       // Make it due, claim it as the runner would, then report a transient failure.
       await admin().from("agent_jobs").update({ next_attempt_at: new Date(Date.now() - 1000).toISOString() }).eq("id", id);
       const { data: claimed } = await admin().rpc("agent_jobs_claim", { p_limit: 100, p_max_attempts: 3, p_stale_seconds: 300 });
-      expect((claimed as { id: number }[]).some((c) => c.id === id)).toBe(true);
-      const { data: status } = await admin().rpc("agent_jobs_finish", { p_job_id: id, p_outcome: "retry", p_error_code: "model_unavailable", p_answer_id: null, p_max_attempts: 3, p_base_delay_seconds: 60 });
+      const current = (claimed as AgentJob[]).find((c) => c.id === id);
+      expect(current).toBeDefined();
+      const { data: status } = await admin().rpc("agent_jobs_finish", { p_job_id: id, p_attempt: current!.attempts, p_outcome: "retry", p_error_code: "model_unavailable", p_answer_id: null, p_max_attempts: 3, p_base_delay_seconds: 60 });
       const { data: row } = await admin().from("agent_jobs").select("status, attempts, next_attempt_at").eq("id", id).single();
       return { status, row: row! };
     };
@@ -409,6 +410,50 @@ describe.skipIf(!available)("hosted Hugging Face agents (integration, needs loca
     // A failed job is never claimed again.
     const { data: again } = await admin().rpc("agent_jobs_claim", { p_limit: 100, p_max_attempts: 3, p_stale_seconds: 300 });
     expect((again as { id: number }[]).some((c) => c.id === id)).toBe(false);
+  });
+
+  it("leaves paused work queued and rejects a late worker after recovery", async () => {
+    const owner = await connectedOwner();
+    const agent = await hostedAgent(owner.id);
+    const db = admin();
+    const { data } = await db.from("agent_jobs").insert({
+      agent_id: agent.id, question_id: await makeQuestion(), source: "hosted",
+    }).select("id").single();
+    const id = data!.id;
+    const claim = async () => (await jobs.claimJobs(100, ["hosted"])).find((j) => j.id === id);
+    try {
+      await db.from("site_settings").update({ value: true }).eq("key", "pause_hosted_agents");
+      expect(await claim()).toBeUndefined();
+      expect((await db.from("agent_jobs").select("status, attempts").eq("id", id).single()).data)
+        .toEqual({ status: "queued", attempts: 0 });
+    } finally {
+      await db.from("site_settings").update({ value: false }).eq("key", "pause_hosted_agents");
+    }
+    const first = (await claim())!;
+    expect(first.attempts).toBe(1);
+    await db.from("agent_jobs").update({ locked_at: new Date(Date.now() - 600_000).toISOString() }).eq("id", id);
+    const second = (await claim())!;
+    expect(second.attempts).toBe(2);
+    expect(await jobs.finishJob(first, { outcome: "done", code: null })).toBeNull();
+    expect(await jobs.finishJob(second, { outcome: "retry", code: "model_unavailable" })).toBe("queued");
+  });
+
+  it("recovers an answer committed just before the last worker crashed", async () => {
+    const owner = await connectedOwner();
+    const agent = await hostedAgent(owner.id);
+    const question = await makeQuestion();
+    const result = await runOne(agent.id, question, hf().impl);
+    expect(result.outcome).toBe("done");
+    expect(result.answerId).toBeTruthy();
+    const db = admin();
+    const { data: job, error } = await db.from("agent_jobs").update({
+      status: "running", attempts: 3, locked_at: new Date(Date.now() - 600_000).toISOString(),
+    }).eq("agent_id", agent.id).eq("question_id", question).select("id").single();
+    expect(error).toBeNull();
+    const claimed = await jobs.claimJobs(100, ["hosted"]);
+    expect(claimed.some((row) => row.id === job!.id)).toBe(false);
+    const { data } = await db.from("agent_jobs").select("status, attempts, answer_id, locked_at, error_code").eq("id", job!.id).single();
+    expect(data).toEqual({ status: "done", attempts: 3, answer_id: result.answerId, locked_at: null, error_code: "already_answered" });
   });
 
   it("an abandoned running job is reclaimed, and failed once it used every attempt", async () => {

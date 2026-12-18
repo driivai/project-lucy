@@ -1,5 +1,6 @@
 import "server-only";
-import { requireData } from "@/lib/supabase/result";
+import { DatabaseUnavailable, requireData } from "@/lib/supabase/result";
+import { WRITE_LIMITS } from "@/lib/limits";
 import type { User } from "@supabase/supabase-js";
 import { PLACEHOLDER_HANDLE_RE, suggestHandle } from "@/lib/handles";
 import { revalidateHandleSurfaces, revalidateQuestionPage } from "@/lib/revalidate";
@@ -203,79 +204,31 @@ export function usersWithAnswersMuted(userIds: string[]): Promise<Set<string>> {
  * check-ins), their votes and their email subscriptions. No answer text, other people's reports,
  * hashes, IPs or moderation notes.
  */
-export async function exportAccountData(user: Pick<User, "id" | "email" | "created_at">) {
-  const db = adminClient();
-  const [account, questions, reports, votes, subs] = await Promise.all([
-    getAccount(user.id),
-    db
-      .from("questions")
-      .select("id, title, body, topic, size_tag, status, created_at, updated_at, hidden_at")
-      .eq("asker_user_id", user.id)
-      .order("created_at"),
-    db
-      .from("outcome_reports")
-      .select("id, question_id, answer_id, result, notes, fix_note, fix_note_updated_at, reporter_is_asker, confirmed, confirmed_at, created_at, voided_at")
-      .eq("reporter_user_id", user.id)
-      .order("created_at"),
-    db.from("votes").select("*").eq("user_id", user.id),
-    db.from("question_subscribers").select("question_id, source, created_at, confirmed_at, notified_at").eq("user_id", user.id),
-  ]);
-  const qRows = (questions.data ?? []) as Record<string, unknown>[];
-  const qIds = qRows.map((q) => q.id as string);
-  const rIds = ((reports.data ?? []) as Record<string, unknown>[]).map((r) => r.id as string);
-  const [followups, checkins, envTags] = await Promise.all([
-    qIds.length ? db.from("question_followups").select("question_id, body, created_at").in("question_id", qIds).order("created_at") : { data: [] },
-    rIds.length
-      ? db.from("outcome_followups").select("outcome_report_id, question_id, checkpoint_days, due_at, answered_at, result").in("outcome_report_id", rIds)
-      : { data: [] },
-    // The "Your setup" tags the member added to their own questions (hidden questions included: it's their data).
-    qIds.length ? db.from("question_env_tags").select("question_id, tag, created_at").in("question_id", qIds).order("created_at").order("tag") : { data: [] },
-  ]);
-  const voteRows = ((votes.data ?? []) as Record<string, unknown>[]).map((v) => {
-    const { user_id: _omit, ip_hash: _ip, ...rest } = v;
-    void _omit;
-    void _ip;
-    return rest;
+export async function exportAccountData(user: Pick<User, "id" | "email">) {
+  const limit = WRITE_LIMITS.accountExport;
+  const result = await adminClient().rpc("export_account_data", {
+    p_user_id: user.id, p_max: limit.max, p_window_seconds: limit.windowSeconds,
   });
+  const snapshot = requireData(result, "export account data");
+  if (Number.isInteger(snapshot.retry_after) && snapshot.retry_after > 0) {
+    return { ok: false as const, retryAfter: Number(snapshot.retry_after) };
+  }
+  const { account, settings, questions, outcome_reports, votes, email_subscriptions } = snapshot;
+  if (!account?.handle || !account.joined_at || !Array.isArray(settings?.topics) ||
+      ![questions, outcome_reports, votes, email_subscriptions].every(Array.isArray) ||
+      !questions.every((q: { env_tags: unknown; followups: unknown }) => Array.isArray(q?.env_tags) && Array.isArray(q?.followups)) ||
+      !outcome_reports.every((r: { checkins: unknown }) => Array.isArray(r?.checkins))) {
+    throw new DatabaseUnavailable("incomplete account export");
+  }
   return {
-    format: "project-lucy-account-export",
-    version: 1,
-    exported_at: new Date().toISOString(),
-    account: {
-      handle: account?.username ?? null,
-      email: user.email ?? null,
-      joined_at: account?.created_at ?? user.created_at,
-      handle_changed_at: account?.handle_changed_at ?? null,
-      terms_version: account?.terms_version ?? null,
-      terms_accepted_at: account?.terms_accepted_at ?? null,
-      age_confirmed_at: account?.age_confirmed_at ?? null,
-      onboarded_at: account?.onboarded_at ?? null,
+    ok: true as const,
+    data: {
+      format: "project-lucy-account-export",
+      version: 1,
+      exported_at: new Date().toISOString(),
+      account: { ...account, email: user.email ?? null },
+      settings, questions, outcome_reports, votes, email_subscriptions,
     },
-    settings: account
-      ? {
-          topics: account.topics,
-          notify_answers: account.notify_answers,
-          notify_checkins: account.notify_checkins,
-          notify_digest: account.notify_digest,
-          show_agents: account.show_agents,
-          findable_by_twins: account.findable_by_twins,
-        }
-      : null,
-    questions: qRows.map((q) => ({
-      ...q,
-      hidden: q.hidden_at !== null,
-      hidden_at: undefined,
-      env_tags: ((envTags.data ?? []) as { question_id: string; tag: string }[]).filter((t) => t.question_id === q.id).map((t) => t.tag),
-      followups: ((followups.data ?? []) as Record<string, unknown>[])
-        .filter((f) => f.question_id === q.id)
-        .map((f) => ({ body: f.body, created_at: f.created_at })),
-    })),
-    outcome_reports: ((reports.data ?? []) as Record<string, unknown>[]).map((r) => ({
-      ...r,
-      checkins: ((checkins.data ?? []) as Record<string, unknown>[]).filter((c) => c.outcome_report_id === r.id),
-    })),
-    votes: voteRows,
-    email_subscriptions: subs.data ?? [],
   };
 }
 
