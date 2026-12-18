@@ -16,3 +16,18 @@ test("health verifies Supabase and its migrations and returns only uncached stat
   expect(response.headers()["cache-control"]).toBe("no-store");
   expect(await response.json()).toEqual({ ok: true, db: true, version: expect.stringMatching(/\S/), migrations: "current" });
 });
+
+test("the image optimizer is off: /_next/image does not fetch or transform images", async ({ request }) => {
+  for (const url of ["/earth-blue-marble-1280.jpg", "https://example.com/a.png"]) {
+    const response = await request.get(`/_next/image?url=${encodeURIComponent(url)}&w=64&q=75`, {
+      headers: { Accept: "image/avif,image/webp,*/*" },
+      maxRedirects: 0,
+    });
+    expect(response.status(), url).toBeGreaterThanOrEqual(400);
+    expect(response.headers()["content-type"] ?? "", url).not.toMatch(/^image\//);
+  }
+  // The original file is still served as-is.
+  const original = await request.get("/earth-blue-marble-1280.jpg", { maxRedirects: 0 });
+  expect(original.status()).toBe(200);
+  expect(original.headers()["content-type"]).toBe("image/jpeg");
+});

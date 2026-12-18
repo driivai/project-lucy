@@ -139,6 +139,8 @@ a specific change. Keep operation names fixed and exclude provider messages and 
   `Cross-Origin-Opener-Policy: same-origin`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
   `Referrer-Policy: strict-origin-when-cross-origin`, and in production
   `Strict-Transport-Security: max-age=63072000; includeSubDomains` (no `preload` yet). The `X-Powered-By` header is off.
+  The Next.js image optimizer is off (`images: { unoptimized: true }`): `/_next/image` returns 404
+  instead of fetching and resizing images. Nothing uses `next/image`.
 - **Unknown URLs** get Next's own 404 in a single request. Only `/admin/*` uses the middleware's internal fetch of
   the 404 page (so non-admins see exactly what an unknown URL returns), and the internal marker header is ignored on
   every other path.
