@@ -1382,4 +1382,20 @@ describe.skipIf(!available)("row level security (integration, needs local Supaba
     expect(error).toBeNull();
     expect(data).toMatch(/@example\.org$/);
   });
+
+  it("latest_applied_migration() (20261215000001): service role only, returns the newest applied version", async () => {
+    const { LATEST_MIGRATION } = await import("@/generated/migrations");
+    const { client } = await signedInUser();
+    // Denied: browser roles cannot read migration state.
+    for (const [who, c] of [["anon", anon()], ["authenticated", client]] as const) {
+      const { data, error } = await c.rpc("latest_applied_migration");
+      expect(error, `${who} latest_applied_migration`).not.toBeNull();
+      expect(data, `${who} latest_applied_migration`).toBeNull();
+    }
+    // Allowed: the service role (/api/health). The local stack has every migration in this build.
+    const { data, error } = await admin().rpc("latest_applied_migration");
+    expect(error).toBeNull();
+    expect(data).toMatch(/^\d{14}$/);
+    expect(data >= LATEST_MIGRATION).toBe(true);
+  });
 });

@@ -46,3 +46,6 @@ supabase/.branches
 next-env.d.ts
 __pycache__/
 *.pyc
+
+# generated at build time (scripts/gen-migration-version.mjs)
+/src/generated/

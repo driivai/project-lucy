@@ -1,0 +1,121 @@
+name: Database migrations
+
+# PR #50 merged before its migrations were applied to production, and question posting
+# failed for two days. These jobs make a migration PR impossible to miss and keep merged
+# migrations immutable. The release order is in docs/deploy.md ("Releasing a PR with
+# migrations").
+#
+# pull_request_target so that fork PRs get the comment too. That is safe here because
+# nothing from the PR is checked out or run: both jobs only read the PR's file list through
+# the API with the runner's preinstalled gh and jq. No third-party actions are used.
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, edited]
+
+permissions: {}
+
+concurrency:
+  group: migrations-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  REPO: ${{ github.repository }}
+  PR: ${{ github.event.pull_request.number }}
+  # Every file the PR adds, changes, renames or removes, from the API (pages of 100).
+  LIST_PR_FILES: |
+    set -euo pipefail
+    : > "$RUNNER_TEMP/pages.json"
+    for page in $(seq 1 30); do
+      gh api "repos/$REPO/pulls/$PR/files?per_page=100&page=$page" > "$RUNNER_TEMP/page.json"
+      [ "$(jq length "$RUNNER_TEMP/page.json")" -eq 0 ] && break
+      cat "$RUNNER_TEMP/page.json" >> "$RUNNER_TEMP/pages.json"
+    done
+    jq -s 'add // []' "$RUNNER_TEMP/pages.json" > "$RUNNER_TEMP/files.json"
+
+jobs:
+  merged-migrations-unchanged:
+    name: Merged migrations are unchanged
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    env:
+      BASE_REF: ${{ github.event.pull_request.base.ref }}
+      # Input: the PR's files. $merged: the base branch's supabase/migrations listing.
+      # Output: each migration that exists on the base branch and that the PR modifies,
+      # renames or removes. Re-adding a file with identical content is allowed.
+      VIOLATIONS: |
+        ($merged[0] | map({key: .path, value: .sha}) | from_entries) as $base
+        | .[] | . as $f
+        | [$f.filename, ($f.previous_filename // empty)] | unique | .[]
+        | select(startswith("supabase/migrations/") and $base[.] != null)
+        | select($f.status == "removed" or . != $f.filename or $base[.] != $f.sha)
+        | "\(.) (\($f.status))"
+    steps:
+      - name: Fail if a migration that exists on the base branch is modified, renamed or removed
+        run: |
+          eval "$LIST_PR_FILES"
+          gh api -X GET "repos/$REPO/contents/supabase/migrations" -f ref="$BASE_REF" > "$RUNNER_TEMP/merged.json"
+          jq -r --slurpfile merged "$RUNNER_TEMP/merged.json" "$VIOLATIONS" "$RUNNER_TEMP/files.json" > "$RUNNER_TEMP/violations.txt"
+          if [ -s "$RUNNER_TEMP/violations.txt" ]; then
+            echo "::error::Merged migrations are immutable. Add a new migration instead of changing these:"
+            sed 's/^/  /' "$RUNNER_TEMP/violations.txt"
+            exit 1
+          fi
+          echo "No merged migration is changed."
+
+  migration-warning:
+    name: Warn about migrations
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    env:
+      MARKER: "<!-- project-lucy:migration-warning -->"
+      # Input: the PR's files. Output: the comment body, or nothing when the PR has no
+      # migrations. Only well-formed migration names are echoed into the comment.
+      COMMENT: |
+        [.[] | select((.filename | startswith("supabase/migrations/"))
+                      or ((.previous_filename // "") | startswith("supabase/migrations/")))]
+        | if length == 0 then empty else
+            ([.[] | (.filename | ltrimstr("supabase/migrations/")) as $name
+              | select($name | test("^[0-9]{14}_[A-Za-z0-9_]+\\.sql$"))
+              | "- `\($name)` (\(.status))"]) as $named
+            | (length - ($named | length)) as $other
+            | [$marker,
+               "⚠️ This PR has database migrations. They must be applied to production before merging.",
+               ""]
+              + $named
+              + (if $other > 0 then ["- \($other) other file(s) under `supabase/migrations/`"] else [] end)
+              + ["",
+                 "Order: review → apply to production → merge → verify `/api/health` returns 200.",
+                 "See `docs/deploy.md`, \"Releasing a PR with migrations\"."]
+            | join("\n")
+          end
+    steps:
+      - name: Post or update the migration warning
+        run: |
+          eval "$LIST_PR_FILES"
+          jq -r --arg marker "$MARKER" "$COMMENT" "$RUNNER_TEMP/files.json" > "$RUNNER_TEMP/body.md"
+          existing=""
+          for page in $(seq 1 30); do
+            gh api "repos/$REPO/issues/$PR/comments?per_page=100&page=$page" > "$RUNNER_TEMP/comments.json"
+            [ "$(jq length "$RUNNER_TEMP/comments.json")" -eq 0 ] && break
+            found=$(jq -r --arg marker "$MARKER" \
+              'map(select(.user.login == "github-actions[bot]" and (.body | startswith($marker)))) | first | .id // empty' \
+              "$RUNNER_TEMP/comments.json")
+            if [ -n "$found" ]; then existing="$found"; break; fi
+          done
+          if [ -s "$RUNNER_TEMP/body.md" ]; then
+            if [ -n "$existing" ]; then
+              gh api -X PATCH "repos/$REPO/issues/comments/$existing" -F body=@"$RUNNER_TEMP/body.md" > /dev/null
+            else
+              gh api -X POST "repos/$REPO/issues/$PR/comments" -F body=@"$RUNNER_TEMP/body.md" > /dev/null
+            fi
+            echo "::warning::This PR has database migrations. Apply them to production before merging."
+          elif [ -n "$existing" ]; then
+            # The PR no longer has migrations: remove the stale warning.
+            gh api -X DELETE "repos/$REPO/issues/comments/$existing"
+          fi

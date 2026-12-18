@@ -10,9 +10,9 @@ test("the deployed disclosure file is public and served as plain text", async ({
   expect(contents).toContain("Policy:");
 });
 
-test("health verifies Supabase and returns only uncached status fields", async ({ request }) => {
+test("health verifies Supabase and its migrations and returns only uncached status fields", async ({ request }) => {
   const response = await request.get("/api/health", { maxRedirects: 0 });
   expect(response.status()).toBe(200);
   expect(response.headers()["cache-control"]).toBe("no-store");
-  expect(await response.json()).toEqual({ ok: true, db: true, version: expect.stringMatching(/\S/) });
+  expect(await response.json()).toEqual({ ok: true, db: true, version: expect.stringMatching(/\S/), migrations: "current" });
 });
