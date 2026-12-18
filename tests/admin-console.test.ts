@@ -56,7 +56,7 @@ describe("admin console access rules (static)", () => {
     }
     // The root loading.tsx streams pages, so a page-level notFound() alone would answer 200; the
     // middleware gate (tested below) is what makes the status a real 404.
-    const mw = fs.readFileSync("src/middleware.ts", "utf8");
+    const mw = fs.readFileSync("src/proxy.ts", "utf8");
     expect(mw).toContain('rpc("is_admin")');
   });
 
@@ -137,8 +137,8 @@ describe("admin console access rules (static)", () => {
   });
 
   it("middleware answers anonymous /admin requests with a 404 (no rewrite header), prefetches included", async () => {
-    const { middleware } = await import("@/middleware");
-    const { config } = await import("@/middleware");
+    const { proxy: middleware } = await import("@/proxy");
+    const { config } = await import("@/proxy");
     const get = (p: string, headers: Record<string, string> = {}) => middleware(new NextRequest(`http://localhost:3000${p}`, { headers }));
     for (const p of ["/admin", "/admin/users", "/admin/questions/x"]) {
       const res = await get(p);
@@ -154,7 +154,7 @@ describe("admin console access rules (static)", () => {
   });
 
   it("only admin paths make the middleware fetch the 404 page; every other URL is a single request", async () => {
-    const { middleware } = await import("@/middleware");
+    const { proxy: middleware } = await import("@/proxy");
     const notFoundPage = () => new Response("<html>not found</html>", { status: 404, headers: { "content-type": "text/html; charset=utf-8", "x-middleware-rewrite": "/_lucy-not-found" } });
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => notFoundPage());
     // Auth is not configured for this check, so the only fetch the middleware could make is its own.
@@ -700,7 +700,7 @@ describe.skipIf(!available)("admin console (integration, needs local Supabase)",
 
   it("read_only_mode refuses non-admin API writes in middleware but lets admin actions and reads through", async () => {
     const mod = await makeAdmin();
-    const { middleware } = await import("@/middleware");
+    const { proxy: middleware } = await import("@/proxy");
     const call = (p: string, method = "POST") =>
       middleware(new NextRequest(`http://localhost:3000${p}`, { method, headers: { "content-type": "application/json", origin: "http://localhost:3000" } }));
     await runAdminAction(mod.id, { action: "set_setting", key: "read_only_mode", value: true, reason: "incident" });

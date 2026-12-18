@@ -81,7 +81,7 @@ describe("POST /api/oauth/approve (MCP consent)", () => {
   it("is rate limited per user and covered by the CSRF gate", async () => {
     mocks.enforceLimit.mockResolvedValueOnce(Response.json({ error: { code: "rate_limited" } }, { status: 429 }));
     expect((await approve(request(approveBody()))).status).toBe(429);
-    const { middleware } = await import("@/middleware");
+    const { proxy: middleware } = await import("@/proxy");
     const cross = await middleware(new NextRequest("http://localhost:3000/api/oauth/approve", { method: "POST", headers: { "content-type": "application/json", origin: "https://evil.example" } }));
     expect(cross.status).toBe(403);
   });

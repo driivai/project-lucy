@@ -27,9 +27,13 @@ export function questionTag(questionId: string): string {
   return `question:${questionId}`;
 }
 
+// Expire immediately (the Next 15 behaviour). Next 16's "max" profile would serve the stale
+// entry once more while it refreshes, which could show hidden or moderated content again.
+const EXPIRE_NOW = { expire: 0 } as const;
+
 function safeTag(tag: string) {
   try {
-    revalidateTag(tag);
+    revalidateTag(tag, EXPIRE_NOW);
   } catch {
     // No Next.js request scope (e.g. a CLI script or test): nothing to revalidate.
   }

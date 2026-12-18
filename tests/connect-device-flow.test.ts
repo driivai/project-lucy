@@ -308,7 +308,7 @@ describe.skipIf(!available)("device-code connect (integration, needs local Supab
     await admin().from("site_settings").update({ value: true }).eq("key", "read_only_mode");
     clearSiteFlagsCache();
     try {
-      const { middleware } = await import("@/middleware");
+      const { proxy: middleware } = await import("@/proxy");
       for (const path of ["/api/v1/connect/start", "/api/v1/connect/poll", "/api/connect/approve"]) {
         const res = await middleware(new NextRequest(`http://localhost:3000${path}`, { method: "POST", headers: { "content-type": "application/json" } }));
         expect(res.status, path).toBe(503);

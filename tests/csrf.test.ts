@@ -30,7 +30,7 @@ describe("isCrossSiteRequest (BB-06)", () => {
 });
 
 describe("middleware CSRF gate", async () => {
-  const { middleware } = await import("@/middleware");
+  const { proxy: middleware } = await import("@/proxy");
   const call = (path: string, headers: Record<string, string>, method = "POST") =>
     middleware(new NextRequest(`http://localhost:3000${path}`, { method, headers: { "content-type": "application/json", ...headers } }));
 

@@ -2,7 +2,7 @@ import { adminMetadata, callerIsAdmin } from "@/lib/adminAuth";
 import { AdminNav } from "./_components/AdminNav";
 
 // Access, in two layers:
-// 1. middleware.ts answers non-admins with the site's normal 404 before anything here renders.
+// 1. proxy.ts (Next.js middleware) answers non-admins with the site's normal 404 before anything here renders.
 // 2. Every admin PAGE calls requireAdminPage() (notFound() for non-admins) in case (1) is bypassed.
 // The layout renders nothing of its own for non-admins (no nav, no metadata) and doesn't throw:
 // notFound() thrown from a layout falls back to Next's bare error shell.

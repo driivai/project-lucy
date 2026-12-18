@@ -123,7 +123,7 @@ a specific change. Keep operation names fixed and exclude provider messages and 
 
 ### Web
 
-- **Content-Security-Policy** is set per request in `src/middleware.ts` (built by `src/lib/csp.ts`):
+- **Content-Security-Policy** is set per request in `src/proxy.ts` (Next.js 16 renamed middleware to proxy) (built by `src/lib/csp.ts`):
   - `script-src 'self' 'nonce-…' 'strict-dynamic'`: no `unsafe-inline` or `unsafe-eval` in production.
     The App Router's per-page inline scripts make hashes impossible, so the policy uses a nonce. Every page is
     rendered dynamically for that reason (the root layout reads `headers()`).

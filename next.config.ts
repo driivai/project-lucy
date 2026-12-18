@@ -32,7 +32,7 @@ const nextConfig: NextConfig = {
     ];
   },
   // Security headers. The page Content-Security-Policy is NOT here: it uses a per-request
-  // nonce, so src/middleware.ts sets it (see src/lib/csp.ts and docs/security.md).
+  // nonce, so src/proxy.ts (Next.js middleware) sets it (see src/lib/csp.ts and docs/security.md).
   async headers() {
     return [
       {
