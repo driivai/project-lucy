@@ -20,7 +20,7 @@ jobs:
     outputs:
       findings: ${{ steps.baseline.outputs.findings }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - name: Run the unauthenticated ZAP baseline
@@ -52,7 +52,7 @@ jobs:
       contents: read
       issues: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - name: File or update the pending triage issue
