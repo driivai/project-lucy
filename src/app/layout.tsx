@@ -10,6 +10,7 @@ import { HOME_TITLE, SITE_DESCRIPTION, SITE_NAME } from "@/lib/seo";
 import { getSiteSettings, PAUSED_MESSAGES } from "@/lib/services/siteSettings";
 import { CheckinNudge } from "@/components/durability/CheckinNudge";
 import { CaseNudge } from "@/components/stumpers/CaseNudge";
+import { StaleDeploymentRecovery } from "@/components/StaleDeploymentRecovery";
 
 export const metadata: Metadata = {
   metadataBase: new URL(publicEnv.siteUrl),
@@ -42,6 +43,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
         <SiteHeader />
         {!readOnly && <CheckinNudge />}
         {!readOnly && <CaseNudge />}
+        <StaleDeploymentRecovery />
         <main id="main" className="flex-1">
           {children}
         </main>

@@ -4,6 +4,9 @@ import { API_CSP } from "./src/lib/csp";
 const nextConfig: NextConfig = {
   // Don't advertise the framework in an X-Powered-By header.
   poweredByHeader: false,
+  // We don't use next/image. Turn the optimizer off so /_next/image doesn't fetch, decode or
+  // resize anything on request: it's attack surface (several past Next.js advisories) we don't need.
+  images: { unoptimized: true },
   // Docs pages read these files at runtime; make sure they ship with the server bundle.
   outputFileTracingIncludes: {
     "/docs/agents": ["./docs/agents.md"],
