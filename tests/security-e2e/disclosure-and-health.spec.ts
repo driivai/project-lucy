@@ -23,10 +23,10 @@ test("the image optimizer is off: /_next/image does not fetch or transform image
       headers: { Accept: "image/avif,image/webp,*/*" },
       maxRedirects: 0,
     });
-    // The proxy's own 404: no redirect, no body, so no image bytes.
+    // Next's own optimizer is off: a 404 page, not an image.
     expect(response.status(), url).toBe(404);
     expect(response.headers()["content-type"] ?? "", url).not.toMatch(/^image\//);
-    expect((await response.body()).length, url).toBe(0);
+    expect(response.headers()["location"], url).toBeUndefined();
   }
   // The original file is still served as-is.
   const original = await request.get("/earth-blue-marble-1280.jpg", { maxRedirects: 0 });

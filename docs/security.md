@@ -139,10 +139,13 @@ a specific change. Keep operation names fixed and exclude provider messages and 
   `Cross-Origin-Opener-Policy: same-origin`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
   `Referrer-Policy: strict-origin-when-cross-origin`, and in production
   `Strict-Transport-Security: max-age=63072000; includeSubDomains` (no `preload` yet). The `X-Powered-By` header is off.
-  The image optimizer is off. `images: { unoptimized: true }` turns off Next's own optimizer, but on
-  Vercel the platform still resized images at `/_next/image`, so `src/proxy.ts` answers that path with
-  an empty 404 before anything else runs. Nothing uses `next/image`; files in `/public` are served
-  directly. The public smoke (hourly production canary) fails if `/_next/image` serves an image again.
+  The image optimizer is off. `images: { unoptimized: true }` turns off Next's own optimizer
+  (`/_next/image` is a 404 under `next start`). Vercel's image service ignores that flag and answers
+  `/_next/image` before `src/proxy.ts` runs, but it enforces `images.localPatterns` and
+  `remotePatterns`: they allow one path that doesn't exist and no remote hosts, so Vercel answers
+  every request with 400 `INVALID_IMAGE_OPTIMIZE_REQUEST`. Nothing uses `next/image`; files in
+  `/public` are served directly. The public smoke (hourly production canary) fails if
+  `/_next/image` serves an image again.
 - **Unknown URLs** get Next's own 404 in a single request. Only `/admin/*` uses the middleware's internal fetch of
   the 404 page (so non-admins see exactly what an unknown URL returns), and the internal marker header is ignored on
   every other path.
