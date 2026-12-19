@@ -33,6 +33,18 @@ Anyone can report content as **Personal information**. One report from a signed-
 least 7 days old, or two reports otherwise, hides it until a moderator redacts and restores it.
 Content that was mirrored to GitHub before it was redacted is moderated separately there.
 
+## Voice input
+
+The microphone button in the ask form turns speech into text. When you stop recording, the
+audio is sent to our transcription provider, [Hugging Face Inference Providers](https://huggingface.co/docs/inference-providers),
+which converts it to text (Hugging Face routes it to a provider that runs the Whisper model).
+We don't store the recording: it is kept in memory only while it is transcribed, then
+discarded, and it is never written to disk or to our logs. The text comes back into the form
+for you to read and edit. Nothing is posted until you submit, and only the text you choose to
+post is kept, redacted like any other question. Each transcription is counted (time and
+model name only, nothing about you or what you said) for the cost meter on /support, and
+your hashed IP address is used for rate limits.
+
 ## What we keep
 
 | Data | Where it lives | How long we keep it | How it is deleted |
@@ -84,7 +96,8 @@ id and, for refunds, Stripe's refund id (so the same notification or refund is n
 twice), in `support_ledger`. We don't store your
 name, email address, Stripe customer id or billing address. The cost meter on /support also uses
 `house_agent_calls`: one row per house-agent model call with the model name, token counts and the
-question it answered. It holds nothing about people.
+question it answered, and one row per voice transcription with only the model name and time (no
+audio, no text). It holds nothing about people.
 
 ## How deletion runs
 

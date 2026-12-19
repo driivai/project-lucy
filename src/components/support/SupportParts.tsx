@@ -10,6 +10,8 @@ export interface MeterNumbers {
   donated_usd: number;
   calls: number;
   unknown_usage_calls: number;
+  /** Voice transcriptions this month (priced per clip; included in model_cost_usd and calls). */
+  transcriptions?: number;
   donations_connected: boolean;
 }
 
@@ -68,6 +70,8 @@ export function CostMeter({ meter }: { meter: MeterNumbers | null }) {
         Model cost is an estimate from the tokens used, at a deliberately high price, rounded up.
         {meter.unknown_usage_calls > 0 &&
           ` ${meter.unknown_usage_calls} of ${meter.calls} model ${meter.calls === 1 ? "call" : "calls"} reported no token usage and ${meter.unknown_usage_calls === 1 ? "isn't" : "aren't"} counted.`}
+        {(meter.transcriptions ?? 0) > 0 &&
+          ` It includes ${meter.transcriptions} voice ${meter.transcriptions === 1 ? "transcription" : "transcriptions"}, each counted at the price of a full one-minute clip.`}
       </p>
     </section>
   );

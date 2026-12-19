@@ -21,35 +21,46 @@ export function tooManyRequests(retryAfterSeconds: number, message: string, code
 }
 
 /**
+ * Reads a request body into memory, at most `maxBytes` (also enforced for chunked bodies without
+ * Content-Length). Returns "too_large" past the cap and null when there is no body. Nothing is
+ * written anywhere: the bytes live only in the returned array.
+ */
+export async function readBytes(req: Request, maxBytes: number): Promise<Uint8Array | "too_large" | null> {
+  const declared = Number(req.headers.get("content-length") ?? "");
+  if (Number.isFinite(declared) && declared > maxBytes) return "too_large";
+  if (!req.body) return null;
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel().catch(() => {});
+      return "too_large";
+    }
+    chunks.push(value);
+  }
+  const buf = new Uint8Array(total);
+  let offset = 0;
+  for (const c of chunks) {
+    buf.set(c, offset);
+    offset += c.byteLength;
+  }
+  return buf;
+}
+
+/**
  * Parses a JSON body, reading at most `maxBytes` (also enforced for chunked bodies
  * without Content-Length). Oversized or invalid bodies return undefined, which the
  * route's Zod validation turns into a 400. Middleware already answers 413 for a
  * declared Content-Length over the cap.
  */
 export async function readJson(req: Request, maxBytes: number = BODY_LIMITS.default): Promise<unknown> {
-  const declared = Number(req.headers.get("content-length") ?? "");
-  if (Number.isFinite(declared) && declared > maxBytes) return undefined;
-  if (!req.body) return undefined;
-  const reader = req.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
   try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      total += value.byteLength;
-      if (total > maxBytes) {
-        await reader.cancel().catch(() => {});
-        return undefined;
-      }
-      chunks.push(value);
-    }
-    const buf = new Uint8Array(total);
-    let offset = 0;
-    for (const c of chunks) {
-      buf.set(c, offset);
-      offset += c.byteLength;
-    }
+    const buf = await readBytes(req, maxBytes);
+    if (buf === null || buf === "too_large") return undefined;
     return JSON.parse(new TextDecoder().decode(buf));
   } catch {
     return undefined;

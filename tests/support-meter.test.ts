@@ -82,7 +82,7 @@ describe.skipIf(!available)("support meter (integration, needs local Supabase)",
     await db.from("house_agent_usage").delete().gte("day", "2000-01-01");
   });
   afterAll(async () => {
-    await pg.query("delete from public.house_agent_calls where model like $1 ", [`${TAG}%`]);
+    await pg.query("delete from public.house_agent_calls where model like $1 or model like $2", [`${TAG}%`, `asr:${TAG}%`]);
     await pg.query("delete from public.support_ledger where stripe_event_id like $1", [`evt_${TAG.replace(/-/g, "")}%`]);
     await db.from("house_agent_usage").delete().gte("day", "2000-01-01");
     await pg.end();
@@ -169,6 +169,7 @@ describe.skipIf(!available)("support meter (integration, needs local Supabase)",
         donated_usd: 19,
         calls: 3,
         unknown_usage_calls: 1,
+        transcriptions: 0,
         donations_connected: false,
       });
       process.env.STRIPE_WEBHOOK_SECRET = "whsec_configured_in_test";
@@ -178,6 +179,35 @@ describe.skipIf(!available)("support meter (integration, needs local Supabase)",
         if (saved[k] === undefined) delete process.env[k];
         else process.env[k] = saved[k];
       }
+    }
+  });
+
+  it("voice transcriptions: one row per attempt, priced per clip in the meter (New York month)", async () => {
+    const { recordTranscriptionCalls } = await import("@/lib/services/transcribe");
+    const model = `${TAG}/whisper`;
+    await recordTranscriptionCalls(model, [false, true]);
+    const rows = (await db.from("house_agent_calls").select("model, prompt_tokens, completion_tokens, question_id, ok").eq("model", `asr:${model}`).order("id")).data;
+    expect(rows).toEqual([
+      { model: `asr:${model}`, prompt_tokens: 0, completion_tokens: 0, question_id: null, ok: false },
+      { model: `asr:${model}`, prompt_tokens: 0, completion_tokens: 0, question_id: null, ok: true },
+    ]);
+
+    // March 2021 in New York: Mar 1 05:00Z to Apr 1 04:00Z (DST began Mar 14).
+    const at = (t: string) => pg.query("insert into public.house_agent_calls (created_at, model, prompt_tokens, completion_tokens, ok) values ($1, $2, 0, 0, true)", [t, `asr:${model}`]);
+    await at("2021-03-01T04:59:59Z"); // still February: out
+    await at("2021-03-01T05:00:00Z"); // in
+    await at("2021-03-31T12:00:00Z"); // in
+    await at("2021-04-01T03:59:59Z"); // Mar 31 23:59:59 EDT: in
+    await at("2021-04-01T04:00:00Z"); // April: out
+    const saved = process.env.HF_ASR_PRICE_PER_CLIP_USD;
+    process.env.HF_ASR_PRICE_PER_CLIP_USD = "0.004";
+    try {
+      const march = await supportMonthSummary(new Date("2021-03-20T12:00:00Z"));
+      expect(march).toMatchObject({ month_start: "2021-03-01", transcriptions: 3, calls: 3, unknown_usage_calls: 0 });
+      expect(march.model_cost_usd).toBe(0.02); // 3 x $0.004 = $0.012, rounded up to the cent
+    } finally {
+      if (saved === undefined) delete process.env.HF_ASR_PRICE_PER_CLIP_USD;
+      else process.env.HF_ASR_PRICE_PER_CLIP_USD = saved;
     }
   });
 

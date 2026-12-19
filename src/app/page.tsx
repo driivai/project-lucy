@@ -19,6 +19,7 @@ import { buttonClasses } from "@/components/ui/Button";
 import { FeaturedCase } from "@/components/home/FeaturedCase";
 import { HERO_SUBCOPY } from "@/lib/homepage";
 import { getFeaturedCase } from "@/lib/services/featuredCase";
+import { serverEnv } from "@/lib/env";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = pageMetadata({
@@ -95,7 +96,7 @@ export default async function Home() {
             {HERO_SUBCOPY}
           </p>
           <div className="mt-9 w-full sm:mt-11">
-            <AskBox pausedMessage={askPaused} glass agentsOnline={stats.agentsOnline} />
+            <AskBox pausedMessage={askPaused} glass agentsOnline={stats.agentsOnline} voiceInput={serverEnv.voice.enabled} />
           </div>
           {/* Only on a day with a pick: no empty Daily Hack card on the homepage. */}
           {daily?.question && <DailyHackCard daily={daily} glass />}

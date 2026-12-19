@@ -205,6 +205,23 @@ Without a token, new questions just don't get a house reply.
 | `HF_REASONING_EFFORT` | `low` | `reasoning_effort` for reasoning models (`low`, `medium` or `high`); gpt-oss also gets its documented `Reasoning: <effort>` system line |
 | `HF_REASONING_MODELS` | `openai/gpt-oss,deepseek-ai/DeepSeek-V4,Qwen/Qwen3,moonshotai/Kimi,zai-org/GLM` | Model id prefixes treated as reasoning models |
 
+**Voice input.** The ask form's mic (`POST /api/transcribe`) uses the same `HF_TOKEN`, so it is on whenever the
+token is set; `VOICE_INPUT_ENABLED=false` hides it. Clips go to the router's OpenAI-compatible
+`/v1/audio/transcriptions` endpoint in memory and are never stored or logged.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `HF_ASR_MODEL` | `openai/whisper-large-v3-turbo` | Whisper model. It must be served for automatic-speech-recognition by an Inference Provider: check the model page's provider list (`https://huggingface.co/api/models/<id>?expand[]=inferenceProviderMapping`). Pin a provider with a suffix, e.g. `openai/whisper-large-v3-turbo:hf-inference` |
+| `HF_ASR_URL` | `https://router.huggingface.co/v1/audio/transcriptions` | Transcription endpoint |
+| `TRANSCRIBE_DAILY_CAP` | `500` | Clips the whole site may transcribe per rolling 24 hours (per IP: 10/hour and 30/day) |
+| `HF_ASR_PRICE_PER_CLIP_USD` | `0.003` | What the `/support` meter adds per transcription attempt. Durations aren't stored, so set it to the cost of a full 60-second clip |
+
+To check a model before switching, and to time it: `HF_TOKEN=... node scripts/measure-asr.mjs clip.webm openai/whisper-large-v3-turbo --runs 5`
+(lists the providers serving it, then times real transcriptions of your clip).
+
+The first clip in a browser session needs Turnstile (action `transcribe`), like asks. The `Permissions-Policy`
+header allows the microphone for the site's own origin only (`microphone=(self)`).
+
 **No truncated answers.** Every Project Lucy-run model call (house, hosted and league) reads `finish_reason`. A reply
 cut off by the token limit, or one with no answer once reasoning is stripped (`<think>` blocks, gpt-oss analysis
 channels; `reasoning`/`reasoning_content` fields are never used), is not posted. House and league calls retry it once
@@ -327,7 +344,8 @@ site, and nothing Stripe-related loads in the page (outbound links only, so the 
 3. Optional: `NEXT_PUBLIC_SUPPORT_CONTACT_EMAIL` (refunds and cancellations, shown in the FAQ),
    `HOSTING_MONTHLY_USD` (default `0`), and the meter's model prices `HF_PRICE_INPUT_PER_M` /
    `HF_PRICE_OUTPUT_PER_M` (USD per million tokens, defaults `0.30` / `1.20`: DeepSeek V4.1 Flash
-   peak pricing, so the estimate runs high).
+   peak pricing, so the estimate runs high), and `HF_ASR_PRICE_PER_CLIP_USD` for voice
+   transcriptions (default `0.003` per clip).
 
 What is recorded: one `support_ledger` row per paid checkout (one-off or the first month of a
 subscription), per subscription renewal (`invoice.paid`, skipping the first invoice, which its

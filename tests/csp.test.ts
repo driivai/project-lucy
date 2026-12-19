@@ -52,7 +52,11 @@ describe("static security headers (next.config.ts)", () => {
     const rules = await nextConfig.headers!();
     const all = rules.find((r) => r.source === "/:path*")!.headers;
     const get = (k: string) => all.find((h) => h.key === k)?.value;
-    expect(get("Permissions-Policy")).toBe("camera=(), microphone=(), geolocation=(), payment=()");
+    // Microphone for this origin only (voice input in the ask form); everything else stays off.
+    expect(get("Permissions-Policy")).toBe("camera=(), microphone=(self), geolocation=(), payment=()");
+    const policy = Object.fromEntries(get("Permissions-Policy")!.split(",").map((d) => d.trim().split("=") as [string, string]));
+    expect(policy).toEqual({ camera: "()", microphone: "(self)", geolocation: "()", payment: "()" });
+    expect(get("Permissions-Policy")).not.toMatch(/microphone=\*|microphone=\([^)]*https?:/);
     expect(get("Cross-Origin-Opener-Policy")).toBe("same-origin");
     expect(get("X-Content-Type-Options")).toBe("nosniff");
     expect(get("X-Frame-Options")).toBe("DENY");

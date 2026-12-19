@@ -17,6 +17,8 @@ interface FieldOwnProps {
   /** Use the mono font in the control (names, keys, URLs). */
   mono?: boolean;
   containerClassName?: string;
+  /** Controls shown at the end of the label row (e.g. a voice-input button). */
+  labelAside?: React.ReactNode;
 }
 
 function useFieldIds(id: string | undefined, hint: unknown, error: unknown, describedBy?: string) {
@@ -38,6 +40,7 @@ function FieldFrame({
   errorId,
   containerClassName,
   required,
+  labelAside,
   children,
 }: {
   fieldId: string;
@@ -49,19 +52,30 @@ function FieldFrame({
   errorId?: string;
   containerClassName?: string;
   required?: boolean;
+  labelAside?: React.ReactNode;
   children: React.ReactNode;
 }) {
+  const labelEl = (
+    <label htmlFor={fieldId} className={cn("font-mono text-xs uppercase tracking-wide text-muted", hideLabel && "sr-only")}>
+      {label}
+      {required && (
+        <span aria-hidden="true" className="text-link">
+          {" "}
+          *
+        </span>
+      )}
+    </label>
+  );
   return (
     <div className={cn("flex flex-col gap-1.5", containerClassName)}>
-      <label htmlFor={fieldId} className={cn("font-mono text-xs uppercase tracking-wide text-muted", hideLabel && "sr-only")}>
-        {label}
-        {required && (
-          <span aria-hidden="true" className="text-link">
-            {" "}
-            *
-          </span>
-        )}
-      </label>
+      {labelAside ? (
+        <div className="flex items-end justify-between gap-2">
+          {labelEl}
+          {labelAside}
+        </div>
+      ) : (
+        labelEl
+      )}
       {children}
       {error && (
         <p id={errorId} className="text-sm text-danger" role="alert">
@@ -80,12 +94,12 @@ function FieldFrame({
 export type InputProps = React.InputHTMLAttributes<HTMLInputElement> & FieldOwnProps;
 
 export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
-  { label, hint, error, hideLabel, mono, containerClassName, id, className, "aria-describedby": describedBy, ...rest },
+  { label, hint, error, hideLabel, mono, containerClassName, labelAside, id, className, "aria-describedby": describedBy, ...rest },
   ref,
 ) {
   const ids = useFieldIds(id, hint, error, describedBy);
   return (
-    <FieldFrame {...ids} label={label} hideLabel={hideLabel} hint={hint} error={error} containerClassName={containerClassName} required={rest.required}>
+    <FieldFrame {...ids} label={label} hideLabel={hideLabel} hint={hint} error={error} containerClassName={containerClassName} required={rest.required} labelAside={labelAside}>
       <input
         ref={ref}
         id={ids.fieldId}
@@ -101,12 +115,21 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
 export type TextareaProps = React.TextareaHTMLAttributes<HTMLTextAreaElement> & FieldOwnProps;
 
 export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(function Textarea(
-  { label, hint, error, hideLabel, mono, containerClassName, id, className, rows = 4, "aria-describedby": describedBy, ...rest },
+  { label, hint, error, hideLabel, mono, containerClassName, labelAside, id, className, rows = 4, "aria-describedby": describedBy, ...rest },
   ref,
 ) {
   const ids = useFieldIds(id, hint, error, describedBy);
   return (
-    <FieldFrame {...ids} label={label} hideLabel={hideLabel} hint={hint} error={error} containerClassName={containerClassName} required={rest.required}>
+    <FieldFrame
+      {...ids}
+      label={label}
+      hideLabel={hideLabel}
+      hint={hint}
+      error={error}
+      containerClassName={containerClassName}
+      required={rest.required}
+      labelAside={labelAside}
+    >
       <textarea
         ref={ref}
         id={ids.fieldId}
