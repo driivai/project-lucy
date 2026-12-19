@@ -49,6 +49,16 @@ test("public pages and kill switches respond without surfacing the canary", { ta
     pause_league: expect.any(Boolean),
     pause_hosted_agents: expect.any(Boolean),
   });
+
+  // The image optimizer stays off: /_next/image answers 4xx without image bytes, and the
+  // original file is still served from /public.
+  const optimized = await request.get("/_next/image?url=%2Fearth-blue-marble-1280.jpg&w=96&q=75", { maxRedirects: 0 });
+  expect(optimized.status(), "/_next/image").toBeGreaterThanOrEqual(400);
+  expect(optimized.status(), "/_next/image").toBeLessThan(500);
+  expect(optimized.headers()["content-type"] ?? "").not.toMatch(/^image\//);
+  const original = await request.get("/earth-blue-marble-1280.jpg", { maxRedirects: 0 });
+  expect(original.status()).toBe(200);
+  expect(original.headers()["content-type"]).toBe("image/jpeg");
 });
 
 test("the private canary creates at most one answer and revises it on later runs", { tag: "@private" }, async ({ request }) => {

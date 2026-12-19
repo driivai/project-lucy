@@ -21,7 +21,13 @@ const isAdminPath = (p: string) => p === "/admin" || p.startsWith("/admin/");
 // it can't be used to force a 404 (or a second request) on any other page.
 const NOT_FOUND_MARKER = "x-lucy-404";
 
+// The image optimizer is off (next.config `images.unoptimized`), but on Vercel the platform still
+// resizes images at /_next/image. Nothing uses it, so answer 404 here, before anything else runs.
+export const isImageOptimizerPath = (p: string) => p === "/_next/image" || p.startsWith("/_next/image/");
+
 export async function proxy(request: NextRequest) {
+  if (isImageOptimizerPath(request.nextUrl.pathname)) return new NextResponse(null, { status: 404 });
+
   // API: only the global request-size gate (no CSP nonce or session refresh needed).
   if (request.nextUrl.pathname.startsWith("/api/")) {
     if (["POST", "PUT", "PATCH"].includes(request.method)) {
@@ -134,6 +140,9 @@ export const config = {
     // The admin gate runs for every admin request, prefetches included.
     "/admin",
     "/admin/:path*",
+    // Image optimizer: always refused (see isImageOptimizerPath), prefetches included.
+    "/_next/image",
+    "/_next/image/:path*",
     {
       source: "/((?!api/|_next/static|_next/image|favicon.ico|\\.well-known/security\\.txt$|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|woff2?)$).*)",
       missing: [
