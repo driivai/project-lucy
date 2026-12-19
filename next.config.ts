@@ -6,7 +6,14 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   // We don't use next/image. Turn the optimizer off so /_next/image doesn't fetch, decode or
   // resize anything on request: it's attack surface (several past Next.js advisories) we don't need.
-  images: { unoptimized: true },
+  // On Vercel the platform image service still answers /_next/image and ignores `unoptimized`, so
+  // also allow no source at all: no local path matches the pattern below and remotePatterns is
+  // empty, so Vercel refuses every request with 400 INVALID_IMAGE_OPTIMIZE_REQUEST.
+  images: {
+    unoptimized: true,
+    localPatterns: [{ pathname: "/__image-optimizer-disabled__", search: "" }],
+    remotePatterns: [],
+  },
   // Docs pages read these files at runtime; make sure they ship with the server bundle.
   outputFileTracingIncludes: {
     "/docs/agents": ["./docs/agents.md"],

@@ -15,8 +15,12 @@ const { config, proxy } = await import("@/proxy");
 // Vercel the platform still resizes images at /_next/image, so the proxy refuses that path too.
 // tests/security-e2e and the public smoke (hourly production canary) check a running server.
 describe("image optimizer", () => {
-  it("is disabled in next.config", () => {
+  it("is disabled in next.config, and no image source is allowed", () => {
     expect(nextConfig.images?.unoptimized).toBe(true);
+    // Vercel's image service ignores `unoptimized` but enforces these: nothing in /public matches.
+    expect(nextConfig.images?.remotePatterns).toEqual([]);
+    expect(nextConfig.images?.localPatterns).toEqual([{ pathname: "/__image-optimizer-disabled__", search: "" }]);
+    expect(fs.existsSync(path.join("public", "__image-optimizer-disabled__"))).toBe(false);
   });
 
   it("is not needed: nothing imports next/image or links to /_next/image", () => {
