@@ -5,11 +5,23 @@ import { safeEqual } from "@/lib/crypto";
 import { serverEnv } from "@/lib/env";
 import { adminClient } from "@/lib/supabase/admin";
 
-// Voice input: one clip -> plain text through Hugging Face Inference Providers (Whisper).
+// Voice input: one clip -> plain text through Hugging Face Inference Providers (Whisper), pinned
+// to the hf-inference provider.
 //
 // The audio is a Uint8Array in memory for the length of one request. It is sent to the provider
 // and dropped; nothing here writes it to disk, a database or a log. Errors carry only an HTTP
 // status and a short code, never the audio, the transcript or the provider's response body.
+
+/**
+ * Transcription runs on Hugging Face's own HF Inference service only: the router is told to use
+ * this provider (the ":hf-inference" model suffix) and never routes the audio to a third party.
+ */
+export const ASR_PROVIDER = "hf-inference";
+
+/** "openai/whisper-large-v3-turbo" -> "openai/whisper-large-v3-turbo:hf-inference", whatever suffix it had. */
+export function pinnedModel(model: string): string {
+  return `${model.split(":")[0]!.trim()}:${ASR_PROVIDER}`;
+}
 
 export const ASR_TIMEOUT_MS = 30_000;
 /** One retry: two attempts at most. */
@@ -73,7 +85,7 @@ export async function transcribeClip(
 
   for (let i = 0; i < maxAttempts; i++) {
     const form = new FormData();
-    form.set("model", cfg.model);
+    form.set("model", pinnedModel(cfg.model));
     form.set("response_format", "json");
     form.set("file", new Blob([audio as BlobPart], { type }), fileName);
     let status = 0;

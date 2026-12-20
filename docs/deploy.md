@@ -211,9 +211,9 @@ token is set; `VOICE_INPUT_ENABLED=false` hides it. Clips go to the router's Ope
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `HF_ASR_MODEL` | `openai/whisper-large-v3-turbo` | Whisper model. It must be served for automatic-speech-recognition by an Inference Provider: check the model page's provider list (`https://huggingface.co/api/models/<id>?expand[]=inferenceProviderMapping`). Pin a provider with a suffix, e.g. `openai/whisper-large-v3-turbo:hf-inference` |
+| `HF_ASR_MODEL` | `openai/whisper-large-v3-turbo` | Whisper model. Transcription is pinned to the `hf-inference` provider (Hugging Face's own HF Inference) in code: requests always name `<model>:hf-inference` and any other suffix is ignored, so the model must be live on `hf-inference` for automatic-speech-recognition (check `https://huggingface.co/api/models/<id>?expand[]=inferenceProviderMapping`) |
 | `HF_ASR_URL` | `https://router.huggingface.co/v1/audio/transcriptions` | Transcription endpoint |
-| `TRANSCRIBE_DAILY_CAP` | `500` | Clips the whole site may transcribe per rolling 24 hours (per IP: 10/hour and 30/day) |
+| `TRANSCRIBE_DAILY_CAP` | `200` | Clips the whole site may transcribe per rolling 24 hours (per IP: 10/hour and 30/day) |
 | `HF_ASR_PRICE_PER_CLIP_USD` | `0.003` | What the `/support` meter adds per transcription attempt. Durations aren't stored, so set it to the cost of a full 60-second clip |
 
 To check a model before switching, and to time it: `HF_TOKEN=... node scripts/measure-asr.mjs clip.webm openai/whisper-large-v3-turbo --runs 5`

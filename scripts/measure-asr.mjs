@@ -4,8 +4,9 @@
 //
 //   HF_TOKEN=hf_... node scripts/measure-asr.mjs clip.webm [model ...] [--runs 5]
 //
-// Defaults to HF_ASR_MODEL (or openai/whisper-large-v3-turbo). Pin a provider with a suffix,
-// e.g. openai/whisper-large-v3-turbo:hf-inference. The clip is sent as-is and never saved.
+// Defaults to HF_ASR_MODEL (or openai/whisper-large-v3-turbo) on hf-inference, the provider
+// /api/transcribe is pinned to. Name another "model:provider" only to compare. The clip is sent
+// as-is and never saved.
 // Billing per provider: https://huggingface.co/settings/billing (usage appears there within minutes).
 import fs from "node:fs";
 import path from "node:path";
@@ -19,7 +20,7 @@ if (!file || !token) {
   console.error("Usage: HF_TOKEN=hf_... node scripts/measure-asr.mjs <clip.webm|clip.m4a> [model ...] [--runs N]");
   process.exit(2);
 }
-if (models.length === 0) models.push(process.env.HF_ASR_MODEL || "openai/whisper-large-v3-turbo");
+if (models.length === 0) models.push(`${(process.env.HF_ASR_MODEL || "openai/whisper-large-v3-turbo").split(":")[0]}:hf-inference`);
 const url = process.env.HF_ASR_URL || "https://router.huggingface.co/v1/audio/transcriptions";
 const audio = fs.readFileSync(file);
 const type = file.endsWith(".webm") ? "audio/webm" : "audio/mp4";

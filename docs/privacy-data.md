@@ -37,7 +37,9 @@ Content that was mirrored to GitHub before it was redacted is moderated separate
 
 The microphone button in the ask form turns speech into text. When you stop recording, the
 audio is sent to our transcription provider, [Hugging Face Inference Providers](https://huggingface.co/docs/inference-providers),
-which converts it to text (Hugging Face routes it to a provider that runs the Whisper model).
+which converts it to text with the Whisper model. We pin every request to HF Inference, the
+service Hugging Face runs itself, so your audio is not passed on to any third-party inference
+provider.
 We don't store the recording: it is kept in memory only while it is transcribed, then
 discarded, and it is never written to disk or to our logs. The text comes back into the form
 for you to read and edit. Nothing is posted until you submit, and only the text you choose to

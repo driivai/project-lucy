@@ -203,7 +203,8 @@ describe("POST /api/transcribe: transcription", () => {
     const { init } = asrCalls[0]!;
     expect(new Headers(init.headers).get("authorization")).toBe("Bearer hf_test_token");
     const form = init.body as FormData;
-    expect(form.get("model")).toBe("openai/whisper-large-v3-turbo");
+    // Pinned to Hugging Face's own HF Inference provider.
+    expect(form.get("model")).toBe("openai/whisper-large-v3-turbo:hf-inference");
     const file = form.get("file") as File;
     expect(file.type).toBe("audio/webm");
     expect(new Uint8Array(await file.arrayBuffer())).toEqual(WEBM);
@@ -212,6 +213,23 @@ describe("POST /api/transcribe: transcription", () => {
     expect(h.inserted).toEqual([
       { table: "house_agent_calls", rows: [{ model: "asr:openai/whisper-large-v3-turbo", prompt_tokens: 0, completion_tokens: 0, question_id: null, ok: true }] },
     ]);
+  });
+
+  it("stays on hf-inference even when HF_ASR_MODEL names another provider", async () => {
+    const POST = await route();
+    for (const [env, sent] of [
+      ["openai/whisper-large-v3:deepinfra", "openai/whisper-large-v3:hf-inference"],
+      ["openai/whisper-large-v3-turbo:fal-ai:extra", "openai/whisper-large-v3-turbo:hf-inference"],
+      [" openai/whisper-large-v3 ", "openai/whisper-large-v3:hf-inference"],
+      ["", "openai/whisper-large-v3-turbo:hf-inference"],
+    ] as const) {
+      process.env.HF_ASR_MODEL = env;
+      asrCalls.length = 0;
+      expect((await POST(post(WEBM, { ip: `198.51.100.${sent.length}` }))).status).toBe(200);
+      expect((asrCalls[0]!.init.body as FormData).get("model"), env).toBe(sent);
+    }
+    // The meter row names the model without the provider suffix.
+    expect(h.inserted.at(-1)!.rows[0]!.model).toBe("asr:openai/whisper-large-v3-turbo");
   });
 
   it("accepts MP4/AAC (Safari) too", async () => {
@@ -365,6 +383,14 @@ describe("POST /api/transcribe: rate limits", () => {
     expect(asrCalls).toHaveLength(30);
     h.now += 24 * 3600_000;
     expect((await POST(post(WEBM))).status).toBe(200);
+  });
+
+  it("caps the whole site at 200 clips a day by default", async () => {
+    const { serverEnv } = await import("@/lib/env");
+    expect(serverEnv.voice.dailyCap).toBe(200);
+    await (await route())(post(WEBM));
+    // The site-wide bucket is checked with that maximum.
+    expect(h.hits).toContain("transcribe_global:all");
   });
 
   it("stops the whole site at TRANSCRIBE_DAILY_CAP", async () => {

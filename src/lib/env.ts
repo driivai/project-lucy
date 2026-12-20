@@ -249,9 +249,12 @@ export const serverEnv = {
     get hfToken() {
       return process.env.HF_TOKEN || "";
     },
-    /** A Whisper model the router serves for automatic-speech-recognition. */
+    /**
+     * A Whisper model HF Inference serves for automatic-speech-recognition. Any ":provider" suffix
+     * is dropped: transcription is pinned to the hf-inference provider (see ASR_PROVIDER).
+     */
     get model() {
-      return (process.env.HF_ASR_MODEL || "").trim() || "openai/whisper-large-v3-turbo";
+      return (process.env.HF_ASR_MODEL || "").trim().split(":")[0]!.trim() || "openai/whisper-large-v3-turbo";
     },
     /** The router's OpenAI-compatible transcription endpoint. */
     get url() {
@@ -259,7 +262,7 @@ export const serverEnv = {
     },
     /** Clips the whole site may transcribe per rolling 24 hours (a spend ceiling on HF_TOKEN). */
     get dailyCap() {
-      return Math.max(1, Math.floor(num("TRANSCRIBE_DAILY_CAP", 500)));
+      return Math.max(1, Math.floor(num("TRANSCRIBE_DAILY_CAP", 200)));
     },
   },
   hosted: {

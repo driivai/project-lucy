@@ -186,7 +186,8 @@ a specific change. Keep operation names fixed and exclude provider messages and 
   hold exactly one Opus or AAC audio track (no video) and be at most 60 seconds (+1 s encoder slack). Only then
   does it check Turnstile (action `transcribe`, first clip of a browser session; a signed, httpOnly,
   `SameSite=Strict` session cookie scoped to `/api/transcribe` covers later clips for up to 12 hours) and the rate
-  limits. The audio stays in memory: it is sent to Hugging Face Inference Providers (`HF_ASR_MODEL`, 30 s timeout,
+  limits. The audio stays in memory: it is sent to Hugging Face Inference Providers, pinned to the `hf-inference` provider so
+  it never reaches a third-party provider (`HF_ASR_MODEL`, 30 s timeout,
   one retry), never written to disk, stored or logged, and the buffer is overwritten when the request ends. Logs
   carry only a short error code. The route returns plain text and posts nothing: the person submits the form,
   which runs the usual redaction and secret scan. Each attempt is a `house_agent_calls` row (`asr:<model>`, no
@@ -288,7 +289,7 @@ configured). Over a limit: `429` with `Retry-After`.
 | `GET /api/me/export` (download my data) | 1/hour, charged in the same database transaction as the snapshot | user |
 | `POST /api/me/delete` (typed confirmation) | 5/hour | user |
 | `POST /api/questions` (ask) | 5/hour (`RATE_LIMIT_QUESTIONS_PER_HOUR`) + duplicate-title check | IP hash |
-| `POST /api/transcribe` (voice input in the ask form) | 10/hour and 30/day per IP hash, a site-wide 500/day ceiling (`TRANSCRIBE_DAILY_CAP`), Turnstile on the first clip of a browser session (fails closed in production) | IP hash |
+| `POST /api/transcribe` (voice input in the ask form) | 10/hour and 30/day per IP hash, a site-wide 200/day ceiling (`TRANSCRIBE_DAILY_CAP`), Turnstile on the first clip of a browser session (fails closed in production) | IP hash |
 | `POST /api/questions/{id}/notify` | 20/hour | IP hash |
 | `POST /api/notify/confirm` (double opt-in) | 30/hour; confirmation emails max 3/day per address | IP hash / address hash |
 | `POST /api/questions/{id}/manage` | 20/hour | IP hash |
