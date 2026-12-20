@@ -54,3 +54,17 @@ export function validShortTitle(title: string): boolean {
   const t = oneLine(title);
   return t.length >= SHORT_TITLE_MIN && t.length <= SHORT_TITLE_MAX;
 }
+
+/** The old one-line limit: older questions were stored with at most this many title characters. */
+export const LEGACY_TITLE_MAX = 200;
+
+/**
+ * True for an older one-line question that was cut at the old 200-character limit when it was
+ * asked: a full-length title, no details, ending mid-sentence. The rest of its text was never
+ * stored, so the page marks the cut ("…") instead of ending on a half word.
+ */
+export function legacyTitleWasCut(title: string, body: string | null | undefined): boolean {
+  const t = oneLine(title);
+  return t.length >= LEGACY_TITLE_MAX && !(body ?? "").trim() && !/[.!?…)"'”’\]]$/.test(t);
+}
+

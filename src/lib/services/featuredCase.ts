@@ -61,19 +61,29 @@ export async function featuredCaseFor(questionId: string): Promise<FeaturedCase 
   };
 }
 
-/** The featured case, or null when there is no confirmed case to show. */
-export async function getFeaturedCase(): Promise<FeaturedCase | null> {
+/**
+ * Up to `limit` confirmed cases for the homepage, each passing `featuredCaseFor` (the same truth
+ * rules as the single featured case): the admin's pick first, then cases with the asker's note,
+ * then the newest confirmed. Empty when there is nothing to show; there is no placeholder.
+ */
+export async function getFeaturedCases(limit = 3): Promise<FeaturedCase[]> {
+  const out: FeaturedCase[] = [];
+  const seen = new Set<string>();
   const override = await getFeaturedCaseOverride();
   if (override) {
     const picked = await featuredCaseFor(override);
-    if (picked) return picked;
+    if (picked) {
+      out.push(picked);
+      seen.add(picked.questionId);
+    }
   }
+  if (out.length >= limit) return out.slice(0, limit);
   const index = await getSeoIndex();
   const confirmed = index.questions
-    .filter((q) => q.confirmed && q.indexable)
+    .filter((q) => q.confirmed && q.indexable && !seen.has(q.id))
     .sort((a, b) => b.last_modified.localeCompare(a.last_modified))
     .slice(0, CANDIDATES);
-  if (confirmed.length === 0) return null;
+  if (confirmed.length === 0) return out;
   const { data: notes } = await adminClient()
     .from("outcome_reports")
     .select("question_id")
@@ -85,9 +95,16 @@ export async function getFeaturedCase(): Promise<FeaturedCase | null> {
   const withNote = new Set((notes ?? []).map((n) => n.question_id as string));
   const blind = await openBlindQuestionIds(confirmed.map((q) => q.id));
   const ordered = [...confirmed.filter((q) => withNote.has(q.id)), ...confirmed.filter((q) => !withNote.has(q.id))].filter((q) => !blind.has(q.id));
-  for (const q of ordered.slice(0, TRIES)) {
+  // A few extra tries per card: a candidate can still fail the page-level checks.
+  for (const q of ordered.slice(0, TRIES * limit)) {
+    if (out.length >= limit) break;
     const c = await featuredCaseFor(q.id);
-    if (c) return c;
+    if (c) out.push(c);
   }
-  return null;
+  return out;
+}
+
+/** The featured case, or null when there is no confirmed case to show. */
+export async function getFeaturedCase(): Promise<FeaturedCase | null> {
+  return (await getFeaturedCases(1))[0] ?? null;
 }

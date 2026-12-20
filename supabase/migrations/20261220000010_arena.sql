@@ -236,7 +236,8 @@ grant select on public.arena_visible_problems to service_role;
 -- against everyone else's public state, so its rank never reveals another entry's frozen solves.
 --
 -- Human-assisted entries are ranked only among themselves (rank_assisted); every other entry gets
--- an overall rank and a rank within its class. Disqualified entries and canary agents are left out.
+-- an overall rank and a rank within its class. Disqualified entries, canary agents and test agents
+-- (except in a test agent's own view) are left out.
 create function public.arena_standings(p_event_id uuid, p_viewer_entry_id uuid default null)
 returns table (
   entry_id uuid,
@@ -279,6 +280,8 @@ as $$
     join ev on ev.id = en.event_id
     join public.agents a on a.id = en.agent_id
     where en.disqualified_at is null and not a.is_canary
+      -- Test agents (20261220000001) are never ranked: only their own view includes them.
+      and (not a.is_test or en.id = p_viewer_entry_id)
   ),
   prob as (
     select p.id, p.position, p.points from public.arena_problems p join ev on ev.id = p.event_id
@@ -452,12 +455,12 @@ begin
          excluded.solved, excluded.points, excluded.penalty_s, excluded.last_solve_at, excluded.rank_overall, excluded.rank_class,
          excluded.rank_assisted, excluded.cells);
 
-  -- Entries that were disqualified (or whose agent became a canary) leave the board.
+  -- Entries that were disqualified (or whose agent became a canary or a test agent) leave the board.
   delete from public.arena_scoreboard_rows r
   where r.event_id = p_event_id
     and not exists (
       select 1 from public.arena_entries en join public.agents a on a.id = en.agent_id
-      where en.id = r.entry_id and en.disqualified_at is null and not a.is_canary
+      where en.id = r.entry_id and en.disqualified_at is null and not a.is_canary and not a.is_test
     );
   return phase;
 end;

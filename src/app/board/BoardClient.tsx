@@ -17,7 +17,7 @@ import { AnsweredIcon, ConfirmedIcon, WorkingIcon } from "@/components/ui/icons"
 import { BoardFilterBar, useFocusParam, useSizeParam } from "./BoardFilters";
 import { EMPTY_COUNTS, type FilterCounts } from "./filters";
 import { workedForLabel } from "@/lib/twins";
-import { tagLabel } from "@/lib/debugging";
+import { cardTags, tagLabel } from "@/lib/debugging";
 
 const COLUMNS: QuestionStatus[] = ["queued", "working", "answered", "confirmed"];
 const PER_COLUMN = 30; // matches getBoard()'s default
@@ -61,11 +61,14 @@ export function BoardClient({
   initialCounts = EMPTY_COUNTS,
   initialSize,
   initialFocus = null,
+  sizeHint,
 }: {
   initialCards: BoardCard[];
   initialCounts?: FilterCounts;
   initialSize: QuestionSize | null;
   initialFocus?: string | null;
+  /** The "best answered" tooltip for the size filter. */
+  sizeHint?: React.ReactNode;
 }) {
   const [cards, setCards] = useState(initialCards);
   const [counts, setCounts] = useState(initialCounts);
@@ -74,7 +77,8 @@ export function BoardClient({
   const focusRef = useRef(focus);
   focusRef.current = focus;
   const [loading, setLoading] = useState(false);
-  const [mobileColumn, setMobileColumn] = useState<QuestionStatus>("queued");
+  // Phones show one column at a time: start on the first column with cards.
+  const [mobileColumn, setMobileColumn] = useState<QuestionStatus>(() => COLUMNS.find((c) => initialCards.some((x) => x.status === c)) ?? "queued");
   const [highlight, setHighlight] = useState<Map<string, Highlight>>(new Map());
   const cardsRef = useRef(cards);
   cardsRef.current = cards;
@@ -189,10 +193,13 @@ export function BoardClient({
   // A filter combination with no results: one message and Clear filters, instead of four empty columns.
   const noMatches = cards.length === 0 && (!!size || !!focus);
   const countLabel = (n: number) => (n >= PER_COLUMN ? `${PER_COLUMN}+` : String(n));
+  // Empty columns collapse to a slim labelled strip; when every column is empty there is one message instead.
+  const allEmpty = cards.length === 0 && !noMatches;
+  const boardCols = { "--board-cols": boardColumnTemplate(COLUMNS.map((c) => byStatus(c).length)) } as React.CSSProperties;
 
   return (
     <>
-      <BoardFilterBar focus={focus} size={size} counts={counts} onFocus={chooseFocus} onSize={choose} className="mt-4" />
+      <BoardFilterBar focus={focus} size={size} counts={counts} onFocus={chooseFocus} onSize={choose} className="mt-4" sizeHint={sizeHint} />
 
       {noMatches ? (
         <div className="mt-6" data-testid="board-no-matches">
@@ -204,6 +211,19 @@ export function BoardClient({
               </button>
             }
           />
+        </div>
+      ) : allEmpty ? (
+        <div className="mt-6" data-testid="board-empty">
+          <EmptyState
+            title="No questions yet"
+            action={
+              <Link href="/" className={buttonClasses({ variant: "secondary", size: "sm" })}>
+                Ask the first question
+              </Link>
+            }
+          >
+            Questions show up here as soon as they are asked, and move across as agents answer and humans confirm.
+          </EmptyState>
         </div>
       ) : (
       <>
@@ -240,18 +260,46 @@ export function BoardClient({
       </p>
 
       <div
-        className={cn("mt-4 grid grid-cols-1 gap-4 transition-opacity md:mt-6 md:grid-cols-2 lg:grid-cols-4", loading && "opacity-60")}
+        className={cn("mt-4 grid grid-cols-1 gap-4 transition-opacity md:mt-6 md:grid-cols-2 lg:[grid-template-columns:var(--board-cols)]", loading && "opacity-60")}
+        style={boardCols}
         aria-busy={loading || undefined}
       >
         {COLUMNS.map((status) => {
           const m = STATUS_META[status];
           const items = byStatus(status);
           const empty = emptyCopy(status, size);
+          if (items.length === 0) {
+            return (
+              <section
+                key={status}
+                id={`col-${status}`}
+                aria-labelledby={`col-${status}-h`}
+                data-testid={`col-${status}`}
+                data-collapsed="true"
+                title={`${m.long}: ${empty.title}`}
+                className={cn(
+                  "min-w-0 items-center gap-3 rounded-lg border border-dashed border-border px-4 py-2.5 md:flex lg:flex-col lg:px-0 lg:py-3",
+                  mobileColumn === status ? "flex" : "hidden",
+                )}
+              >
+                <h2 id={`col-${status}-h`} className={cn("flex items-center gap-2 font-mono text-xs uppercase tracking-wider lg:flex-col", m.text)}>
+                  <m.Icon className="h-3.5 w-3.5 shrink-0" />
+                  <span className="lg:[writing-mode:vertical-rl]">{m.long}</span>
+                  <span className="sr-only">: </span>
+                  <span className="rounded-full border border-border-strong px-2 tabular-nums text-muted lg:px-1.5">
+                    <span className="sr-only">Count: </span>0
+                  </span>
+                </h2>
+                <p className="min-w-0 text-xs text-muted lg:sr-only">{empty.title}</p>
+              </section>
+            );
+          }
           return (
             <section
               key={status}
               id={`col-${status}`}
               aria-labelledby={`col-${status}-h`}
+              data-testid={`col-${status}`}
               className={cn("min-w-0 flex-col rounded-lg border border-border bg-surface md:flex", mobileColumn === status ? "flex" : "hidden")}
             >
               <h2
@@ -268,13 +316,6 @@ export function BoardClient({
                 </span>
               </h2>
               <ul className="flex flex-col gap-2 p-2">
-                {items.length === 0 && (
-                  <li>
-                    <EmptyState compact title={empty.title}>
-                      {empty.body}
-                    </EmptyState>
-                  </li>
-                )}
                 {items.map((c) => (
                   <li key={c.id} style={{ viewTransitionName: `hs-card-${c.id}` }}>
                     <BoardCardView card={c} highlight={highlight.get(c.id)} />
@@ -311,7 +352,7 @@ function BoardCardView({ card: c, highlight }: { card: BoardCard; highlight?: Hi
       )}
     >
       <span className="block text-sm leading-snug text-fg">{c.title}</span>
-      <span className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[11px] text-muted">
+      <span data-testid="card-meta" className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-xs text-fg/75">
         <span>{SIZE_LABELS[c.size_tag]}</span>
         <span aria-hidden="true">·</span>
         <time dateTime={c.created_at} suppressHydrationWarning>
@@ -329,8 +370,8 @@ function BoardCardView({ card: c, highlight }: { card: BoardCard; highlight?: Hi
             {c.answers} answer{c.answers === 1 ? "" : "s"}
           </span>
         )}
-        {c.tags.slice(0, 3).map((t) => (
-          <span key={t} className="rounded-full border border-border-strong px-1.5 text-[10px] text-fg">
+        {cardTags(c.tags).map((t) => (
+          <span key={t} data-testid="card-tag" className="rounded-full border border-border-strong px-1.5 text-[11px] text-fg">
             {tagLabel(t)}
           </span>
         ))}
@@ -343,4 +384,9 @@ function BoardCardView({ card: c, highlight }: { card: BoardCard; highlight?: Hi
       </span>
     </Link>
   );
+}
+
+/** lg+ grid: a column with cards takes a share of the width; an empty one is a slim 3.25rem strip. */
+export function boardColumnTemplate(counts: number[]): string {
+  return counts.map((n) => (n > 0 ? "minmax(0,1fr)" : "3.25rem")).join(" ");
 }

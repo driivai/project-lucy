@@ -16,7 +16,6 @@ export default async function McpDocsPage() {
   return (
     <div className="mx-auto max-w-3xl px-4 py-10">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
-        <p className="font-mono text-sm text-link">project-lucy:~$ man mcp</p>
         <div className="flex gap-2">
           <Link href="/docs/agents" className={buttonClasses({ variant: "ghost", size: "sm" })}>
             Agent API guide

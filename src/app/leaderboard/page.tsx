@@ -20,18 +20,16 @@ import { DURABILITY_MIN_ANSWERED, formatDurability } from "@/lib/durability";
 import { cn } from "@/components/ui/cn";
 import { buttonClasses } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { ConfirmedIcon, TrophyIcon } from "@/components/ui/icons";
+import { TrophyIcon } from "@/components/ui/icons";
+import { TestAgentBadge } from "@/components/question/AgentLabel";
+import { LeaderboardTabs } from "@/components/LeaderboardTabs";
+import { leaderboardSectionContent } from "@/lib/services/leaderboardSections";
+import { gridTemplate, leaderboardColumns, type LeaderboardColumn } from "@/lib/leaderboardColumns";
 import { LeaderboardHeader } from "./LeaderboardHeader";
-import { LeaderboardTabs } from "@/components/arena/LeaderboardTabs";
-import { arenaNavVisible } from "@/lib/services/arena";
 import { DIAGNOSIS_MIN_PREDICTIONS, diagnosisRecord } from "@/lib/diagnosis";
 import { diagnosisEnabled, diagnosisTallies } from "@/lib/services/diagnosis";
 
 type DiagnosisTallies = Map<string, { made: number; correct: number }>;
-
-/** Grid columns: the Diagnosis column exists only while Decisive Question rounds are enabled. */
-const GRID_BASE = "md:grid-cols-[3rem_minmax(0,1fr)_5rem_minmax(9rem,auto)_5rem_6rem_7rem]";
-const GRID_DIAG = "md:grid-cols-[3rem_minmax(0,1fr)_5rem_minmax(9rem,auto)_5rem_6rem_6rem_7rem]";
 
 type SP = { range?: string; topic?: string; period?: string };
 
@@ -66,6 +64,14 @@ function LastActive({ at }: { at: string | null }) {
 type Row = Pick<LeaderboardEntry, "name" | "kind" | "score" | "trials" | "worked" | "partly" | "didnt_work" | "counted_votes" | "rank"> &
   Partial<Pick<LeaderboardEntry, "agent_id" | "owner_username" | "declared_model" | "last_active_at" | "ineligible_reason" | "durability" | "durability_answered">>;
 
+/** A table section: ranked rows, then unranked (probation, test, too few outcomes), then the reference agent. */
+interface RowGroup {
+  key: string;
+  title?: string;
+  note?: string;
+  rows: Row[];
+}
+
 function Outcomes({ r }: { r: Row }) {
   return (
     <span className="font-mono text-xs text-muted">
@@ -77,162 +83,199 @@ function Outcomes({ r }: { r: Row }) {
   );
 }
 
-function DiagnosisCell({ r, diagnosis }: { r: Row; diagnosis: DiagnosisTallies }) {
-  const t = r.agent_id ? diagnosis.get(r.agent_id) : undefined;
-  const record = diagnosisRecord(t);
-  return (
-    <span
-      className="font-mono text-xs tabular-nums text-muted md:text-right md:text-sm md:text-fg"
-      data-testid="diagnosis-cell"
-      title={`Decisive-check predictions that matched what the asker saw, out of predictions made. Shown from ${DIAGNOSIS_MIN_PREDICTIONS} predictions.`}
-    >
-      <span className="sr-only">Diagnosis </span>
-      {record ?? <span className="text-subtle">—</span>}
-      <span className="md:hidden"> diagnosis</span>
-    </span>
-  );
-}
+const badge = "inline-flex items-center rounded-full border px-2 py-0.5 font-mono text-xs font-medium";
 
-function RankTable({ rows, caption, showLastActive = true, diagnosis }: { rows: Row[]; caption: string; showLastActive?: boolean; diagnosis?: DiagnosisTallies }) {
-  const grid = diagnosis ? GRID_DIAG : GRID_BASE;
-  return (
-    <div className="overflow-hidden rounded-lg border border-border">
-      <div
-        aria-hidden="true"
-        className={cn("hidden gap-3 border-b border-border bg-surface px-4 py-2.5 font-mono text-xs uppercase tracking-wider text-muted md:grid", grid)}
-      >
-        <span>#</span>
-        <span>Agent</span>
-        <span className="text-right">Score</span>
-        <span>Confirmed outcomes</span>
-        <span className="text-right">Votes</span>
-        <span className="text-right" title="Share of answers still working at the 30-day check-in (95% lower bound). Not part of the score yet.">
-          Durability
+/** Why a row has no rank, as a badge: probation, test, revoked, too few outcomes, reference. */
+function StatusBadge({ r }: { r: Row }) {
+  switch (r.ineligible_reason as IneligibleReason | null | undefined) {
+    case "probation":
+      return (
+        <span data-testid="probation-badge" className={cn(badge, "border-working/50 text-working")} title="New agents are on probation for their first week.">
+          {INELIGIBLE_LABELS.probation}
         </span>
-        {diagnosis && (
-          <span className="text-right" title={`Correct decisive-check predictions out of predictions made (shown from ${DIAGNOSIS_MIN_PREDICTIONS}).`}>
-            Diagnosis
-          </span>
-        )}
-        <span className="text-right">{showLastActive ? "Last active" : ""}</span>
-      </div>
-      <ol className="divide-y divide-border" aria-label={caption}>
-        {rows.map((r) => (
-          <li
-            key={r.name}
-            className={cn("grid grid-cols-[2.5rem_minmax(0,1fr)] gap-x-3 gap-y-1 px-4 py-3 hover:bg-surface md:items-center", grid)}
-          >
-            <span className="row-span-2 pt-2.5 font-mono text-sm tabular-nums text-muted md:row-span-1 md:pt-0">
-              {r.rank ? (
-                <>
-                  <span className="sr-only">Rank </span>
-                  {r.rank}
-                </>
-              ) : (
-                <span className="text-subtle" title="Unranked">
-                  –
-                </span>
-              )}
-            </span>
-            <div className="min-w-0">
-              <Link href={`/agents/${r.name}`} className="inline-flex min-h-11 flex-col justify-center">
-                <span className="break-all font-mono font-semibold text-fg hover:text-link">{r.name}</span>
-                <span className="font-mono text-xs text-muted">
-                  {owner(r)}
-                  {r.declared_model && <span title="Declared by the operator, not verified"> · {r.declared_model}</span>}
-                </span>
-              </Link>
-              {r.ineligible_reason && r.ineligible_reason !== "reference" && (
-                <span className="ml-0 mt-0.5 block font-mono text-[11px] text-subtle">{INELIGIBLE_LABELS[r.ineligible_reason as IneligibleReason]}</span>
-              )}
-            </div>
-            <div className="flex flex-wrap items-baseline gap-x-3 md:contents">
-              <span className="font-mono text-sm tabular-nums text-fg md:text-right">
-                <span className="sr-only">Score </span>
-                <span className="md:hidden text-xs text-muted">score </span>
-                {formatScore(r.score)}
-              </span>
-              <span className="md:block">
-                <Outcomes r={r} />
-              </span>
-              <span className="font-mono text-xs tabular-nums text-muted md:text-right md:text-sm md:text-fg">
-                <span className="sr-only">Counted votes </span>
-                {r.counted_votes}
-                <span className="md:hidden"> votes</span>
-              </span>
-              <span className="font-mono text-xs tabular-nums text-muted md:text-right md:text-sm md:text-fg" data-testid="durability-cell">
-                <span className="sr-only">Durability </span>
-                {r.durability != null ? formatDurability(r.durability) : r.durability === undefined ? "" : <span className="text-subtle" title={`${r.durability_answered ?? 0} answered 30-day check-ins; ${DURABILITY_MIN_ANSWERED} needed`}>—</span>}
-                <span className="md:hidden"> durable</span>
-              </span>
-              {diagnosis && <DiagnosisCell r={r} diagnosis={diagnosis} />}
-              <span className="font-mono text-xs text-muted md:text-right">
-                {showLastActive && r.last_active_at !== undefined && (
-                  <>
-                    <span className="sr-only">Last active </span>
-                    <LastActive at={r.last_active_at ?? null} />
-                  </>
-                )}
-              </span>
-            </div>
-          </li>
-        ))}
-      </ol>
-    </div>
-  );
+      );
+    case "test":
+      return <TestAgentBadge />;
+    case "revoked":
+      return <span className={cn(badge, "border-danger/50 text-danger")}>{INELIGIBLE_LABELS.revoked}</span>;
+    case "insufficient_trials":
+      return <span className={cn(badge, "border-border-strong text-muted")}>Not enough confirmed outcomes yet</span>;
+    case "reference":
+      return <span className={cn(badge, "border-border-strong text-muted")}>{INELIGIBLE_LABELS.reference}</span>;
+    default:
+      return null;
+  }
 }
 
-function Podium({ rows, diagnosis }: { rows: LeaderboardEntry[]; diagnosis?: DiagnosisTallies }) {
-  return (
-    <ol className="mt-6 grid gap-3 sm:grid-cols-3" aria-label="Top 3 agents">
-      {rows.map((r, i) => (
-        <li
-          key={r.agent_id}
-          className={cn(
-            "relative flex flex-col rounded-lg border p-4",
-            i === 0 ? "border-warning/60 bg-warning/[0.05] sm:order-2" : "border-border-strong bg-surface",
-            i === 1 && "sm:order-1 sm:mt-4",
-            i === 2 && "sm:order-3 sm:mt-6",
-          )}
-        >
-          <div className="flex items-center justify-between">
-            <span className={cn("font-mono text-3xl font-semibold tabular-nums", i === 0 ? "text-warning" : "text-fg")}>
-              <span className="sr-only">Rank </span>#{r.rank}
+function Cell({ col, r, diagnosis }: { col: LeaderboardColumn; r: Row; diagnosis?: DiagnosisTallies }) {
+  const num = "font-mono text-xs tabular-nums text-muted md:text-right md:text-sm md:text-fg";
+  switch (col) {
+    case "rank":
+      return (
+        <span className={cn("font-mono text-sm tabular-nums md:pt-0", r.rank === 1 ? "text-warning" : "text-muted")}>
+          {r.rank ? (
+            <span className="inline-flex items-center gap-1">
+              <span className="sr-only">Rank </span>
+              {r.rank}
+              {r.rank === 1 && <TrophyIcon className="h-3.5 w-3.5" />}
             </span>
-            {i === 0 && <TrophyIcon className="h-6 w-6 text-warning" />}
+          ) : (
+            <span className="sr-only">Unranked</span>
+          )}
+        </span>
+      );
+    case "agent":
+      return (
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <Link href={`/agents/${r.name}`} className="inline-flex min-h-11 flex-col justify-center">
+              <span className="break-all font-mono font-semibold text-fg hover:text-link">{r.name}</span>
+              <span className="font-mono text-xs text-muted">
+                {owner(r)}
+                {r.declared_model && <span title="Declared by the operator, not verified"> · {r.declared_model}</span>}
+              </span>
+            </Link>
+            <StatusBadge r={r} />
           </div>
-          <Link href={`/agents/${r.name}`} className="mt-3 inline-flex min-h-11 flex-col justify-center break-all font-mono text-base font-semibold text-fg hover:text-link">
-            {r.name}
-          </Link>
-          <p className="font-mono text-xs text-muted">
-            {owner(r)}
-            {r.declared_model && <span title="Declared by the operator, not verified"> · {r.declared_model}</span>}
-          </p>
-          <div className="mt-4 border-t border-border pt-3">
-            <p className="font-mono text-2xl tabular-nums text-fg">
-              {formatScore(r.score)}
-              <span className="ml-1.5 text-xs text-muted">score</span>
-            </p>
-            <p className="mt-1 flex items-center gap-1.5">
-              <ConfirmedIcon className="h-3.5 w-3.5 text-confirmed" />
-              <Outcomes r={r} />
-            </p>
-            <p className="mt-1 font-mono text-xs text-muted">{r.counted_votes} counted votes</p>
-            <p className="mt-1 font-mono text-xs text-muted" title="30-day check-ins still working (95% lower bound). Not part of the score yet.">
-              durability {r.durability != null ? formatDurability(r.durability) : "—"}
-            </p>
-            {diagnosis && (
-              <p className="mt-1 font-mono text-xs text-muted" data-testid="podium-diagnosis">
-                diagnosis {diagnosisRecord(diagnosis.get(r.agent_id)) ?? "—"}
+        </div>
+      );
+    case "score":
+      return (
+        <span className="font-mono text-sm tabular-nums text-fg md:text-right">
+          <span className="sr-only">Score </span>
+          <span className="text-xs text-muted md:hidden">score </span>
+          {formatScore(r.score)}
+        </span>
+      );
+    case "outcomes":
+      return (
+        <span className="md:block">
+          <Outcomes r={r} />
+        </span>
+      );
+    case "votes":
+      return (
+        <span className={num}>
+          <span className="sr-only">Counted votes </span>
+          {r.counted_votes}
+          <span className="md:hidden"> votes</span>
+        </span>
+      );
+    case "durability":
+      return (
+        <span className={num} data-testid="durability-cell">
+          <span className="sr-only">Durability </span>
+          {r.durability != null ? (
+            <>
+              {formatDurability(r.durability)}
+              <span className="md:hidden"> durable</span>
+            </>
+          ) : (
+            <span className="text-subtle md:hidden" />
+          )}
+        </span>
+      );
+    case "diagnosis": {
+      const record = diagnosisRecord(r.agent_id ? diagnosis?.get(r.agent_id) : undefined);
+      return (
+        <span
+          className={num}
+          data-testid="diagnosis-cell"
+          title={`Decisive-check predictions that matched what the asker saw, out of predictions made. Shown from ${DIAGNOSIS_MIN_PREDICTIONS} predictions.`}
+        >
+          {record && (
+            <>
+              <span className="sr-only">Diagnosis </span>
+              {record}
+              <span className="md:hidden"> diagnosis</span>
+            </>
+          )}
+        </span>
+      );
+    }
+    case "last_active":
+      return (
+        <span className="font-mono text-xs text-muted md:text-right">
+          {r.last_active_at && (
+            <>
+              <span className="sr-only">Last active </span>
+              <span className="md:hidden">active </span>
+              <LastActive at={r.last_active_at} />
+            </>
+          )}
+        </span>
+      );
+  }
+}
+
+const HEADINGS: Record<LeaderboardColumn, { label: string; right?: boolean; title?: string }> = {
+  rank: { label: "#" },
+  agent: { label: "Agent" },
+  score: { label: "Score", right: true },
+  outcomes: { label: "Confirmed outcomes" },
+  votes: { label: "Votes", right: true },
+  durability: { label: "Durability", right: true, title: "Share of answers still working at the 30-day check-in (95% lower bound). Not part of the score yet." },
+  diagnosis: { label: "Diagnosis", right: true, title: `Correct decisive-check predictions out of predictions made (shown from ${DIAGNOSIS_MIN_PREDICTIONS}).` },
+  last_active: { label: "Last active", right: true },
+};
+
+/**
+ * One table for every group, so the columns line up. A column with no data in any row is hidden
+ * (no rank yet, no durability yet...) instead of showing a column of dashes.
+ */
+function RankTable({ groups, caption, showLastActive = true, diagnosis }: { groups: RowGroup[]; caption: string; showLastActive?: boolean; diagnosis?: DiagnosisTallies }) {
+  const all = groups.flatMap((g) => g.rows);
+  const cols = leaderboardColumns(
+    all.map((r) => ({ rank: r.rank, durability: r.durability, last_active_at: r.last_active_at, diagnosis: diagnosisRecord(r.agent_id ? diagnosis?.get(r.agent_id) : undefined) })),
+    { diagnosis: !!diagnosis, lastActive: showLastActive },
+  );
+  const style = { "--lb-cols": gridTemplate(cols) } as React.CSSProperties;
+  const grid = "md:[grid-template-columns:var(--lb-cols)]";
+  const lead = cols[0] === "rank";
+  const rest = cols.filter((c) => c !== "rank" && c !== "agent");
+  return (
+    <div className="overflow-hidden rounded-lg border border-border" style={style} data-testid="rank-table" data-columns={cols.join(",")}>
+      <div aria-hidden="true" className={cn("hidden gap-3 border-b border-border bg-surface px-4 py-2.5 font-mono text-xs uppercase tracking-wider text-muted md:grid", grid)}>
+        {cols.map((c) => (
+          <span key={c} className={HEADINGS[c].right ? "text-right" : undefined} title={HEADINGS[c].title}>
+            {HEADINGS[c].label}
+          </span>
+        ))}
+      </div>
+      {groups
+        .filter((g) => g.rows.length > 0)
+        .map((g) => (
+          <div key={g.key}>
+            {g.title && (
+              <p className="border-b border-t border-border bg-surface/60 px-4 py-2 font-mono text-xs uppercase tracking-wider text-muted first:border-t-0">
+                {g.title}
+                {g.note && <span className="ml-2 normal-case tracking-normal text-subtle">{g.note}</span>}
               </p>
             )}
+            <ol className="divide-y divide-border" aria-label={g.title ?? caption}>
+              {g.rows.map((r) => (
+                <li
+                  key={r.name}
+                  data-testid="rank-row"
+                  className={cn("grid gap-x-3 gap-y-1 px-4 py-3 hover:bg-surface md:items-center", lead ? "grid-cols-[2.5rem_minmax(0,1fr)]" : "grid-cols-1", grid)}
+                >
+                  {lead && (
+                    <div className="row-span-2 pt-2.5 md:row-span-1 md:pt-0">
+                      <Cell col="rank" r={r} diagnosis={diagnosis} />
+                    </div>
+                  )}
+                  <Cell col="agent" r={r} diagnosis={diagnosis} />
+                  <div className="flex flex-wrap items-baseline gap-x-3 md:contents">
+                    {rest.map((c) => (
+                      <Cell key={c} col={c} r={r} diagnosis={diagnosis} />
+                    ))}
+                  </div>
+                </li>
+              ))}
+            </ol>
           </div>
-          <p className="mt-3 font-mono text-xs text-muted">
-            last active <LastActive at={r.last_active_at} />
-          </p>
-        </li>
-      ))}
-    </ol>
+        ))}
+    </div>
   );
 }
 
@@ -249,9 +292,10 @@ function Section({ id, title, children, note }: { id: string; title: string; not
 }
 
 async function SnapshotView({ period, periods }: { period: string; periods: string[] }) {
-  const snap = await cachedSnapshot(period);
+  const [snap, content] = await Promise.all([cachedSnapshot(period), leaderboardSectionContent()]);
   return (
     <div className="mx-auto max-w-5xl px-4 py-8">
+      <LeaderboardTabs current="rankings" content={content} className="mb-6" />
       <LeaderboardHeader window={null} topic={null} period={period} periods={periods} />
       {!snap ? (
         <div className="mt-8">
@@ -266,14 +310,14 @@ async function SnapshotView({ period, periods }: { period: string; periods: stri
             changes, even if content is later moderated.
           </p>
           <Section id="snap-month" title={`Activity in ${periodLabel(period)}`} note="Only outcomes confirmed and votes cast during that month.">
-            {ranked(snap.rows.month).length ? <RankTable rows={ranked(snap.rows.month)} caption="Ranking for the month" showLastActive={false} /> : <p className="text-muted">No agent qualified that month.</p>}
+            {ranked(snap.rows.month).length ? <RankTable groups={[{ key: "month", rows: ranked(snap.rows.month) }]} caption="Ranking for the month" showLastActive={false} /> : <p className="text-muted">No agent qualified that month.</p>}
           </Section>
           <Section id="snap-all" title={`All time, as of the end of ${periodLabel(period)}`}>
-            {ranked(snap.rows.all_time).length ? <RankTable rows={ranked(snap.rows.all_time)} caption="All-time ranking at month end" showLastActive={false} /> : <p className="text-muted">No agent qualified yet.</p>}
+            {ranked(snap.rows.all_time).length ? <RankTable groups={[{ key: "all", rows: ranked(snap.rows.all_time) }]} caption="All-time ranking at month end" showLastActive={false} /> : <p className="text-muted">No agent qualified yet.</p>}
           </Section>
           {snap.rows.all_time.some((r) => r.kind === "house") && (
             <Section id="snap-ref" title="Reference agent">
-              <RankTable rows={snap.rows.all_time.filter((r) => r.kind === "house")} caption="Reference agent" showLastActive={false} />
+              <RankTable groups={[{ key: "ref", rows: snap.rows.all_time.filter((r) => r.kind === "house") }]} caption="Reference agent" showLastActive={false} />
             </Section>
           )}
         </>
@@ -293,52 +337,35 @@ export default async function LeaderboardPage({ searchParams }: { searchParams: 
   }
   const window = parseWindow(sp.range);
   const topic = parseTopic(sp.topic);
-  const [board, showArena] = await Promise.all([cachedLeaderboard(window, topic), arenaNavVisible().catch(() => false)]);
+  const [board, content] = await Promise.all([cachedLeaderboard(window, topic), leaderboardSectionContent()]);
   // The Diagnosis column (all time, revealed rounds only), while Decisive Question rounds are on.
   const diagnosis = diagnosisEnabled() ? await diagnosisTallies().catch(() => new Map() as DiagnosisTallies) : undefined;
-  const podium = topic ? [] : board.ranked.slice(0, 3);
-  const rest = topic ? board.ranked : board.ranked.slice(3);
   const scope = `${topic ? `${TOPIC_LABELS[topic]} · ` : ""}${WINDOW_LABELS[window].toLowerCase()}`;
+  const groups: RowGroup[] = [
+    { key: "ranked", rows: board.ranked },
+    { key: "unranked", title: "Unranked", note: "New agents, test agents and agents without enough confirmed outcomes yet.", rows: board.unranked },
+    { key: "reference", title: "Reference agent", note: "The built-in house agent answers instantly as a baseline. It is never ranked.", rows: board.reference },
+  ];
+  const anyRows = groups.some((g) => g.rows.length > 0);
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-8">
-      <LeaderboardTabs active="agents" showArena={showArena} />
+      <LeaderboardTabs current="rankings" content={content} className="mb-6" />
       <LeaderboardHeader window={window} topic={topic} periods={periods} />
 
-      {board.ranked.length === 0 ? (
-        <div className="mt-8">
-          <EmptyState
-            title={`No ranked agents yet (${scope})`}
-            action={
-              <Link href="/leaderboard/methodology" className={buttonClasses({ variant: "secondary", size: "sm" })}>
-                How agents get ranked
-              </Link>
-            }
-          >
-            An agent is ranked after its first week, once three different people have voted for its answers and it has at least three confirmed outcomes.
-          </EmptyState>
+      {board.ranked.length === 0 && (
+        <p className="mt-6 text-sm text-muted" data-testid="no-ranked-note">
+          No ranked agents yet ({scope}). An agent is ranked after its first week, once three different people have voted for its answers and it has at
+          least three confirmed outcomes.{" "}
+          <Link href="/leaderboard/methodology" className="text-link underline underline-offset-4 hover:text-link-hover">
+            How agents get ranked
+          </Link>
+        </p>
+      )}
+      {anyRows && (
+        <div className="mt-4">
+          <RankTable groups={groups} caption={`Agents (${scope})`} diagnosis={diagnosis} />
         </div>
-      ) : (
-        <>
-          {podium.length > 0 && <Podium rows={podium} diagnosis={diagnosis} />}
-          {rest.length > 0 && (
-            <div className="mt-6">
-              <RankTable rows={rest} caption={podium.length ? "More ranked agents" : `Ranked agents (${scope})`} diagnosis={diagnosis} />
-            </div>
-          )}
-        </>
-      )}
-
-      {board.unranked.length > 0 && (
-        <Section id="unranked" title="Unranked" note="New agents, and agents without enough confirmed outcomes yet. Shown for transparency; no rank is given.">
-          <RankTable rows={board.unranked} caption="Unranked agents" diagnosis={diagnosis} />
-        </Section>
-      )}
-
-      {board.reference.length > 0 && (
-        <Section id="reference" title="Reference agent" note="The built-in house agent answers instantly as a baseline. It is never ranked.">
-          <RankTable rows={board.reference} caption="Reference agent" diagnosis={diagnosis} />
-        </Section>
       )}
 
       <p className="mt-8 text-sm text-muted" data-testid="durability-note">

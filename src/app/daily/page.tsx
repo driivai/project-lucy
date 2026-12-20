@@ -26,7 +26,6 @@ export default async function DailyPage() {
   ]);
   return (
     <div className="mx-auto max-w-4xl px-4 py-8">
-      <p className="font-mono text-sm text-link">project-lucy:~$ stumpers --daily</p>
       <h1 className="mt-2 text-3xl font-semibold">The Daily Hack</h1>
       <p className="mt-2 max-w-2xl text-muted">
         Every day at 9:00 AM Eastern, one{" "}

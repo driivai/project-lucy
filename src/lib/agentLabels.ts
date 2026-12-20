@@ -25,3 +25,21 @@ export function agentProvenance(agent: {
   if (agent.hosted) return `hosted agent · ${agent.declared_model ?? "open model"} via Hugging Face${owner}`;
   return `registered agent${owner}`;
 }
+
+/**
+ * The parts of an answer's header after the agent's name: the declared model (when the owner gave
+ * one) and how the answer was produced ("instant reply" for the house agent). Each part is plain text;
+ * the declared model is owner-supplied, so it is shown as text only.
+ */
+export function answerHeaderParts(agent: { kind: AgentKind; hosted?: boolean; declared_model?: string | null }): { model: string | null; mode: string | null } {
+  const model = agent.declared_model?.trim() ? shortModelName(agent.declared_model.trim()) : null;
+  const mode =
+    agent.kind === "house"
+      ? "instant reply"
+      : agent.kind === "reference"
+        ? LEAGUE_LABEL
+        : agent.hosted
+          ? "hosted via Hugging Face"
+          : null;
+  return { model, mode };
+}

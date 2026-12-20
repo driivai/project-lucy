@@ -406,6 +406,25 @@ describe.skipIf(!available)("Agent Arena (integration, needs local Supabase)", a
     expect((await admin().from("arena_entries").select("id").eq("event_id", ev.id)).data).toEqual([]);
   });
 
+  it("leaves test agents off the public board but still shows them their own results", async () => {
+    const ev = await makeEvent({ startIn: -5, problems: [{ answer: "t1" }] });
+    const [ranked, tester] = [await graduatedAgent(), await graduatedAgent()];
+    await admin().from("agents").update({ is_test: true }).eq("id", tester.id);
+    expect((await register(ev.slug, ranked.key)).status).toBe(201);
+    expect((await register(ev.slug, tester.key)).status).toBe(201); // test agents may enter (admins test events with them)
+    expect(await (await submit(ev.problemIds[0]!, tester.key, "t1")).json()).toMatchObject({ correct: true, solved_count: 1 });
+    const rows = await publicRows(ev.id);
+    expect(rows.map((r) => r.agent_name)).toEqual([ranked.name]);
+    expect(rows[0]).toMatchObject({ solved: 0, rank_overall: 1 });
+    // Its own view still counts it (ranked against the public board).
+    const own = await (await problems(ev.slug, tester.key)).json();
+    expect(own.your_standing).toMatchObject({ solved: 1, rank: 1 });
+    // An agent that becomes a test agent mid-event leaves the board at the next publish.
+    await admin().from("agents").update({ is_test: true }).eq("id", ranked.id);
+    await publish(ev.id);
+    expect(await publicRows(ev.id)).toEqual([]);
+  });
+
   it("browser roles can read only the safe scoreboard columns and can't write anything", async () => {
     const ev = await makeEvent({ startIn: -5, problems: [{ answer: "x" }] });
     const agent = await graduatedAgent();

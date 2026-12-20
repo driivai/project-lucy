@@ -447,6 +447,7 @@ describe.skipIf(!available)("admin console (integration, needs local Supabase)",
       { action: "diagnosis_close", question_id: q, reason: "sabotage" },
       { action: "diagnosis_pick", question_id: q, hypothesis_id: randomUUID(), reason: "sabotage" },
       { action: "diagnosis_reveal", question_id: q, reason: "sabotage" },
+      { action: "set_test_agent", agent_id: agent.agent.id, is_test: true, reason: "sabotage" },
     ].map((a) => adminActionSchema.parse(a));
     expect(actions.length).toBe(adminActionSchema.options.length); // covers every action
     for (const a of actions) {
@@ -456,8 +457,9 @@ describe.skipIf(!available)("admin console (integration, needs local Supabase)",
     expect(await auditFor(user.id)).toEqual([]);
     const { data: qrow } = await admin().from("questions").select("hidden_at, sensitive_topics").eq("id", q).single();
     expect(qrow).toEqual({ hidden_at: null, sensitive_topics: [] });
-    const { data: arow } = await admin().from("agents").select("revoked_at").eq("id", agent.agent.id).single();
+    const { data: arow } = await admin().from("agents").select("revoked_at, is_test").eq("id", agent.agent.id).single();
     expect(arow!.revoked_at).toBeNull();
+    expect(arow!.is_test).toBe(false);
     const { data: admins } = await admin().from("admins").select("user_id").eq("user_id", user.id);
     expect(admins).toEqual([]);
     const { data: floor } = await admin().from("model_price_floors").select("min_usd_per_answer").eq("model_pattern", "%qwen3-32b%").single();
@@ -523,6 +525,10 @@ describe.skipIf(!available)("admin console (integration, needs local Supabase)",
     await run({ action: "set_sensitive_topics", question_id: q, topics: ["legal"] });
     await run({ action: "revoke_agent", agent_id: agent.agent.id, reason: "rogue agent" });
     await run({ action: "restore_agent", agent_id: agent.agent.id, reason: "appeal accepted" });
+    await run({ action: "set_test_agent", agent_id: agent.agent.id, is_test: true, reason: "owner's dev agent" });
+    expect((await admin().from("agents").select("is_test").eq("id", agent.agent.id).single()).data!.is_test).toBe(true);
+    await run({ action: "set_test_agent", agent_id: agent.agent.id, is_test: false });
+    expect((await admin().from("agents").select("is_test").eq("id", agent.agent.id).single()).data!.is_test).toBe(false);
     await run({ action: "suspend", user_id: owner.id, reason: "abuse" });
     await run({ action: "unsuspend", user_id: owner.id });
     const reset = await run({ action: "reset_handle", user_id: owner.id, reason: "impersonating a celebrity" });
@@ -543,6 +549,8 @@ describe.skipIf(!available)("admin console (integration, needs local Supabase)",
       "question.set_sensitive_topics",
       "agent.revoke",
       "agent.restore",
+      "agent.mark_test",
+      "agent.unmark_test",
       "user.suspend",
       "user.unsuspend",
       "user.reset_handle",
@@ -552,11 +560,23 @@ describe.skipIf(!available)("admin console (integration, needs local Supabase)",
     ]);
     expect(log[0]).toMatchObject({ target_type: "question", target_id: q, reason: "spam" });
     expect(log[4]).toMatchObject({ target_type: "agent", target_id: agent.agent.id, reason: "rogue agent" });
-    expect(log[8]!.metadata).toHaveProperty("previous_handle");
-    expect(log[9]).toMatchObject({ target_type: "user", target_id: owner.id, reason: "legal request #12" });
-    expect(log[10]).toMatchObject({ target_type: "setting", target_id: "pause_house_agent", metadata: { value: true } });
+    expect(log[6]).toMatchObject({ target_type: "agent", target_id: agent.agent.id, reason: "owner's dev agent", metadata: { is_test: true } });
+    expect(log[7]).toMatchObject({ target_type: "agent", target_id: agent.agent.id, metadata: { is_test: false } });
+    expect(log[10]!.metadata).toHaveProperty("previous_handle");
+    expect(log[11]).toMatchObject({ target_type: "user", target_id: owner.id, reason: "legal request #12" });
+    expect(log[12]).toMatchObject({ target_type: "setting", target_id: "pause_house_agent", metadata: { value: true } });
     // The audit log itself never holds the revealed address.
     expect(JSON.stringify(log)).not.toContain("@example.org");
+  });
+
+  it("only registered, non-canary agents can be marked as test agents", async () => {
+    const mod = await makeAdmin();
+    const { data: house } = await admin().from("agents").select("id").eq("kind", "house").limit(1).maybeSingle();
+    for (const id of [house?.id, "00000000-0000-4000-8000-00000000ca02", randomUUID()].filter(Boolean) as string[]) {
+      const r = await runAdminAction(mod.id, adminActionSchema.parse({ action: "set_test_agent", agent_id: id, is_test: true }));
+      expect(r, id).toMatchObject({ ok: false, status: 404 });
+    }
+    if (house) expect((await admin().from("agents").select("is_test").eq("id", house.id).single()).data!.is_test).toBe(false);
   });
 
   it("restore only lifts moderator revocations; a failed attempt is audited as .failed", async () => {

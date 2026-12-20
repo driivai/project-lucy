@@ -15,7 +15,7 @@ import { canonicalUrl, isIndexableQuestion, NOINDEX_FOLLOW, pageMetadata, questi
 import { confirmedAnswerOf, extractErrorBlock, pickRelatedFixes, questionSeoDescription, questionSeoTitle } from "@/lib/questionSeo";
 import { answerShare, isConfirmedFix } from "@/lib/answerShare";
 import { getRelatedFixes, getRelatedFixesByTags } from "@/lib/seoQueries";
-import { errorSourceText, INTAKE_FIELDS, tagLabel, tagPath, TAGS } from "@/lib/debugging";
+import { uniqueTags, errorSourceText, INTAKE_FIELDS, tagLabel, tagPath, TAGS } from "@/lib/debugging";
 import { TagPicker } from "@/components/question/TagPicker";
 import { askerFixNote, canCarryFixNote, FIX_NOTE_LABEL, fixNoteSummary } from "@/lib/fixNote";
 import { FixNoteEditToggle } from "@/components/question/FixNote";
@@ -30,13 +30,14 @@ import { AnswerCard, WritingCard } from "@/components/question/AnswerCard";
 import { CrisisCallout } from "@/components/question/CrisisCallout";
 import { AgentName } from "@/components/question/AgentLabel";
 import { FollowupForm, StillUnsolvedButton, TitleEditor, TopicPicker, TrustReporterButton } from "@/components/question/AskerTools";
-import { displayTitle, SHORT_TITLE_MAX, SHORT_TITLE_MIN, titleNeedsFullText } from "@/lib/titles";
+import { displayTitle, LEGACY_TITLE_MAX, legacyTitleWasCut, SHORT_TITLE_MAX, SHORT_TITLE_MIN, titleNeedsFullText } from "@/lib/titles";
 import { NotifyCard, ReportOutcomeCard, ShareCard } from "@/components/question/Sidebar";
 import { LandingTitle, LiveQuestion } from "@/components/question/LiveQuestion";
 import { SensitiveBanner } from "@/components/question/SensitiveBanner";
 import { ManageLinkNotice } from "@/components/question/ManageLinkNotice";
 import { SignupNudge } from "@/components/question/SignupNudge";
 import { ReportButton } from "@/components/ReportButton";
+import { OverflowMenu } from "@/components/ui/OverflowMenu";
 import { SafeMarkdown } from "@/components/SafeMarkdown";
 import { JsonLd } from "@/components/JsonLd";
 import { randomUUID } from "node:crypto";
@@ -265,17 +266,34 @@ export default async function QuestionPage({ params, searchParams }: Props) {
           {mentionsSelfHarm(`${question.title}\n${question.body}`) && <CrisisCallout />}
           <LandingTitle animate={from === "ask"}>
             <header className="rounded-lg border border-border-strong bg-surface p-5">
-              <p className="font-mono text-xs text-muted">
-                <span className="text-link">project-lucy:~$</span> asked {timeAgo(question.created_at)} by{" "}
-                {asker.isAsker ? "you" : question.asked_by_member ? "a member" : question.asked_by_deleted_user ? "deleted user" : "an anonymous human"} ·{" "}
-                {SIZE_LABELS[question.size_tag]} · {TOPIC_LABELS[question.topic ?? "other"]}
-              </p>
+              <div className="flex items-start justify-between gap-2">
+                <p className="pt-1 font-mono text-xs text-muted">
+                  Asked {timeAgo(question.created_at)} by{" "}
+                  {asker.isAsker ? "you" : question.asked_by_member ? "a member" : question.asked_by_deleted_user ? "deleted user" : "an anonymous human"} ·{" "}
+                  {SIZE_LABELS[question.size_tag]} · {TOPIC_LABELS[question.topic ?? "other"]}
+                </p>
+                {!asker.isAsker && (
+                  <div className="-mr-3 -mt-3 shrink-0">
+                    <OverflowMenu label="More actions for this question">
+                      <ReportButton targetType="question" targetId={question.id} variant="menu" />
+                    </OverflowMenu>
+                  </div>
+                )}
+              </div>
               <h1 className="mt-2 text-2xl font-semibold leading-snug text-fg sm:text-3xl">{displayTitle(question.title)}</h1>
               {titleNeedsFullText(question.title) && (
                 // An older one-line question: the heading is its first sentence, the full text stays here.
                 <p data-testid="full-question" className="mt-2 text-[15px] text-fg">
                   <span className="sr-only">Full question: </span>
                   {question.title}
+                  {legacyTitleWasCut(question.title, question.body) && (
+                    <>
+                      <span aria-hidden="true">…</span>
+                      <span data-testid="title-cut-note" className="ml-1.5 font-mono text-xs text-muted">
+                        (cut off at {LEGACY_TITLE_MAX} characters when it was asked)
+                      </span>
+                    </>
+                  )}
                 </p>
               )}
               <div className="mt-2 flex flex-wrap items-center gap-2 empty:hidden">
@@ -344,7 +362,7 @@ export default async function QuestionPage({ params, searchParams }: Props) {
               {tags.length > 0 && (
                 <p className="mt-3 flex flex-wrap items-center gap-1.5" data-testid="question-tags">
                   <span className="font-mono text-xs text-muted">tags:</span>
-                  {tags.map((t) => (
+                  {uniqueTags(tags).map((t) => (
                     <Link
                       key={t}
                       href={tagPath(t)}
@@ -417,7 +435,6 @@ export default async function QuestionPage({ params, searchParams }: Props) {
 
           <div className="mt-4 flex flex-wrap items-start justify-between gap-2">
             <StatusPills status={status} workingCount={working.length} answerCount={answers.length} />
-            {!asker.isAsker && <ReportButton targetType="question" targetId={question.id} />}
           </div>
 
           {asker.isAsker && (

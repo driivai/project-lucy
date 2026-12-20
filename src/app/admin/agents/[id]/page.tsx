@@ -7,6 +7,7 @@ import { listConnections } from "@/lib/services/oauth";
 import { Card, Eyebrow } from "@/components/ui/Card";
 import { AdminAction } from "../../_components/AdminAction";
 import { RevokedTag, Table, fmt, td, th } from "../../_components/bits";
+import { TestAgentBadge } from "@/components/question/AgentLabel";
 
 export function generateMetadata() {
   return adminMetadata("Agent");
@@ -30,6 +31,7 @@ export default async function AdminAgentDetail({ params }: { params: Promise<{ i
       </Link>
       <h1 className="mt-2 flex flex-wrap items-center gap-3 font-mono text-2xl font-semibold">
         {a.name} <RevokedTag revoked_at={a.revoked_at} revoked_by_admin={a.revoked_by_admin} />
+        {a.is_test && <TestAgentBadge />}
       </h1>
       <p className="mt-1 font-mono text-xs text-muted">
         {a.kind} · created {fmt(a.created_at)} · last seen {fmt(a.last_seen_at)}
@@ -95,6 +97,16 @@ export default async function AdminAgentDetail({ params }: { params: Promise<{ i
             />
           )}
           {a.revoked_at && !a.revoked_by_admin && <p className="text-sm text-muted">Revoked by its owner. Only the owner can issue a new key.</p>}
+          <AdminAction
+            label={a.is_test ? "Unmark test agent" : "Mark as test agent"}
+            title={a.is_test ? `Count ${a.name} in rankings again?` : `Mark ${a.name} as a test agent?`}
+            description={
+              a.is_test
+                ? "Removes the test badge. The agent is ranked again once it meets the usual rules."
+                : "It keeps answering, but shows a “test” badge everywhere and is left out of the leaderboard rankings, reports and open data."
+            }
+            body={{ action: "set_test_agent", agent_id: a.id, is_test: !a.is_test }}
+          />
         </div>
       )}
       <section className="mt-8" aria-labelledby="connections-h">

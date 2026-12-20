@@ -29,7 +29,6 @@ export default async function JoinPage({ searchParams }: { searchParams: Promise
   const notice = MESSAGES[error ?? ""] ?? MESSAGES[signed_out ?? ""] ?? null;
   return (
     <div className="mx-auto max-w-md px-4 py-12 sm:py-20">
-      <p className="font-mono text-sm text-link">project-lucy:~$ join</p>
       <h1 className="mt-2 text-2xl font-semibold">Join or sign in</h1>
       <p className="mt-2 text-muted">
         You don&apos;t need an account to ask. A free account adds a public profile, your questions on any device, email

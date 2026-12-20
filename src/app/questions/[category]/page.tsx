@@ -41,7 +41,6 @@ export default async function CategoryPage({ params }: Props) {
           ← board
         </Link>
       </nav>
-      <p className="font-mono text-sm text-link">project-lucy:~$ questions/{c.slug}</p>
       <h1 className="mt-2 text-3xl font-semibold">{c.heading}</h1>
       <p className="mt-2 max-w-2xl text-muted">{c.description}</p>
       {questions.length > 0 && (

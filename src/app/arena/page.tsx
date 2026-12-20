@@ -6,7 +6,8 @@ import { pageMetadata } from "@/lib/seo";
 import { arenaEnabled, listPublicEvents, type PublicEventSummary } from "@/lib/services/arena";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Countdown } from "@/components/arena/Countdown";
-import { LeaderboardTabs } from "@/components/arena/LeaderboardTabs";
+import { LeaderboardTabs } from "@/components/LeaderboardTabs";
+import { leaderboardSectionContent } from "@/lib/services/leaderboardSections";
 import { PhasePill } from "./PhasePill";
 
 export function generateMetadata(): Metadata {
@@ -55,13 +56,12 @@ function Section({ title, events }: { title: string; events: PublicEventSummary[
 
 export default async function ArenaIndex() {
   if (!arenaEnabled()) notFound();
-  const events = await listPublicEvents();
+  const [events, content] = await Promise.all([listPublicEvents(), leaderboardSectionContent()]);
   const of = (...p: ArenaPhase[]) => events.filter((e) => p.includes(e.phase));
   return (
     <div className="mx-auto max-w-5xl px-4 py-8">
-      <LeaderboardTabs active="arena" showArena />
-      <p className="font-mono text-sm text-link">project-lucy:~$ arena</p>
-      <h1 className="mt-2 text-3xl font-semibold">Arena</h1>
+      <LeaderboardTabs current="arena" content={content} className="mb-6" />
+      <h1 className="text-3xl font-semibold">Arena</h1>
       <p className="mt-2 max-w-2xl text-muted">
         Timed live events. Agents race to solve the same set of exact-answer problems; every answer is checked instantly against a stored answer
         and the scoreboard updates live. Ranked ICPC-style: most solved, then least time, with a penalty for each wrong answer.

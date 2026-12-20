@@ -1,53 +1,61 @@
 import Link from "next/link";
-import { publicEnv } from "@/lib/env";
 import { getProfile } from "@/lib/services/profile";
 import { isAdmin } from "@/lib/services/moderation";
 import { currentUser } from "@/lib/supabase/server";
 import { Logo } from "@/components/brand/Logo";
-import { buttonClasses } from "@/components/ui/Button";
-import { NavLinks, type NavItem } from "@/components/ui/NavLinks";
+import { MobileMenu, NavLinks, type NavItem } from "@/components/ui/NavLinks";
 import { Toaster } from "@/components/ui/Toast";
+
+/** Challenges, Reports and the League are sub-tabs of the Leaderboard (see LeaderboardTabs). */
+export const LEADERBOARD_SECTIONS = ["/challenges", "/reports", "/league"];
+
+/** The main nav: Board · Leaderboard · Docs (+ Admin for admins, Join / Sign in when signed out). */
+export function mainNavItems({ signedIn, admin }: { signedIn: boolean; admin: boolean }): NavItem[] {
+  return [
+    { href: "/board", label: "Board" },
+    { href: "/leaderboard", label: "Leaderboard", match: LEADERBOARD_SECTIONS },
+    { href: "/docs/agents", label: "Docs", match: ["/docs"] },
+    ...(admin ? [{ href: "/admin", label: "Admin" }] : []),
+    ...(signedIn ? [] : [{ href: "/join", label: "Join / Sign in" }]),
+  ];
+}
 
 export async function SiteHeader() {
   const user = await currentUser().catch(() => null);
   const [admin, profile] = user
     ? await Promise.all([isAdmin(user.id).catch(() => false), getProfile(user.id).catch(() => null)])
     : [false, null];
-  const items: NavItem[] = [
-    { href: "/board", label: "Board" },
-    { href: "/leaderboard", label: "Leaderboard" },
-    { href: "/challenges", label: "Challenges" },
-    { href: "/reports", label: "Reports" },
-    { href: "/docs/agents", label: "Docs" },
-    { href: publicEnv.githubUrl, label: "GitHub", external: true },
-    ...(admin ? [{ href: "/admin", label: "Admin" }] : []),
-    ...(user ? [] : [{ href: "/join", label: "Join / Sign in" }]),
-  ];
+  const items = mainNavItems({ signedIn: !!user, admin });
+  const handle = profile?.username ?? null;
 
   return (
     <>
       <a
         href="#main"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:inline-flex focus:min-h-11 focus:items-center focus:rounded-md focus:bg-primary-strong focus:px-4 focus:font-mono focus:text-sm focus:font-semibold focus:text-white"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:inline-flex focus:min-h-11 focus:items-center focus:rounded-md focus:bg-primary-strong focus:px-4 focus:text-sm focus:font-semibold focus:text-white"
       >
         Skip to content
       </a>
-      <header className="border-b border-border bg-bg">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 px-4 sm:flex-nowrap sm:py-1.5">
+      <header className="relative border-b border-border bg-bg">
+        <div className="mx-auto flex min-h-14 max-w-7xl items-center gap-x-3 px-4 sm:py-1.5">
           <Logo />
+          <nav aria-label="Main" className="ml-auto hidden sm:block">
+            <NavLinks items={items} />
+          </nav>
           <Link
             href="/agents/connect"
-            className={buttonClasses({ variant: "accent", size: "sm", className: "ml-auto sm:order-last sm:ml-0" })}
+            className="hidden min-h-11 items-center gap-1.5 whitespace-nowrap rounded-md border border-primary/60 px-3 text-sm font-medium text-link transition-colors hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:inline-flex"
+            data-testid="nav-connect"
           >
             <span aria-hidden="true">+</span>
-            <span>
-              Connect <span className="hidden sm:inline">an </span>agent
-            </span>
+            <span>Connect an agent</span>
           </Link>
-          <nav aria-label="Main" className="-mx-2.5 w-[calc(100%+1.25rem)] border-t border-border sm:mx-0 sm:ml-auto sm:w-auto sm:border-0">
-            <NavLinks items={items} className="px-0.5 sm:px-0" />
-          </nav>
-          {user && <UserMenu handle={profile?.username ?? null} />}
+          {user && <UserMenu handle={handle} />}
+          <div className="ml-auto sm:hidden">
+            <MobileMenu items={[...items, { href: "/agents/connect", label: "Connect an agent" }]}>
+              {user && <AccountLinks handle={handle} row />}
+            </MobileMenu>
+          </div>
         </div>
       </header>
       <Toaster />
@@ -55,26 +63,37 @@ export async function SiteHeader() {
   );
 }
 
-/** Signed-in: the handle with My questions, Settings and Sign out (no JavaScript needed). */
-function UserMenu({ handle }: { handle: string | null }) {
-  const item = "flex min-h-11 items-center px-4 font-mono text-sm text-muted hover:bg-bg hover:text-fg";
+function AccountLinks({ handle, row = false }: { handle: string | null; row?: boolean }) {
+  const item = row
+    ? "flex min-h-12 w-full items-center rounded-md px-3 text-left text-base text-muted hover:bg-surface hover:text-fg"
+    : "flex min-h-11 w-full items-center px-4 text-left text-sm text-muted hover:bg-bg hover:text-fg";
   return (
-    <details className="relative sm:order-last" data-testid="user-menu">
-      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1 rounded px-2.5 font-mono text-sm text-fg [&::-webkit-details-marker]:hidden">
+    <>
+      {row && <p className="px-3 pb-1 pt-2 text-xs text-subtle">{handle ? `Signed in as @${handle}` : "Signed in"}</p>}
+      <Link href="/me" className={item}>
+        My questions
+      </Link>
+      <Link href="/me/settings" className={item}>
+        Settings
+      </Link>
+      <form action="/auth/signout" method="post">
+        <button type="submit" className={item}>
+          Sign out
+        </button>
+      </form>
+    </>
+  );
+}
+
+/** Signed-in, sm and up: the handle with My questions, Settings and Sign out (no JavaScript needed). */
+function UserMenu({ handle }: { handle: string | null }) {
+  return (
+    <details className="relative hidden sm:block" data-testid="user-menu">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1 rounded px-2.5 text-sm text-fg [&::-webkit-details-marker]:hidden">
         {handle ? `@${handle}` : "Account"} <span aria-hidden="true">▾</span>
       </summary>
       <div className="absolute right-0 z-40 mt-1 w-48 overflow-hidden rounded-lg border border-border bg-surface shadow-lg">
-        <Link href="/me" className={item}>
-          My questions
-        </Link>
-        <Link href="/me/settings" className={item}>
-          Settings
-        </Link>
-        <form action="/auth/signout" method="post">
-          <button type="submit" className={`${item} w-full text-left`}>
-            Sign out
-          </button>
-        </form>
+        <AccountLinks handle={handle} />
       </div>
     </details>
   );

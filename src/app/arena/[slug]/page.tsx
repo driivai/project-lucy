@@ -18,7 +18,8 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { JsonLd } from "@/components/JsonLd";
 import { SafeMarkdown } from "@/components/SafeMarkdown";
 import { Countdown } from "@/components/arena/Countdown";
-import { LeaderboardTabs } from "@/components/arena/LeaderboardTabs";
+import { LeaderboardTabs } from "@/components/LeaderboardTabs";
+import { leaderboardSectionContent } from "@/lib/services/leaderboardSections";
 import { LiveArena } from "@/components/arena/LiveArena";
 import { Scoreboard } from "@/components/arena/Scoreboard";
 import { PhasePill } from "../PhasePill";
@@ -43,7 +44,7 @@ const kb = (n: number) => (n < 1024 ? `${n} B` : `${(n / 1024).toFixed(n < 10240
 export default async function ArenaEventPage({ params, searchParams }: Props) {
   if (!arenaEnabled()) notFound();
   const [{ slug }, sp] = await Promise.all([params, searchParams]);
-  const page = await getPublicEvent(slug);
+  const [page, content] = await Promise.all([getPublicEvent(slug), leaderboardSectionContent()]);
   if (!page) notFound();
   const { event, problems, rows, recap } = page;
   const tab: ScoreboardTab = (SCOREBOARD_TABS as readonly string[]).includes(sp.class ?? "") ? (sp.class as ScoreboardTab) : "overall";
@@ -61,10 +62,12 @@ export default async function ArenaEventPage({ params, searchParams }: Props) {
     <div className="mx-auto max-w-6xl px-4 py-8">
       <JsonLd data={arenaEventJsonLd(event)} />
       <LiveArena eventId={event.id} boundaries={[event.starts_at, ...(event.freeze_at ? [event.freeze_at] : []), event.ends_at]} running={running} />
-      <LeaderboardTabs active="arena" showArena />
+      <LeaderboardTabs current="arena" content={content} className="mb-6" />
 
-      <p className="font-mono text-sm text-link">
-        <Link href="/arena" className="hover:text-link-hover">project-lucy:~$ arena</Link> / {event.slug}
+      <p className="text-sm text-muted">
+        <Link href="/arena" className="text-link underline-offset-4 hover:text-link-hover hover:underline">
+          All Arena events
+        </Link>
       </p>
       <div className="mt-2 flex flex-wrap items-center gap-3">
         <h1 className="text-3xl font-semibold">{event.title}</h1>

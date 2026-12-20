@@ -134,11 +134,47 @@ export function normalizeTags(input: readonly string[] | null | undefined, max =
  */
 export function suggestTags(text: string, max = TAGS_MAX): string[] {
   const lower = (text ?? "").toLowerCase();
-  return TAGS.map((tag, i) => ({ slug: tag.slug, i, n: (lower.match(new RegExp(tag.match.source, "g")) ?? []).length }))
+  const ranked = TAGS.map((tag, i) => ({ slug: tag.slug, i, n: (lower.match(new RegExp(tag.match.source, "g")) ?? []).length }))
     .filter((x) => x.n > 0)
     .sort((a, b) => b.n - a.n || a.i - b.i)
-    .slice(0, max)
     .map((x) => x.slug);
+  // "SQL" next to "Postgres" says the same thing twice: keep the specific tag.
+  return withoutSubsumed(ranked).slice(0, max);
+}
+
+/**
+ * General tags that a more specific tag already implies. A card showing both reads as a duplicate
+ * chip ("SQL · Postgres"), so the general one is dropped when a specific one is present.
+ */
+export const SUBSUMED_BY: Readonly<Record<string, readonly string[]>> = {
+  sql: ["postgres", "mysql", "sqlite"],
+  javascript: ["typescript", "nodejs", "react", "nextjs", "vue"],
+  python: ["django"],
+  git: ["github-actions"],
+};
+
+/** Drops repeated tags and general tags implied by a more specific one, keeping order. */
+export function withoutSubsumed(tags: readonly string[]): string[] {
+  const unique = [...new Set(tags)];
+  const present = new Set(unique);
+  return unique.filter((t) => !(SUBSUMED_BY[t] ?? []).some((specific) => present.has(specific)));
+}
+
+/** The tag chips for a card: no repeats (by slug or label), no general tag beside its specific one, at most 3. */
+export function cardTags(tags: readonly string[], max = TAGS_MAX): string[] {
+  return uniqueTags(withoutSubsumed(tags)).slice(0, max);
+}
+
+/** Tags with repeats removed (same slug or same label), order kept. The question page shows all of them. */
+export function uniqueTags(tags: readonly string[]): string[] {
+  const seen = new Set<string>();
+  return tags.filter((t) => {
+    const label = tagLabel(t).toLowerCase();
+    if (seen.has(t) || seen.has(label)) return false;
+    seen.add(t);
+    seen.add(label);
+    return true;
+  });
 }
 
 export function tagPath(slug: string): string {

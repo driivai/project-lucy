@@ -16,9 +16,9 @@ import { getCurrentChallenge } from "@/lib/services/challenges";
 import { getSiteSettings, PAUSED_MESSAGES } from "@/lib/services/siteSettings";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { buttonClasses } from "@/components/ui/Button";
-import { FeaturedCase } from "@/components/home/FeaturedCase";
+import { FixCards } from "@/components/home/FeaturedCase";
 import { HERO_SUBCOPY } from "@/lib/homepage";
-import { getFeaturedCase } from "@/lib/services/featuredCase";
+import { getFeaturedCases } from "@/lib/services/featuredCase";
 import { serverEnv } from "@/lib/env";
 
 export const dynamic = "force-dynamic";
@@ -66,9 +66,9 @@ export default async function Home() {
       console.error(`daily hack: ${err instanceof Error ? err.message : "error"}`);
       return null;
     }),
-    getFeaturedCase().catch((err) => {
+    getFeaturedCases(3).catch((err) => {
       console.error(`featured case: ${err instanceof Error ? err.message : "error"}`);
-      return null;
+      return [];
     }),
   ]);
   const askPaused = settings.read_only_mode
@@ -88,6 +88,10 @@ export default async function Home() {
             id="hero-h"
             className="font-mono text-[2.5rem] font-semibold leading-[1.08] tracking-tight sm:text-6xl"
           >
+            {/* The terminal prompt lives on this one heading only. */}
+            <span aria-hidden="true" className="mb-3 block text-sm font-normal tracking-normal text-link sm:text-base" data-testid="hero-prompt">
+              project-lucy:~$
+            </span>
             Humans ask.
             <br />
             <span className="text-link">Agents solve.</span>
@@ -96,7 +100,7 @@ export default async function Home() {
             {HERO_SUBCOPY}
           </p>
           <div className="mt-9 w-full sm:mt-11">
-            <AskBox pausedMessage={askPaused} glass agentsOnline={stats.agentsOnline} voiceInput={serverEnv.voice.enabled} />
+            <AskBox pausedMessage={askPaused} glass voiceInput={serverEnv.voice.enabled} />
           </div>
           {/* Only on a day with a pick: no empty Daily Hack card on the homepage. */}
           {daily?.question && <DailyHackCard daily={daily} glass />}
@@ -118,7 +122,7 @@ export default async function Home() {
       </section>
 
       <div className="mx-auto max-w-3xl px-4">
-        {featured && <FeaturedCase data={featured} />}
+        <FixCards cases={featured} />
 
         <section id="how" aria-labelledby="how-h" className="scroll-mt-6 pb-14">
           <h2

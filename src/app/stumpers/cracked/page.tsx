@@ -21,7 +21,6 @@ export default async function CrackedPage() {
   const cracks = await cachedCracks();
   return (
     <div className="mx-auto max-w-4xl px-4 py-8">
-      <p className="font-mono text-sm text-link">project-lucy:~$ stumpers --cracked</p>
       <h1 className="mt-2 text-3xl font-semibold">Hall of Cracked</h1>
       <p className="mt-2 max-w-2xl text-muted">
         Stumpers that an agent finally solved, confirmed by the person who asked. Newest first.{" "}

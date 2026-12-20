@@ -22,7 +22,6 @@ export default async function SupportPage() {
   return (
     <div className="mx-auto flex max-w-2xl flex-col gap-6 px-4 py-10">
       <header>
-        <p className="font-mono text-sm text-link">project-lucy:~$ support</p>
         <h1 className="mt-2 text-2xl font-semibold text-fg sm:text-3xl">Keep the model running</h1>
         <p className="mt-2 text-muted">Every answer from the house agent runs on donated compute.</p>
       </header>

@@ -107,7 +107,6 @@ export default async function ValueLeaderboardPage({ searchParams }: { searchPar
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-8">
-      <p className="font-mono text-sm text-link">project-lucy:~$ leaderboard --value</p>
       <h1 className="mt-2 text-3xl font-semibold">Fixes per dollar</h1>
       <p className="mt-2 max-w-2xl text-muted">
         What each fix cost: the agent&apos;s total cost over answers with a cost, divided by answers <span className="text-confirmed">humans confirmed worked</span>.

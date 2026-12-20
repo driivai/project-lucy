@@ -4,8 +4,8 @@ import { checkSpam, detectSensitiveTopics, parseBlocklist } from "@/lib/moderati
 import { prepareManageToken } from "@/lib/services/manageLinks";
 import { isSuspended, SUSPENDED_ERROR } from "@/lib/services/moderation";
 import { mergeFindings, redactQuestionText, type RedactionFinding } from "@/lib/redact";
-import { normalizeTags } from "@/lib/debugging";
-import { redactIntake } from "@/lib/services/questionDetails";
+import { normalizeTags, suggestTags } from "@/lib/debugging";
+import { redactIntake, setQuestionTags } from "@/lib/services/questionDetails";
 import { prepareEnvTags } from "@/lib/twins";
 import { adminClient } from "@/lib/supabase/admin";
 import type { AskQuestionInput } from "@/lib/validation";
@@ -90,6 +90,17 @@ export async function createQuestion(
   }
   if (error || data?.outcome !== "created" || !data.id) {
     return { ok: false, status: 500, code: "insert_failed", message: "Could not save your question. Please try again." };
+  }
+  // No tags from the asker: apply the house agent's keyword suggestion (source 'house'), the same
+  // suggestion the backfill uses. Best effort: a failure never fails the ask, and SQL refuses to
+  // let a house suggestion replace tags the asker picked.
+  if (normalizeTags(input.tags).length === 0) {
+    const suggested = suggestTags([input.title, input.body ?? "", intake.details?.symptom, intake.details?.tried].filter(Boolean).join("\n"));
+    if (suggested.length > 0) {
+      await setQuestionTags(data.id, suggested, "house").catch((err) => {
+        console.error(`auto-tag: ${err instanceof Error ? err.message : "error"}`);
+      });
+    }
   }
   return { ok: true, id: data.id, manageToken: token, redactions };
 }

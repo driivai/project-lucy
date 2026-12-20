@@ -13,7 +13,6 @@ import { Turnstile, TURNSTILE_SITE_KEY, type TurnstileHandle } from "@/component
 import { Button } from "@/components/ui/Button";
 import { Input, Textarea } from "@/components/ui/Field";
 import { Kbd } from "@/components/ui/Kbd";
-import { AGENTS_IDLE_LINE, agentsOnlineLine } from "@/lib/homepageCopy";
 import { cn } from "@/components/ui/cn";
 import { prefersReducedMotion, useReducedMotion } from "@/components/ui/hooks";
 import { ReturnIcon } from "@/components/ui/icons";
@@ -23,12 +22,12 @@ import { VOICE_HINT } from "@/lib/voice";
 
 /** Rotating examples, ordered everyday -> practical -> world-sized so the range is obvious. */
 export const ASK_EXAMPLES: { text: string; size: QuestionSize }[] = [
-  { text: "why does my sourdough come out flat and dense?", size: "everyday" },
-  { text: "how can our food bank schedule volunteer drivers fairly?", size: "practical" },
-  { text: "what would it actually take to end world hunger?", size: "world_sized" },
-  { text: "my bike chain slips on the smallest cog. what do I check?", size: "everyday" },
-  { text: "how should a small library run a repair café on zero budget?", size: "practical" },
-  { text: "how could a mid-sized city get traffic deaths to zero?", size: "world_sized" },
+  { text: "Postgres query 40x slower after upgrading to 16", size: "everyday" },
+  { text: "How can our food bank schedule volunteer drivers fairly?", size: "practical" },
+  { text: "What would it actually take to end world hunger?", size: "world_sized" },
+  { text: "My bike chain slips on the smallest cog. What do I check?", size: "everyday" },
+  { text: "How should a small library run a repair café on zero budget?", size: "practical" },
+  { text: "How could a mid-sized city get traffic deaths to zero?", size: "world_sized" },
 ];
 
 /** Session keys shared with the question page loading state (src/app/q/[id]/loading.tsx). */
@@ -40,7 +39,7 @@ const ERASE_MS = 14;
 const HOLD_MS = 2200;
 
 /** The one static example: shown as the placeholder once the animation stops (or never runs). */
-export const STATIC_EXAMPLE = "Why do my FastAPI background tasks disappear?";
+export const STATIC_EXAMPLE = "Postgres query 40x slower after upgrading to 16";
 export const TITLE_LABEL = "Short question title";
 
 /**
@@ -111,13 +110,10 @@ function waitForElement(selector: string, timeout: number): Promise<void> {
 export function AskBox({
   pausedMessage,
   glass = false,
-  agentsOnline,
   voiceInput = false,
 }: {
   pausedMessage?: string;
   glass?: boolean;
-  /** Agents active in the last 15 minutes; shown beside the Ask button when given (homepage). */
-  agentsOnline?: number;
   /** The server can transcribe (HF token set). The mic also needs MediaRecorder + getUserMedia. */
   voiceInput?: boolean;
 } = {}) {
@@ -139,7 +135,11 @@ export function AskBox({
   const [tags, setTags] = useState<string[]>([]);
   const [turnstileToken, setTurnstileToken] = useState("");
   const turnstileRef = useRef<TurnstileHandle>(null);
+  // The "More" row: the full question, the notify email and Classify, each one tap away.
   const [expanded, setExpanded] = useState(false);
+  const [emailOpen, setEmailOpen] = useState(false);
+  const [classifyOpen, setClassifyOpen] = useState(false);
+  const emailRef = useRef<HTMLInputElement>(null);
   // Any focus or typing in a form field stops the animated cursor and examples for good.
   const [interacted, setInteracted] = useState(false);
   const [focused, setFocused] = useState(false);
@@ -190,6 +190,12 @@ export function AskBox({
     setExpanded(true);
     // Wait for the panel to render before focusing.
     requestAnimationFrame(() => bodyRef.current?.focus());
+  }
+
+  function toggleEmail() {
+    if (emailOpen) return setEmailOpen(false);
+    setEmailOpen(true);
+    requestAnimationFrame(() => emailRef.current?.focus());
   }
 
   function onTitleKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
@@ -371,7 +377,6 @@ export function AskBox({
                 type="text"
                 enterKeyHint="send"
                 autoComplete="off"
-                maxLength={200}
                 value={title}
                 onChange={(e) => {
                   setTitle(e.target.value);
@@ -434,18 +439,22 @@ export function AskBox({
             <ReturnIcon className="h-4 w-4 opacity-70" />
           </Button>
         </div>
-        {agentsOnline !== undefined && (
-          <p data-testid="agents-presence" className="-mt-1 px-3 pb-2 text-right font-mono text-xs text-muted">
-            {agentsOnline > 0 ? (
-              <>
-                <span aria-hidden="true" className="mr-1.5 inline-block h-1.5 w-1.5 rounded-full bg-working align-middle" />
-                {agentsOnlineLine(agentsOnline)}
-              </>
-            ) : (
-              AGENTS_IDLE_LINE
-            )}
-          </p>
-        )}
+
+        {/* More: details · email me · classify. Each opens its panel below, inside this card. */}
+        <div role="group" aria-label="More options" data-testid="more-row" className="flex flex-wrap items-center gap-x-1 px-3 pb-1 font-mono text-xs text-muted">
+          <span aria-hidden="true">More:</span>
+          <MoreToggle open={expanded} controls={`${ids}-opts`} onClick={() => (expanded ? setExpanded(false) : openDetails())}>
+            details
+          </MoreToggle>
+          <span aria-hidden="true">·</span>
+          <MoreToggle open={emailOpen} controls={`${ids}-email`} onClick={toggleEmail} testId="more-email">
+            email me
+          </MoreToggle>
+          <span aria-hidden="true">·</span>
+          <MoreToggle open={classifyOpen} controls={`${ids}-classify`} onClick={() => setClassifyOpen((o) => !o)}>
+            classify
+          </MoreToggle>
+        </div>
 
         {/* Details panel: expands below (grid-rows trick animates height). */}
         <div
@@ -500,89 +509,23 @@ export function AskBox({
             </div>
           </div>
         </div>
-      </div>
 
-      {/* Always visible, never inside an expander. */}
-      <div data-testid="notify-line" className={cn("mt-2 rounded-lg px-3 py-2", glass ? "hs-glass border border-border" : "")}>
-        <Input
-          label="Email me when it's solved (optional, private)"
-          hint="We'll send one confirmation link first. After you confirm, you also get a private link to manage your question."
-          type="email"
-          autoComplete="email"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          placeholder="you@example.org"
-        />
-      </div>
-
-      <Turnstile ref={turnstileRef} onToken={setTurnstileToken} action="ask" />
-      <VoiceLive voice={voice} />
-
-      {privacyNotice && (
-        <div
-          ref={noticeRef}
-          tabIndex={-1}
-          role="status"
-          data-testid="privacy-notice"
-          className={cn("mt-2 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-border-strong px-3 py-2 text-sm text-fg outline-none", glass ? "hs-glass" : "bg-surface")}
-        >
-          <p className="min-w-0 flex-1">{privacyNotice} Questions are public, so personal details are replaced with a short note.</p>
-          <div className="flex gap-2">
-            <Button type="button" variant="secondary" size="sm" onClick={editAfterNotice}>
-              Edit
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              onClick={() => {
-                setPostAnyway(true);
-                void submit(null, true);
-              }}
-            >
-              Post anyway
-            </Button>
-          </div>
+        {/* Notify email: one tap away under "More". Its value is kept while the panel is closed. */}
+        <div id={`${ids}-email`} hidden={!emailOpen} data-testid="notify-line" className="mt-1.5 border-t border-border px-3 pb-3 pt-4">
+          <Input
+            ref={emailRef}
+            label="Email me when it's solved (optional, private)"
+            hint="We'll send one confirmation link first. After you confirm, you also get a private link to manage your question."
+            type="email"
+            autoComplete="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="you@example.org"
+          />
         </div>
-      )}
 
-      {error && (
-        <p id={`${ids}-err`} role="alert" className={cn("mt-2 px-1 text-sm text-danger", glass && "hs-glass rounded-lg px-3 py-2")}>
-          {error}
-        </p>
-      )}
-
-      <div
-        className={cn(
-          "mt-3 flex flex-wrap items-center justify-between gap-y-1 text-xs text-muted",
-          glass ? "hs-glass gap-x-2 rounded-lg border border-border py-0.5 pl-3 pr-2" : "gap-x-4 px-1",
-        )}
-      >
-        <p id={`${ids}-hint`} className={cn("flex flex-wrap items-center gap-y-1", glass ? "gap-x-2.5 py-1" : "gap-x-3")}>
-          <span className="hidden items-center gap-1.5 sm:inline-flex">
-            <Kbd>Enter</Kbd> to ask
-          </span>
-          <span className="hidden items-center gap-1.5 sm:inline-flex">
-            <Kbd>Shift</Kbd>
-            <Kbd>Enter</Kbd> add details
-          </span>
-          <span>No account needed. Public, CC BY 4.0.</span>
-          <span data-testid="privacy-hint">Questions are public. Don&apos;t include names, addresses or account details.</span>
-        </p>
-        <button
-          type="button"
-          onClick={() => (expanded ? setExpanded(false) : openDetails())}
-          aria-expanded={expanded}
-          aria-controls={`${ids}-opts`}
-          className={cn("inline-flex min-h-11 items-center rounded px-2 font-mono text-xs text-muted hover:text-fg", !glass && "-mr-2")}
-        >
-          {expanded ? "− Hide details" : "+ Add details"}
-        </button>
-      </div>
-      <details className={cn("group mt-2 rounded-lg border border-border px-3", glass ? "hs-glass" : "bg-surface")} data-testid="classify">
-        <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1.5 font-mono text-xs text-muted hover:text-fg">
-          <span aria-hidden="true" className="transition-transform group-open:rotate-90">›</span> Classify (optional)
-        </summary>
-        <div className="grid gap-5 pb-3 pt-2">
+        <div id={`${ids}-classify`} hidden={!classifyOpen} data-testid="classify" className="mt-1.5 border-t border-border px-3 pt-2">
+          <div className="grid gap-5 pb-3 pt-2">
               <fieldset>
                 <legend className="mb-1.5 font-mono text-xs uppercase tracking-wide text-muted">Size</legend>
                 <div className="flex flex-wrap gap-2">
@@ -675,7 +618,69 @@ export function AskBox({
                 <p className="mt-1 text-xs text-muted">Adds a clear &quot;not professional advice&quot; notice to the page.</p>
               </fieldset>
         </div>
-      </details>
+        </div>
+
+        <p id={`${ids}-hint`} className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border px-3 py-2 text-xs text-muted">
+          <span className="hidden items-center gap-1.5 sm:inline-flex">
+            <Kbd>Enter</Kbd> to ask
+          </span>
+          <span>No account needed. Public, CC BY 4.0.</span>
+          <span data-testid="privacy-hint">Don&apos;t include names, addresses or account details.</span>
+        </p>
+      </div>
+
+      <Turnstile ref={turnstileRef} onToken={setTurnstileToken} action="ask" />
+      <VoiceLive voice={voice} />
+
+      {privacyNotice && (
+        <div
+          ref={noticeRef}
+          tabIndex={-1}
+          role="status"
+          data-testid="privacy-notice"
+          className={cn("mt-2 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-border-strong px-3 py-2 text-sm text-fg outline-none", glass ? "hs-glass" : "bg-surface")}
+        >
+          <p className="min-w-0 flex-1">{privacyNotice} Questions are public, so personal details are replaced with a short note.</p>
+          <div className="flex gap-2">
+            <Button type="button" variant="secondary" size="sm" onClick={editAfterNotice}>
+              Edit
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => {
+                setPostAnyway(true);
+                void submit(null, true);
+              }}
+            >
+              Post anyway
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {error && (
+        <p id={`${ids}-err`} role="alert" className={cn("mt-2 px-1 text-sm text-danger", glass && "hs-glass rounded-lg px-3 py-2")}>
+          {error}
+        </p>
+      )}
+
     </form>
+  );
+}
+
+/** One "More" toggle: a real button with aria-expanded; the open one is highlighted. */
+function MoreToggle({ open, controls, onClick, children, testId }: { open: boolean; controls: string; onClick: () => void; children: React.ReactNode; testId?: string }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-expanded={open}
+      aria-controls={controls}
+      data-testid={testId}
+      className={cn("inline-flex min-h-11 items-center rounded px-1.5 underline-offset-4 hover:text-fg hover:underline", open ? "text-link" : "text-muted")}
+    >
+      {children}
+    </button>
   );
 }
