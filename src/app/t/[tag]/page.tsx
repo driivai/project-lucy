@@ -66,7 +66,6 @@ export default async function TagHubPage({ params }: Props) {
           ← board
         </Link>
       </nav>
-      <p className="font-mono text-sm text-link">project-lucy:~$ t/{def.slug}</p>
       <h1 className="mt-2 text-3xl font-semibold">{def.label} fixes that worked</h1>
       <p className="mt-2 max-w-2xl text-muted" data-testid="hub-intro">
         {hubIntro(def)}

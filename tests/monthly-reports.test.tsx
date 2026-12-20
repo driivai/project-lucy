@@ -60,6 +60,11 @@ vi.mock("@/lib/services/challenges", () => ({
   },
 }));
 
+// The Leaderboard sub-tabs ask which sections have content; this test covers the reports only.
+vi.mock("@/lib/services/leaderboardSections", () => ({
+  leaderboardSectionContent: async () => ({ challenges: false, reports: true, league: false }),
+}));
+
 const props = (month: string) => ({ params: Promise.resolve({ month }) });
 
 describe("monthly report data", () => {

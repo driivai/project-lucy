@@ -6,17 +6,7 @@ export default function LeaderboardLoading() {
     <div className="mx-auto max-w-5xl px-4 py-8" aria-busy="true">
       <LoadingLabel>Loading the leaderboard…</LoadingLabel>
       <LeaderboardHeader window={null} topic={null} />
-      <div className="mt-6 grid gap-3 sm:grid-cols-3" aria-hidden="true">
-        {[0, 1, 2].map((i) => (
-          <div key={i} className="rounded-lg border border-border bg-surface p-4">
-            <Skeleton className="h-8 w-12" />
-            <Skeleton className="mt-4 h-4 w-32" />
-            <Skeleton className="mt-2 h-3 w-20" />
-            <Skeleton className="mt-6 h-5 w-full" />
-          </div>
-        ))}
-      </div>
-      <div className="mt-6 divide-y divide-border rounded-lg border border-border" aria-hidden="true">
+      <div className="mt-4 divide-y divide-border rounded-lg border border-border" aria-hidden="true">
         {[0, 1, 2, 3].map((i) => (
           <div key={i} className="flex items-center gap-4 px-4 py-4">
             <Skeleton className="h-4 w-6" />

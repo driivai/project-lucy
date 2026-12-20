@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { DidThisWork, preservedChoice, returnPath, signInHref } from "@/components/question/DidThisWork";
 import { ReportButton } from "@/components/ReportButton";
+import { OverflowMenu } from "@/components/ui/OverflowMenu";
 import { safeRedirectPath } from "@/lib/redirect";
 
 const refresh = vi.fn();
@@ -20,19 +21,33 @@ afterEach(() => {
 
 describe("Did this work for you?", () => {
   it("is shown to everyone with Worked / Partly worked / Didn't work", () => {
-    render(<DidThisWork questionId={Q} answerId={A} canReport={false} isAsker={false} />);
+    render(<DidThisWork questionId={Q} answerId={A} canReport isAsker={false} />);
     expect(screen.getByText("Did this work for you?")).toBeTruthy();
     for (const name of ["Worked", "Partly worked", "Didn't work"]) expect(screen.getByRole("button", { name })).toBeTruthy();
+    expect(screen.queryByTestId("sign-in-state")).toBeNull();
+    cleanup();
+    render(<DidThisWork questionId={Q} answerId={A} canReport={false} isAsker={false} />);
+    for (const name of [/^Worked/, /^Partly worked/, /^Didn't work/]) expect(screen.getByRole("link", { name })).toBeTruthy();
   });
 
-  it("signed out: explains why sign-in is needed and links back to this answer with the choice kept", () => {
+  it("signed out: the buttons themselves say 'Sign in to report' and link back to this answer with the choice kept", () => {
     vi.stubGlobal("fetch", vi.fn());
     render(<DidThisWork questionId={Q} answerId={A} canReport={false} isAsker={false} />);
-    fireEvent.click(screen.getByRole("button", { name: "Partly worked" }));
+    // The requirement is visible before any click, on the buttons, not as a wall afterwards.
+    expect(screen.getByTestId("sign-in-state").textContent).toMatch(/^Sign in to report/);
+    expect(screen.queryByRole("button", { name: /Worked/ })).toBeNull();
+    const links = screen.getAllByTestId("sign-in-to-report");
+    expect(links.map((l) => l.getAttribute("data-result"))).toEqual(["worked", "partly", "didnt_work"]);
+    for (const l of links) {
+      expect(l.textContent).toMatch(/\(sign in to report\)$/); // screen readers hear it on each button
+      expect(l.getAttribute("aria-describedby")).toBe(screen.getByTestId("sign-in-state").id);
+    }
+    const partly = screen.getByRole("link", { name: /^Partly worked/ });
+    document.addEventListener("click", (e) => e.preventDefault(), { once: true }); // jsdom can't navigate
+    fireEvent.click(partly);
     expect(fetch).not.toHaveBeenCalled();
-    const explainer = screen.getByTestId("sign-in-explainer");
-    expect(explainer.textContent).toMatch(/signed-in people/);
-    const href = explainer.querySelector("a")!.getAttribute("href")!;
+    expect(screen.queryByTestId("sign-in-explainer")).toBeNull();
+    const href = partly.getAttribute("href")!;
     expect(href).toBe(signInHref(Q, A, "partly"));
     const next = new URLSearchParams(href.split("?")[1]).get("next")!;
     expect(next).toBe(`/q/${Q}?tried=${A}&result=partly#answer-${A}`);
@@ -75,5 +90,30 @@ describe("content flagging", () => {
     expect(screen.queryByRole("button", { name: "Report" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Flag this content" }));
     expect(screen.getByText("Why are you flagging this answer?")).toBeTruthy();
+  });
+
+  it("lives in the card's ⋯ overflow menu: hidden until opened, kept open while the form is used, Escape closes", () => {
+    render(
+      <OverflowMenu label="More actions for this question">
+        <ReportButton targetType="question" targetId={Q} variant="menu" />
+      </OverflowMenu>,
+    );
+    const button = screen.getByRole("button", { name: "More actions for this question" });
+    const panel = screen.getByTestId("overflow-panel");
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+    expect(button.getAttribute("aria-controls")).toBe(panel.id);
+    expect(panel.hidden).toBe(true);
+    fireEvent.click(button);
+    expect(panel.hidden).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Flag this content" }));
+    expect(screen.getByText("Why are you flagging this question?")).toBeTruthy();
+    fireEvent.mouseDown(panel.querySelector("textarea")!); // inside: stays open
+    expect(panel.hidden).toBe(false);
+    fireEvent.keyDown(panel, { key: "Escape" });
+    expect(panel.hidden).toBe(true);
+    expect(document.activeElement).toBe(button);
+    fireEvent.click(button);
+    fireEvent.mouseDown(document.body); // outside: closes
+    expect(panel.hidden).toBe(true);
   });
 });

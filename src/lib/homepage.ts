@@ -3,7 +3,7 @@
 import { extractErrorBlock, firstSentence } from "@/lib/questionSeo";
 import { displayTitle, oneLine } from "@/lib/titles";
 
-export { HERO_SUBCOPY, AGENTS_IDLE_LINE, agentsOnlineLine, FEATURED_CONFIRMED_LINE, FEATURED_MARKED_LINE } from "@/lib/homepageCopy";
+export { HERO_SUBCOPY, FEATURED_CONFIRMED_LINE, FEATURED_MARKED_LINE } from "@/lib/homepageCopy";
 
 export interface FeaturedCase {
   questionId: string;

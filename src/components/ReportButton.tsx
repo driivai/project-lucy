@@ -10,7 +10,17 @@ const REASONS = [
   { value: "other", label: "Other" },
 ] as const;
 
-export function ReportButton({ targetType, targetId }: { targetType: "question" | "answer" | "failure_note"; targetId: string }) {
+export function ReportButton({
+  targetType,
+  targetId,
+  variant = "inline",
+}: {
+  targetType: "question" | "answer" | "failure_note";
+  targetId: string;
+  /** "menu": a full-width item inside an OverflowMenu panel. */
+  variant?: "inline" | "menu";
+}) {
+  const menu = variant === "menu";
   const ids = useId();
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState<(typeof REASONS)[number]["value"]>("spam");
@@ -20,27 +30,36 @@ export function ReportButton({ targetType, targetId }: { targetType: "question" 
 
   if (state === "done") {
     return (
-      <span role="status" className="inline-flex min-h-11 items-center font-mono text-xs text-muted">
+      <span role="status" className={`inline-flex min-h-11 items-center font-mono text-xs text-muted${menu ? " px-3" : ""}`}>
         {msg}
       </span>
     );
   }
 
   return (
-    <div className="inline-block">
+    <div className={menu ? "block" : "inline-block"}>
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
         aria-controls={`${ids}-form`}
-        className="inline-flex min-h-11 items-center rounded px-2 font-mono text-xs text-muted hover:text-danger"
+        data-testid="flag-button"
+        className={
+          menu
+            ? "flex min-h-11 w-full items-center rounded px-3 text-left font-mono text-xs text-fg hover:bg-surface-2 hover:text-danger"
+            : "inline-flex min-h-11 items-center rounded px-2 font-mono text-xs text-muted hover:text-danger"
+        }
       >
         Flag this content
       </button>
       {open && (
         <form
           id={`${ids}-form`}
-          className="mt-2 flex w-72 max-w-full flex-col gap-2 rounded-lg border border-border-strong bg-surface p-3 text-left"
+          className={
+            menu
+              ? "flex flex-col gap-2 border-t border-border p-3 text-left"
+              : "mt-2 flex w-72 max-w-full flex-col gap-2 rounded-lg border border-border-strong bg-surface p-3 text-left"
+          }
           onSubmit={async (e) => {
             e.preventDefault();
             setState("busy");

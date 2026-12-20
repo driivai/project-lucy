@@ -31,7 +31,6 @@ export default async function SettingsPage() {
   const providers = [...new Set((user.identities ?? []).map((i) => i.provider))];
   return (
     <div className="mx-auto max-w-xl px-4 py-10">
-      <p className="font-mono text-sm text-link">project-lucy:~$ settings</p>
       <h1 className="mt-2 text-3xl font-semibold">Settings</h1>
       <p className="mt-2 text-sm text-muted">
         <Link href="/me" className={link}>

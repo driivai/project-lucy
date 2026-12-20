@@ -16,7 +16,7 @@ vi.mock("next/cache", async (orig) => ({
 const available = await supabaseAvailable();
 
 describe.skipIf(!available)("featured case (integration, needs local Supabase)", async () => {
-  const { featuredCaseFor, getFeaturedCase, getFeaturedCaseOverride, setFeaturedCaseOverride } = await import("@/lib/services/featuredCase");
+  const { featuredCaseFor, getFeaturedCase, getFeaturedCases, getFeaturedCaseOverride, setFeaturedCaseOverride } = await import("@/lib/services/featuredCase");
   const { runAdminAction, adminActionSchema } = await import("@/lib/services/adminActions");
   const db = admin();
   const ids: string[] = [];
@@ -91,6 +91,32 @@ describe.skipIf(!available)("featured case (integration, needs local Supabase)",
     const noted = await caseWith({ note: "Pinning node to 20 fixed it." });
     await caseWith();
     expect((await getFeaturedCase())?.questionId).toBe(noted.questionId);
+  });
+
+  it("the homepage's fix cards: up to three, each passing the same truth rules, notes first, the pin first, no repeats", async () => {
+    await setFeaturedCaseOverride(null, null);
+    const delegate = await caseWith({ reporter: "delegate", note: "A delegate's note." });
+    const unconfirmed = await caseWith({ reporter: "none" });
+    const hidden = await caseWith({ note: "Hidden note fixed it." });
+    await db.from("questions").update({ hidden_at: new Date().toISOString(), hidden_reason: "test" }).eq("id", hidden.questionId);
+    const plain = await caseWith();
+    const a = await caseWith({ note: "Clearing the build cache fixed it." });
+    const b = await caseWith({ note: "Upgrading the lockfile fixed it." });
+    const cards = await getFeaturedCases(3);
+    expect(cards.length).toBeLessThanOrEqual(3);
+    const qs = cards.map((c) => c.questionId);
+    expect(new Set(qs).size).toBe(qs.length);
+    for (const bad of [delegate, unconfirmed, hidden]) expect(qs).not.toContain(bad.questionId);
+    for (const c of cards) expect(await featuredCaseFor(c.questionId)).toEqual(c); // the featured case's own rules
+    expect(qs.slice(0, 2)).toEqual([b.questionId, a.questionId]); // newest noted cases first
+    expect(cards.slice(0, 2).every((c) => c.fixFromAsker)).toBe(true);
+    expect(await getFeaturedCases(1)).toEqual([cards[0]]);
+    // A pinned case leads, once.
+    await setFeaturedCaseOverride(plain.questionId, null);
+    const pinnedFirst = await getFeaturedCases(3);
+    expect(pinnedFirst[0]!.questionId).toBe(plain.questionId);
+    expect(pinnedFirst.filter((c) => c.questionId === plain.questionId)).toHaveLength(1);
+    await setFeaturedCaseOverride(null, null);
   });
 
   it("an admin can pin a qualifying case (audited) and unpin it; a non-qualifying pin is refused or ignored", async () => {

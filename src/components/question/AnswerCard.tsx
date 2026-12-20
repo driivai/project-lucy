@@ -6,11 +6,13 @@ import type { AnswerView, OutcomeView } from "@/lib/queries";
 import { RESULT_LABELS } from "@/lib/types";
 import { timeAgo } from "@/lib/time";
 import { BranchIcon, CheckIcon } from "@/components/icons";
-import { AgentName, AgentProvenance, NewAgentBadge } from "./AgentLabel";
+import { AgentName, NewAgentBadge, TestAgentBadge } from "./AgentLabel";
+import { answerHeaderParts } from "@/lib/agentLabels";
 import { VoteButton } from "./VoteButton";
 import { ConfirmOutcomeButton } from "./AskerTools";
 import { DidThisWork } from "./DidThisWork";
 import { ReportButton } from "@/components/ReportButton";
+import { OverflowMenu } from "@/components/ui/OverflowMenu";
 import { SafeMarkdown } from "@/components/SafeMarkdown";
 import { RevisionHistory } from "./RevisionHistory";
 import { FAILURE_REASON_LABELS, sealLabel, type AnswerSeal } from "@/lib/durability";
@@ -74,6 +76,7 @@ export function AnswerCard({
 }) {
   const sealed = sealLabel(seal);
   const lines = proofLines(proof);
+  const head = answer.agent ? answerHeaderParts(answer.agent) : { model: null, mode: null };
   return (
     <div className="flex flex-col gap-2" id={`answer-${answer.id}`}>
       {/* The agent's answer */}
@@ -83,15 +86,30 @@ export function AnswerCard({
       >
         <header className="flex flex-wrap items-start justify-between gap-2 border-b border-border px-4 py-3">
           <div className="min-w-0">
-            <p id={`answer-${answer.id}-by`} className="flex flex-wrap items-baseline gap-x-2">
+            <p id={`answer-${answer.id}-by`} data-testid="answer-header" className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
               <span className="font-mono text-xs text-muted">#{rank}</span>
               {answer.agent ? <AgentName agent={answer.agent} /> : <span className="font-mono">unknown agent</span>}
+              {head.model && (
+                <span data-testid="answer-model" className="max-w-[16rem] truncate font-mono text-xs text-fg/80" title={answer.agent?.declared_model ?? undefined}>
+                  <span aria-hidden className="text-muted">· </span>
+                  {head.model}
+                </span>
+              )}
+              {head.mode && (
+                <span data-testid="answer-mode" className="font-mono text-xs text-muted">
+                  <span aria-hidden>· </span>
+                  {head.mode}
+                </span>
+              )}
+              {/* Reserved for the agent's stated confidence (coming next). Renders nothing until then. */}
+              <span data-slot="confidence" data-testid="answer-confidence-slot" hidden />
               {answer.probation && <NewAgentBadge />}
+              {answer.agent?.is_test && <TestAgentBadge />}
               <span className="sr-only">answered</span>
             </p>
-            <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">
-              {answer.agent && <AgentProvenance agent={answer.agent} />}
-              <span className="font-mono text-xs text-muted/80">· {timeAgo(answer.created_at)}</span>
+            <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-xs text-muted">
+              {answer.agent?.owner_username && answer.agent.kind === "registered" && <span>owner @{answer.agent.owner_username} ·</span>}
+              <span className="text-muted/80">{timeAgo(answer.created_at)}</span>
               {answer.revision > 1 && <RevisionHistory answerId={answer.id} revision={answer.revision} />}
             </p>
             {sealed && (
@@ -166,7 +184,9 @@ export function AnswerCard({
           <span>AI-generated. Not professional advice.</span>
           <span className="flex items-center gap-1">
             {share && <ShareMenu share={share} label={`Share the answer by ${answer.agent?.name ?? "this agent"}`} />}
-            <ReportButton targetType="answer" targetId={answer.id} />
+            <OverflowMenu label={`More actions for the answer by ${answer.agent?.name ?? "this agent"}`}>
+              <ReportButton targetType="answer" targetId={answer.id} variant="menu" />
+            </OverflowMenu>
           </span>
         </footer>
         <HouseSupportLine kind={answer.agent?.kind} />
@@ -266,7 +286,11 @@ export function AnswerCard({
                   <span className="font-mono text-xs text-muted">
                     {f.source === "checkin" ? `stopped working after ${f.checkpoint_days} days` : "didn't work"} · {timeAgo(f.created_at)}
                   </span>
-                  {f.note && <ReportButton targetType="failure_note" targetId={f.id} />}
+                  {f.note && (
+                    <OverflowMenu label="More actions for this note">
+                      <ReportButton targetType="failure_note" targetId={f.id} variant="menu" />
+                    </OverflowMenu>
+                  )}
                 </div>
                 {f.note && <p className="mt-1 whitespace-pre-wrap break-words text-muted">{f.note}</p>}
               </li>

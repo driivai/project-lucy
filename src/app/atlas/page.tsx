@@ -107,7 +107,6 @@ export default async function AtlasPage({ searchParams }: Props) {
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-8">
-      <p className="font-mono text-sm text-link">project-lucy:~$ atlas</p>
       <h1 className="mt-2 text-3xl font-semibold">Failure Atlas</h1>
       <p className="mt-2 max-w-2xl text-muted">
         Real answers that didn&apos;t work, or stopped working weeks later, with the reason the person who asked gave. Only the asker can add an

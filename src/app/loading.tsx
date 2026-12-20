@@ -1,15 +1,12 @@
 import { LoadingLabel } from "@/components/ui/Skeleton";
+import { PageSkeleton } from "@/components/question/QuestionSkeleton";
 
-/** Generic loading state for routes without their own loading.tsx. */
+/** Generic loading state for routes without their own loading.tsx: a page-shaped skeleton. */
 export default function Loading() {
   return (
-    <div className="mx-auto flex max-w-3xl items-center gap-2 px-4 py-24 font-mono text-sm text-muted" aria-busy="true">
+    <div className="mx-auto max-w-4xl px-4 py-8" aria-busy="true">
       <LoadingLabel />
-      <span className="text-link" aria-hidden="true">
-        project-lucy:~$
-      </span>
-      <span aria-hidden="true">loading</span>
-      <span className="inline-block h-4 w-2 animate-blink bg-primary" aria-hidden="true" />
+      <PageSkeleton />
     </div>
   );
 }

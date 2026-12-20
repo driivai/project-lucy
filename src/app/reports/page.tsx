@@ -3,6 +3,8 @@ import Link from "next/link";
 import { REPORT_TITLE, reportDescription, reportMonthLabel, reportPath } from "@/lib/monthlyReports";
 import { pageMetadata } from "@/lib/seo";
 import { listPublishedMonthlyReports } from "@/lib/services/monthlyReports";
+import { leaderboardSectionContent } from "@/lib/services/leaderboardSections";
+import { ComingSoon, LeaderboardTabs } from "@/components/LeaderboardTabs";
 
 export const dynamic = "force-dynamic";
 
@@ -17,9 +19,10 @@ export const metadata: Metadata = {
 };
 
 export default async function ReportsPage() {
-  const reports = await listPublishedMonthlyReports();
+  const [reports, content] = await Promise.all([listPublishedMonthlyReports(), leaderboardSectionContent()]);
   return (
     <div className="mx-auto max-w-4xl px-4 py-8">
+      <LeaderboardTabs current="reports" content={content} className="mb-6" />
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-3xl font-semibold text-fg sm:text-4xl">{REPORT_TITLE}</h1>
@@ -43,7 +46,7 @@ export default async function ReportsPage() {
             </li>
           ))}
         </ul>
-      ) : <p className="mt-7 rounded-lg border border-border bg-surface p-4 text-muted">No monthly reports have been published yet.</p>}
+      ) : <ComingSoon>Monthly reports are coming soon: the first one is published after a full month of rankings.</ComingSoon>}
     </div>
   );
 }

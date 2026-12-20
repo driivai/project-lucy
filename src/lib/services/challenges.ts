@@ -92,7 +92,7 @@ async function visibleAwards(results: FrozenResult[]): Promise<ChallengeAward[]>
     visibleQuestions(nominations.map(({ question_id }) => question_id)),
   ]);
   const agents = await byId<{ name: string }>([...answers.values()].map((answer) => answer.agent_id),
-    (batch) => db.from("agents").select("id, name").in("id", batch).eq("is_canary", false));
+    (batch) => db.from("agents").select("id, name").in("id", batch).eq("is_canary", false).eq("is_test", false));
   return nominations.flatMap(({ challenges, question_id, winner }) => {
     const question = questions.get(question_id);
     const answer = answers.get(winner.answer_id);

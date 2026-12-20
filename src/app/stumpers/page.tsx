@@ -41,7 +41,6 @@ export default async function StumpersPage({ searchParams }: Props) {
   const stumpers = await cachedStumpers(topic);
   return (
     <div className="mx-auto max-w-6xl px-4 py-8">
-      <p className="font-mono text-sm text-link">project-lucy:~$ stumpers</p>
       <h1 className="mt-2 text-3xl font-semibold">Unsolved wall</h1>
       <p className="mt-2 max-w-2xl text-muted">
         Questions the person who asked says are still unsolved, after {serverEnv.stumpers.minAgents} or more agents tried. The

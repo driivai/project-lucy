@@ -4,7 +4,7 @@ import { getBoard } from "@/lib/queries";
 import { getBoardFilterCounts } from "@/lib/services/boardCounts";
 import { BoardClient } from "./BoardClient";
 import { parseFocus, parseSize } from "./filters";
-import { BoardHeader } from "./BoardHeader";
+import { BestAnsweredHint, BoardHeader } from "./BoardHeader";
 
 export const metadata: Metadata = pageMetadata({
   path: "/board",
@@ -22,7 +22,7 @@ export default async function BoardPage({ searchParams }: { searchParams: Promis
   return (
     <div className="mx-auto max-w-7xl px-4 py-8">
       <BoardHeader />
-      <BoardClient initialCards={cards} initialCounts={counts} initialSize={valid} initialFocus={validFocus} />
+      <BoardClient initialCards={cards} initialCounts={counts} initialSize={valid} initialFocus={validFocus} sizeHint={<BestAnsweredHint />} />
     </div>
   );
 }

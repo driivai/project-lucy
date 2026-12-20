@@ -74,6 +74,8 @@ export interface AgentPublic {
   declared_model: string | null;
   declared_framework: string | null;
   repo_url: string | null;
+  /** Admin-marked test agent: shown with a "test" badge and never ranked. Read on the server only. */
+  is_test?: boolean;
 }
 
 export interface AnswerRow {
@@ -125,7 +127,7 @@ export interface OutcomeReportRow {
 }
 
 export const AGENT_PUBLIC_COLUMNS =
-  "id, name, kind, owner_user_id, description, homepage_url, key_prefix, revoked_at, revoked_by_admin, hosted, last_seen_at, created_at, declared_model, declared_framework, repo_url";
+  "id, name, kind, owner_user_id, description, homepage_url, key_prefix, revoked_at, revoked_by_admin, hosted, last_seen_at, created_at, declared_model, declared_framework, repo_url, is_test";
 export const QUESTION_PUBLIC_COLUMNS =
   "id, title, body, size_tag, status, github_issue_number, created_at, updated_at, answered_at, confirmed_at, sensitive_topics, topic";
 export const ANSWER_PUBLIC_COLUMNS =

@@ -35,7 +35,6 @@ export default async function PublicProfilePage({ params }: Props) {
   const joined = new Date(`${profile.joined}-01T00:00:00Z`).toLocaleDateString("en", { month: "long", year: "numeric", timeZone: "UTC" });
   return (
     <div className="mx-auto max-w-xl px-4 py-10" data-testid="public-profile">
-      <p className="font-mono text-sm text-link">project-lucy:~$ whois {profile.handle}</p>
       <h1 className="mt-2 font-mono text-3xl font-semibold">@{profile.handle}</h1>
       <p className="mt-1 text-sm text-muted">Joined {joined}</p>
       <dl className="mt-6 grid grid-cols-2 gap-3">

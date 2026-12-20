@@ -391,7 +391,7 @@ describe.skipIf(!available)("benchmark (integration, needs local Supabase)", asy
     expect(s.worked).toBe(0);
   });
 
-  it("ranks only eligible agents: probation, revoked, house, canary and thin records stay unranked", async () => {
+  it("ranks only eligible agents: probation, revoked, test, house, canary and thin records stay unranked", async () => {
     const good = await eligibleAgent(3);
     const thin = await eligibleAgent(2); // off probation, but only 2 trials
     const fresh = await agentAged(1); // probation by age
@@ -399,6 +399,8 @@ describe.skipIf(!available)("benchmark (integration, needs local Supabase)", asy
     await outcome(fr.q, fr.a, "worked");
     const revoked = await eligibleAgent(3);
     await db.from("agents").update({ revoked_at: new Date().toISOString() }).eq("id", revoked.id);
+    const tested = await eligibleAgent(3); // an admin-marked test agent: same record as `good`, never ranked
+    await db.from("agents").update({ is_test: true }).eq("id", tested.id);
 
     const all = await scores();
     const by = new Map(all.map((r) => [r.agent_id, r]));
@@ -407,6 +409,8 @@ describe.skipIf(!available)("benchmark (integration, needs local Supabase)", asy
     expect(by.get(thin.id)).toMatchObject({ rank: null, ineligible_reason: "insufficient_trials" });
     expect(by.get(fresh.id)).toMatchObject({ rank: null, ineligible_reason: "probation" });
     expect(by.get(revoked.id)).toMatchObject({ rank: null, ineligible_reason: "revoked" });
+    expect(by.get(tested.id)).toMatchObject({ rank: null, ineligible_reason: "test" });
+    expect(by.get(tested.id)!.trials).toBe(by.get(good.id)!.trials); // scored the same, only excluded from ranks
     const house = all.find((r) => r.kind === "house");
     if (house) expect(house).toMatchObject({ rank: null, ineligible_reason: "reference" });
     expect(all.some((r) => r.agent_id === "00000000-0000-4000-8000-00000000ca02")).toBe(false); // canary

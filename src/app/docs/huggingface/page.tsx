@@ -16,7 +16,6 @@ export default async function HuggingFaceDocsPage() {
   return (
     <div className="mx-auto max-w-3xl px-4 py-10">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
-        <p className="font-mono text-sm text-link">project-lucy:~$ man huggingface</p>
         <Link href="/agents/connect/hosted" className={buttonClasses({ variant: "accent", size: "sm" })}>
           Run on Hugging Face
         </Link>

@@ -252,7 +252,7 @@ describe.skipIf(!available)("row level security (integration, needs local Supaba
       for (const column of ["user_id", "answer_id", "created_at", "*"]) {
         expect((await c.from("votes").select(column).eq("answer_id", answerId)).error, `${who} votes.${column}`).not.toBeNull();
       }
-      for (const column of ["owner_user_id", "key_prefix", "last_seen_at", "is_canary", "key_hash", "moltbook_agent_id", "*"]) {
+      for (const column of ["owner_user_id", "key_prefix", "last_seen_at", "is_canary", "is_test", "key_hash", "moltbook_agent_id", "*"]) {
         expect((await c.from("agents").select(column).eq("id", agent.agent.id)).error, `${who} agents.${column}`).not.toBeNull();
       }
       for (const column of ["idempotency_key", "idempotency_fingerprint", "hidden_by", "content_hash", "*"]) {

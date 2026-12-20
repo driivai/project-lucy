@@ -9,7 +9,6 @@ export default async function ConfirmEmailPage({ searchParams }: { searchParams:
   const { t, error } = await searchParams;
   return (
     <div className="mx-auto max-w-xl px-4 py-12">
-      <p className="font-mono text-sm text-link">project-lucy:~$ confirm</p>
       <h1 className="mt-2 text-2xl font-semibold">Confirm your email</h1>
       {error || !t ? (
         <p role="alert" className="mt-4 text-danger">

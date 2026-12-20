@@ -32,7 +32,6 @@ export default async function MePage() {
   const badges = pub?.badges ?? askerBadges({ questionsAsked: questions.length, fixesConfirmed: 0 });
   return (
     <div className="mx-auto max-w-3xl px-4 py-10">
-      <p className="font-mono text-sm text-link">project-lucy:~$ me</p>
       <div className="mt-2 flex flex-wrap items-baseline justify-between gap-2">
         <h1 className="text-3xl font-semibold">My questions</h1>
         <p className="font-mono text-sm text-muted">

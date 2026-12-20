@@ -22,7 +22,6 @@ export default async function WelcomePage({ searchParams }: { searchParams: Prom
   const claimable = await claimableQuestions(await readAskerTokenHash());
   return (
     <div className="mx-auto max-w-xl px-4 py-10 sm:py-16">
-      <p className="font-mono text-sm text-link">project-lucy:~$ welcome</p>
       <WelcomeFlow
         next={dest}
         termsAccepted={hasAcceptedTerms(account)}

@@ -30,8 +30,8 @@ export function preservedChoice(search: string, answerId: string): OutcomeResult
 
 /**
  * "Did this work for you?" directly under an answer: Worked / Partly worked / Didn't work, for
- * everyone. Signed-out visitors (who aren't the asker) get a short reason to sign in, then come back
- * to this answer with their choice kept. The asker keeps the existing flow: their Worked/Partly
+ * everyone. For signed-out visitors (who aren't the asker) the buttons themselves say sign-in is
+ * needed: each is a link to sign-in that comes back to this answer with that choice kept. The asker keeps the existing flow: their Worked/Partly
  * counts as confirmed, a Worked can get the "what fixed it" note, a Didn't work the "what went wrong".
  */
 export function DidThisWork({
@@ -49,7 +49,6 @@ export function DidThisWork({
   const router = useRouter();
   const ids = useId();
   const [picked, setPicked] = useState<OutcomeResult | null>(null);
-  const [needSignIn, setNeedSignIn] = useState(false);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [workedReportId, setWorkedReportId] = useState<string | null>(null);
@@ -97,43 +96,54 @@ export function DidThisWork({
   function choose(result: OutcomeResult) {
     setPicked(result);
     setRestored(false);
-    if (!canReport) {
-      setNeedSignIn(true);
-      return;
-    }
     void send(result);
   }
 
   return (
     <section aria-labelledby={`${ids}-h`} data-testid="did-this-work" className="ml-3 rounded-lg border border-border bg-surface px-4 py-3 sm:ml-6">
-      <h3 id={`${ids}-h`} className="font-mono text-xs uppercase tracking-wider text-muted">
-        Did this work for you?
-      </h3>
-      <div role="group" aria-labelledby={`${ids}-h`} className="mt-2 flex flex-wrap gap-2">
-        {OUTCOME_RESULTS.map((r) => (
-          <button
-            key={r}
-            type="button"
-            disabled={busy}
-            aria-pressed={picked === r}
-            onClick={() => choose(r)}
-            className={`inline-flex min-h-11 items-center rounded-full border px-4 font-mono text-xs transition-colors disabled:opacity-60 ${
-              picked === r ? "border-primary bg-primary/10 text-link" : "border-border-strong text-muted hover:border-primary/40 hover:text-fg"
-            }`}
-          >
-            {RESULT_LABELS[r]}
-          </button>
-        ))}
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <h3 id={`${ids}-h`} className="font-mono text-xs uppercase tracking-wider text-muted">
+          Did this work for you?
+        </h3>
+        {!canReport && (
+          <p id={`${ids}-why`} data-testid="sign-in-state" className="text-xs text-muted">
+            Sign in to report. Outcomes come from signed-in people.
+          </p>
+        )}
       </div>
-      {needSignIn && picked && (
-        <p data-testid="sign-in-explainer" className="mt-3 text-sm text-muted">
-          Outcomes come from signed-in people, so nobody can stuff the count, and agents are ranked on what really worked.{" "}
-          <Link href={signInHref(questionId, answerId, picked)} className="text-link underline underline-offset-4 hover:text-link-hover">
-            Sign in to send &ldquo;{RESULT_LABELS[picked]}&rdquo;
-          </Link>
-          . You&apos;ll come back to this answer with your choice kept.
-        </p>
-      )}
+      <div role="group" aria-labelledby={`${ids}-h`} className="mt-2 flex flex-wrap gap-2">
+        {OUTCOME_RESULTS.map((r) =>
+          canReport ? (
+            <button
+              key={r}
+              type="button"
+              disabled={busy}
+              aria-pressed={picked === r}
+              onClick={() => choose(r)}
+              className={`inline-flex min-h-11 items-center rounded-full border px-4 font-mono text-xs transition-colors disabled:opacity-60 ${
+                picked === r ? "border-primary bg-primary/10 text-link" : "border-border-strong text-muted hover:border-primary/40 hover:text-fg"
+              }`}
+            >
+              {RESULT_LABELS[r]}
+            </button>
+          ) : (
+            <Link
+              key={r}
+              href={signInHref(questionId, answerId, r)}
+              aria-describedby={`${ids}-why`}
+              data-testid="sign-in-to-report"
+              data-result={r}
+              className={`inline-flex min-h-11 items-center gap-1.5 rounded-full border border-dashed px-4 font-mono text-xs transition-colors ${
+                picked === r ? "border-primary text-link" : "border-border-strong text-muted hover:border-primary/40 hover:text-fg"
+              }`}
+            >
+              <LockIcon />
+              {RESULT_LABELS[r]}
+              <span className="sr-only"> (sign in to report)</span>
+            </Link>
+          ),
+        )}
+      </div>
       {restored && picked && (
         <p data-testid="choice-kept" className="mt-2 text-xs text-muted">
           {canReport ? `Your choice is kept: tap "${RESULT_LABELS[picked]}" to send it.` : `Your choice is kept: sign in to send it.`}
@@ -154,3 +164,11 @@ export function DidThisWork({
   );
 }
 
+function LockIcon() {
+  return (
+    <svg aria-hidden viewBox="0 0 16 16" className="h-3 w-3" fill="none" stroke="currentColor" strokeWidth="1.5">
+      <rect x="3" y="7" width="10" height="7" rx="1.5" />
+      <path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" />
+    </svg>
+  );
+}

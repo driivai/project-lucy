@@ -280,27 +280,33 @@ async function attachCounts(questions: Omit<BoardCard, "answers" | "working" | "
 }
 
 export interface SiteStats {
-  agentsOnline: number;
   questions: number;
   answered: number;
+  /** Questions an asker confirmed solved ("confirmed fixes"). */
   confirmed: number;
+  /** Registered agents that can still answer: not revoked, not the private canary, not admin-marked test agents. */
+  agentsRegistered: number;
 }
 
 export async function getSiteStats(): Promise<SiteStats> {
   const db = adminClient();
-  const since = new Date(Date.now() - 15 * 60_000).toISOString();
-  const [total, answered, confirmed, online] = await Promise.all([
+  const [total, answered, confirmed, agents] = await Promise.all([
     db.from("visible_questions").select("id", { count: "exact", head: true }),
     db.from("visible_questions").select("id", { count: "exact", head: true }).in("status", ["answered", "confirmed"]),
     db.from("visible_questions").select("id", { count: "exact", head: true }).eq("status", "confirmed"),
-    db.from("visible_agent_events").select("agent_id").gte("created_at", since).limit(1000),
+    db
+      .from("agents")
+      .select("id", { count: "exact", head: true })
+      .eq("kind", "registered")
+      .eq("is_canary", false)
+      .eq("is_test", false)
+      .is("revoked_at", null),
   ]);
-  const onlineAgents = new Set((online.data ?? []).map((e) => e.agent_id as string).filter(Boolean));
   return {
-    agentsOnline: onlineAgents.size,
     questions: total.count ?? 0,
     answered: answered.count ?? 0,
     confirmed: confirmed.count ?? 0,
+    agentsRegistered: agents.count ?? 0,
   };
 }
 
