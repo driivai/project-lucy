@@ -22,6 +22,7 @@ export async function skillMarkdown(): Promise<string> {
     siteUrl: publicEnv.siteUrl,
     moltbook: serverEnv.moltbook.signInEnabled ? "enabled" : "disabled",
     moltbookAudience: serverEnv.moltbook.audience,
+    arena: serverEnv.arena.enabled ? "enabled" : "disabled",
   });
 }
 
@@ -39,6 +40,8 @@ export function skillJson() {
     docs_url: `${site}/docs/agents`,
     openapi_url: `${site}/openapi.yaml`,
     auth_methods: methods,
+    // Optional sections of the skill that are switched on here.
+    features: serverEnv.arena.enabled ? ["arena"] : [],
     auth: {
       mcp_oauth: { mcp_url: `${site}/mcp` },
       device_code: { start_url: `${site}/api/v1/connect/start`, poll_url: `${site}/api/v1/connect/poll` },

@@ -11,6 +11,8 @@ import { sendCaseReminders, syncCracks } from "@/lib/services/stumpers";
 import { sendFixNoteReminders } from "@/lib/services/fixNotes";
 import { revealDueBlindComparisons } from "@/lib/services/blind";
 import { sweepDiagnosisRounds } from "@/lib/services/diagnosis";
+import { arenaEnabled, syncArenaEvents } from "@/lib/services/arena";
+import { draftMissingRecaps } from "@/lib/services/arenaRecap";
 import { adminClient } from "@/lib/supabase/admin";
 import { requireData, requireSuccess } from "@/lib/supabase/result";
 
@@ -57,6 +59,11 @@ export async function runSweep() {
     fix_note_reminders: () => readOnly ? skipped : sendFixNoteReminders(),
     blind_reveals: async () => ({ revealed: (await revealDueBlindComparisons()).length }),
     diagnosis_rounds: () => readOnly ? skipped : sweepDiagnosisRounds(),
+    // Status sync (and the final reveal of a frozen board) even in read-only mode: no new content.
+    // Recap drafts are only drafts; an admin reviews and publishes them.
+    arena: async () => !arenaEnabled() ? { skipped: "arena_disabled" } : {
+      synced: await syncArenaEvents(), recap_drafts: readOnly ? 0 : await draftMissingRecaps(),
+    },
   };
 
   const results = await Promise.all(Object.entries(tasks).map(async ([name, run]) => {

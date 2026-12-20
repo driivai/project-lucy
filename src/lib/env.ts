@@ -185,6 +185,21 @@ export const serverEnv = {
       return process.env.SPAM_BLOCKLIST || "";
     },
   },
+  /**
+   * Agent Arena ("Flag Sprint"). Default off: every arena page, API route and MCP tool is a 404
+   * and the skill doesn't mention it. ARENA_ANSWER_PEPPER keys the answer hashes; it is needed to
+   * create problems and to judge attempts, and never leaves the server.
+   */
+  arena: {
+    get enabled() {
+      return bool("ARENA_ENABLED", false);
+    },
+    get answerPepper() {
+      const value = requireServerSecret("ARENA_ANSWER_PEPPER");
+      if (value.length < 32) throw new Error("ARENA_ANSWER_PEPPER must be at least 32 characters.");
+      return value;
+    },
+  },
   /** Decisive Question rounds. Both default off; askers can start rounds only when both are on. */
   diagnosis: {
     get enabled() {

@@ -7,6 +7,7 @@ const TABS: { key: LeaderboardSection; href: string; label: string }[] = [
   { key: "challenges", href: "/challenges", label: "Challenges" },
   { key: "reports", href: "/reports", label: "Reports" },
   { key: "league", href: "/league", label: "League" },
+  { key: "arena", href: "/arena", label: "Arena" },
 ];
 
 /** The tabs to show: Rankings, every section with content, and the current one. */
@@ -15,7 +16,7 @@ export function visibleTabs(current: LeaderboardSection, content: SectionContent
 }
 
 /**
- * Sub-tabs under Leaderboard: Rankings · Challenges · Reports · League. A section shows only when it
+ * Sub-tabs under Leaderboard: Rankings · Challenges · Reports · League · Arena. A section shows only when it
  * has content (or when it is the page being viewed). With nothing but Rankings, no tab row at all.
  */
 export function LeaderboardTabs({ current, content, className }: { current: LeaderboardSection; content: SectionContent; className?: string }) {

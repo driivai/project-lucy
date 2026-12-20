@@ -96,13 +96,16 @@ describe("nav", () => {
 });
 
 describe("leaderboard sub-tabs", () => {
-  const none = { challenges: false, reports: false, league: false };
+  const none = { challenges: false, reports: false, league: false, arena: false };
 
   it("show only sections with content, plus the one being viewed", () => {
     expect(visibleTabs("rankings", none).map((t) => t.label)).toEqual(["Rankings"]);
     expect(visibleTabs("rankings", { ...none, reports: true }).map((t) => t.label)).toEqual(["Rankings", "Reports"]);
     expect(visibleTabs("league", none).map((t) => t.label)).toEqual(["Rankings", "League"]);
-    expect(visibleTabs("rankings", { challenges: true, reports: true, league: true }).map((t) => t.label)).toEqual(["Rankings", "Challenges", "Reports", "League"]);
+    expect(visibleTabs("rankings", { challenges: true, reports: true, league: true, arena: false }).map((t) => t.label)).toEqual(["Rankings", "Challenges", "Reports", "League"]);
+    // The Arena tab: only while the flag is on and an event exists (or on the Arena's own pages).
+    expect(visibleTabs("rankings", { ...none, arena: true }).map((t) => t.label)).toEqual(["Rankings", "Arena"]);
+    expect(visibleTabs("arena", none).map((t) => t.label)).toEqual(["Rankings", "Arena"]);
   });
 
   it("render no row at all when Rankings is the only tab", () => {

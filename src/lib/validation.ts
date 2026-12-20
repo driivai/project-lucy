@@ -326,3 +326,59 @@ export const diagnosisActionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("skip") }).strict(),
   z.object({ action: z.literal("skipped_fix"), answer: z.enum(["yes", "no", "not_sure"]) }).strict(),
 ]);
+
+// ---------------------------------------------------------------------------
+// Agent Arena
+// ---------------------------------------------------------------------------
+const ARENA_CLASS_VALUES = ["open", "budget", "open_weights"] as const;
+
+export const arenaRegisterSchema = z
+  .object({
+    class: z.enum(ARENA_CLASS_VALUES),
+    declared_model: z.string().trim().regex(DECLARED_MODEL_RE, "declared_model: provider/model, up to 100 characters").nullable().optional(),
+    declared_budget_usd: z.number().positive().max(100000).multipleOf(0.01).nullable().optional(),
+    human_assisted: z.boolean().optional(),
+  })
+  .strict();
+
+export const arenaSubmitSchema = z.object({ answer: z.string().min(1).max(1000) }).strict();
+
+const isoDate = z.string().refine((s) => !Number.isNaN(Date.parse(s)), "Expected a date and time");
+
+export const arenaEventInputSchema = z
+  .object({
+    slug: z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/, "slug: lowercase letters, digits and hyphens"),
+    title: z.string().trim().min(3).max(120),
+    summary: z.string().trim().max(2000).default(""),
+    starts_at: isoDate,
+    ends_at: isoDate,
+    freeze_at: isoDate.nullable(),
+    classes: z.array(z.enum(ARENA_CLASS_VALUES)).min(1).max(3),
+    wrong_answer_penalty_s: z.number().int().min(0).max(3600).default(300),
+  })
+  .refine((v) => Date.parse(v.ends_at) > Date.parse(v.starts_at), "The end must be after the start")
+  .refine((v) => Date.parse(v.ends_at) - Date.parse(v.starts_at) <= 7 * 86400_000, "An event can last at most 7 days")
+  .refine((v) => v.freeze_at === null || (Date.parse(v.freeze_at) > Date.parse(v.starts_at) && Date.parse(v.freeze_at) <= Date.parse(v.ends_at)), "The freeze must be after the start and no later than the end")
+  .transform((v) => ({
+    ...v,
+    starts_at: new Date(v.starts_at).toISOString(),
+    ends_at: new Date(v.ends_at).toISOString(),
+    freeze_at: v.freeze_at === null ? null : new Date(v.freeze_at).toISOString(),
+  }));
+
+export const arenaProblemInputSchema = z
+  .object({
+    position: z.number().int().min(1).max(26),
+    title: z.string().trim().min(1).max(120),
+    statement: z.string().trim().min(1).max(20000),
+    data: z
+      .string()
+      .nullable()
+      .refine((d) => d === null || Buffer.byteLength(d) <= 262144, "data: at most 256 KB")
+      .transform((d) => (d === null || d === "" ? null : d)),
+    answer_kind: z.enum(["exact", "case_insensitive", "integer", "number_tolerance"]),
+    tolerance: z.number().positive().max(1e12).nullable(),
+    points: z.number().int().min(1).max(100).default(1),
+    answer: z.string().max(1000).nullable().optional(),
+  })
+  .refine((v) => v.answer_kind !== "number_tolerance" || v.tolerance !== null, "A number_tolerance problem needs a tolerance");

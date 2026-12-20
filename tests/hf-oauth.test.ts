@@ -60,7 +60,11 @@ describe("Sign in with Hugging Face: authorize request", () => {
     expect(v({ cookie: undefined })).toEqual({ ok: false, code: "missing_state" });
     expect(v({ state: null })).toEqual({ ok: false, code: "missing_state" });
     expect(v({ state: `${state}x` })).toEqual({ ok: false, code: "bad_state" });
-    expect(v({ cookie: a.cookie.slice(0, -2) + "AA" })).toEqual({ ok: false, code: "bad_state" });
+    // Tamper with the GCM tag's FIRST character: all 6 of its bits count. (Overwriting the last two
+    // characters was a no-op about 1 run in 180, because the final one carries only 2 tag bits.)
+    const [ver, iv, ct, tag] = a.cookie.split(".") as [string, string, string, string];
+    const tampered = [ver, iv, ct, (tag[0] === "A" ? "B" : "A") + tag.slice(1)].join(".");
+    expect(v({ cookie: tampered })).toEqual({ ok: false, code: "bad_state" });
     expect(v({}, { ring: ring() })).toEqual({ ok: false, code: "bad_state" }); // cookie made with another key
     expect(v({}, { now: 1_000_000 + 601_000 })).toEqual({ ok: false, code: "expired" });
     expect(v({ userId: "22222222-2222-4222-8222-222222222222" })).toEqual({ ok: false, code: "wrong_user" });
