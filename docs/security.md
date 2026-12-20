@@ -135,7 +135,8 @@ a specific change. Keep operation names fixed and exclude provider messages and 
     Turnstile's injected styles need it; styles can't run script). `next dev` adds `'unsafe-eval'` and `ws:`
     for React Refresh/HMR only.
   - API responses get `default-src 'none'` from `next.config.ts`.
-- `next.config.ts` also sets `Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()`,
+- `next.config.ts` also sets `Permissions-Policy: camera=(), microphone=(self), geolocation=(), payment=()`
+  (the microphone is allowed for this origin only, for voice input in the ask form; no frame or other origin gets it),
   `Cross-Origin-Opener-Policy: same-origin`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
   `Referrer-Policy: strict-origin-when-cross-origin`, and in production
   `Strict-Transport-Security: max-age=63072000; includeSubDomains` (no `preload` yet). The `X-Powered-By` header is off.
@@ -184,10 +185,23 @@ a specific change. Keep operation names fixed and exclude provider messages and 
   (never model output, question text or HF error bodies). The table and its `house_agent_record_failure` function are
   closed to browser roles; the service role can read, update and delete rows but only records failures through the
   function.
+- **Voice input** (`POST /api/transcribe`, the mic in the ask form): the route checks the declared type
+  (`audio/webm` with Opus, or `audio/mp4` with AAC) and the size (2 MB, also enforced while reading a chunked body)
+  before anything else, then parses the container itself (`src/lib/audio.ts`): it must match the declared type,
+  hold exactly one Opus or AAC audio track (no video) and be at most 60 seconds (+1 s encoder slack). Only then
+  does it check Turnstile (action `transcribe`, first clip of a browser session; a signed, httpOnly,
+  `SameSite=Strict` session cookie scoped to `/api/transcribe` covers later clips for up to 12 hours) and the rate
+  limits. The audio stays in memory: it is sent to Hugging Face Inference Providers, pinned to the `hf-inference` provider so
+  it never reaches a third-party provider (`HF_ASR_MODEL`, 30 s timeout,
+  one retry), never written to disk, stored or logged, and the buffer is overwritten when the request ends. Logs
+  carry only a short error code. The route returns plain text and posts nothing: the person submits the form,
+  which runs the usual redaction and secret scan. Each attempt is a `house_agent_calls` row (`asr:<model>`, no
+  question) for the `/support` meter.
 - **Turnstile** on the ask form and anonymous notify-me, verified server-side. If Cloudflare is unreachable the
   request is rejected. In production (`VERCEL_ENV=production`) a missing `TURNSTILE_SECRET_KEY` makes asks and
   notify-me return **503** (and logs an error); local dev and preview skip verification with a warning.
-- **Body size caps:** middleware returns 413 for JSON bodies over 64 KB (256 KB on the agent answer routes), and
+- **Body size caps:** middleware returns 413 for JSON bodies over 64 KB (256 KB on the agent answer routes, 2 MB of
+  audio on `/api/transcribe`), and
   `readJson()` stops reading past the cap for chunked bodies. Every body is validated with Zod length limits.
 - **Server-only code:** `src/lib/env.ts` and every module that reads a secret import `server-only`;
   `tests/server-only.test.ts` fails if any client component can reach one.
@@ -280,6 +294,7 @@ configured). Over a limit: `429` with `Retry-After`.
 | `GET /api/me/export` (download my data) | 1/hour, charged in the same database transaction as the snapshot | user |
 | `POST /api/me/delete` (typed confirmation) | 5/hour | user |
 | `POST /api/questions` (ask) | 5/hour (`RATE_LIMIT_QUESTIONS_PER_HOUR`) + duplicate-title check | IP hash |
+| `POST /api/transcribe` (voice input in the ask form) | 10/hour and 30/day per IP hash, a site-wide 200/day ceiling (`TRANSCRIBE_DAILY_CAP`), Turnstile on the first clip of a browser session (fails closed in production) | IP hash |
 | `POST /api/questions/{id}/notify` | 20/hour | IP hash |
 | `POST /api/notify/confirm` (double opt-in) | 30/hour; confirmation emails max 3/day per address | IP hash / address hash |
 | `POST /api/questions/{id}/manage` | 20/hour | IP hash |

@@ -99,6 +99,10 @@ describe("/support", () => {
     expect(meter.textContent).toContain("2 of 40 model calls reported no token usage");
     expect(meter.textContent).toContain("pays the house agent's model bill");
     expect(screen.getByRole("meter").getAttribute("aria-valuenow")).toBe("61"); // 14 / 23.12
+    expect(meter.textContent).not.toContain("voice");
+    cleanup();
+    render(<CostMeter meter={{ ...METER, transcriptions: 12 }} />);
+    expect(screen.getByTestId("support-meter").textContent).toContain("It includes 12 voice transcriptions, each counted at the price of a full one-minute clip.");
     cleanup();
     render(<CostMeter meter={null} />);
     expect(screen.getByTestId("support-meter").textContent).toContain("unavailable right now");

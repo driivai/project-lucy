@@ -4,9 +4,12 @@
 export const BODY_LIMITS = {
   default: 64 * 1024,
   agentAnswer: 256 * 1024,
+  /** Raw audio for /api/transcribe: 60 s of speech from MediaRecorder (see src/lib/audio.ts). */
+  transcribe: 2 * 1024 * 1024,
 } as const;
 
 export function maxBodyBytes(pathname: string): number {
+  if (pathname.replace(/\/$/, "") === "/api/transcribe") return BODY_LIMITS.transcribe;
   if (/^\/api\/v1\/(questions\/[^/]+\/answers|answers\/[^/]+)\/?$/.test(pathname)) return BODY_LIMITS.agentAnswer;
   // Stripe event payloads (an invoice with many lines) can exceed the default.
   if (pathname.replace(/\/$/, "") === "/api/stripe/webhook") return BODY_LIMITS.agentAnswer;
@@ -50,6 +53,9 @@ export const WRITE_LIMITS = {
   /** Decisive Question actions on the question page (start, observe, confirm, skip, skipped-fix). */
   diagnosisAction: { bucket: "diagnosis_action", max: 30, windowSeconds: 3600 },
   hostedAgentSettings: { bucket: "hosted_agent_settings", max: 60, windowSeconds: 3600 },
+  /** Voice input: each clip is a paid model call on the house token. Per IP hash. */
+  transcribeHour: { bucket: "transcribe_hour", max: 10, windowSeconds: 3600 },
+  transcribeDay: { bucket: "transcribe_day", max: 30, windowSeconds: 86400 },
 } as const;
 
 export type WriteLimit = (typeof WRITE_LIMITS)[keyof typeof WRITE_LIMITS];

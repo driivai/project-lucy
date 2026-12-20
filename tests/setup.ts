@@ -20,3 +20,5 @@ process.env.GITHUB_MIRROR_ENABLED = "false";
 process.env.HF_MODELS_URL = "http://127.0.0.1:9/v1/models";
 process.env.HF_OAUTH_BASE_URL = "http://127.0.0.1:9";
 process.env.HF_INFERENCE_URL = "http://127.0.0.1:9/v1/chat/completions";
+// Voice input: transcription requests go nowhere unless a test passes its own fetch stub.
+process.env.HF_ASR_URL = "http://127.0.0.1:9/v1/audio/transcriptions";

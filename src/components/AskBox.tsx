@@ -17,6 +17,9 @@ import { AGENTS_IDLE_LINE, agentsOnlineLine } from "@/lib/homepageCopy";
 import { cn } from "@/components/ui/cn";
 import { prefersReducedMotion, useReducedMotion } from "@/components/ui/hooks";
 import { ReturnIcon } from "@/components/ui/icons";
+import { useVoiceInput } from "@/components/voice/useVoiceInput";
+import { MicButton, VoiceLive, VoiceMessages } from "@/components/voice/VoiceControls";
+import { VOICE_HINT } from "@/lib/voice";
 
 /** Rotating examples, ordered everyday -> practical -> world-sized so the range is obvious. */
 export const ASK_EXAMPLES: { text: string; size: QuestionSize }[] = [
@@ -109,11 +112,14 @@ export function AskBox({
   pausedMessage,
   glass = false,
   agentsOnline,
+  voiceInput = false,
 }: {
   pausedMessage?: string;
   glass?: boolean;
   /** Agents active in the last 15 minutes; shown beside the Ask button when given (homepage). */
   agentsOnline?: number;
+  /** The server can transcribe (HF token set). The mic also needs MediaRecorder + getUserMedia. */
+  voiceInput?: boolean;
 } = {}) {
   const router = useRouter();
   const ids = useId();
@@ -144,6 +150,27 @@ export function AskBox({
   const [privacyNotice, setPrivacyNotice] = useState<string | null>(null);
   const [postAnyway, setPostAnyway] = useState(false);
   const noticeRef = useRef<HTMLDivElement>(null);
+  // Voice input: inserts the transcript at the cursor. Never submits; the person reviews it first.
+  const voice = useVoiceInput(voiceInput && !pausedMessage, {
+    body: {
+      ref: bodyRef,
+      getValue: () => bodyRef.current?.value ?? body,
+      setValue: (v) => {
+        setBody(v);
+        textChanged();
+      },
+      name: "the full question",
+    },
+    title: {
+      ref: inputRef,
+      getValue: () => inputRef.current?.value ?? title,
+      setValue: (v) => {
+        setTitle(v);
+        textChanged();
+      },
+      name: "the title",
+    },
+  });
 
   const empty = title.length === 0;
   const technical = subject === "coding" || (subject === "" && looksTechnical(title, body));
@@ -357,7 +384,11 @@ export function AskBox({
                 placeholder={animate ? undefined : STATIC_EXAMPLE}
                 className="w-full bg-transparent pb-3 pt-1 font-mono placeholder:text-subtle text-base text-fg caret-link outline-none focus-visible:outline-none sm:text-[17px]"
                 aria-invalid={error ? true : undefined}
-                aria-describedby={error ? `${ids}-err` : title.length > SHORT_TITLE_MAX - 20 ? `${ids}-count` : undefined}
+                aria-describedby={
+                  [error ? `${ids}-err` : title.length > SHORT_TITLE_MAX - 20 ? `${ids}-count` : "", voice.used.includes("title") ? `${ids}-voice` : ""]
+                    .filter(Boolean)
+                    .join(" ") || undefined
+                }
               />
               {title.length > SHORT_TITLE_MAX - 20 && (
                 <span
@@ -379,7 +410,19 @@ export function AskBox({
                 </div>
               )}
             </div>
+            <MicButton voice={voice} target="title" label="Dictate the title" className="sm:hidden" />
           </div>
+          {/* Mobile only, between the title and the Ask button: the notice, errors and the dictation hint. */}
+          {voice.supported && (
+            <div className="grid gap-1.5 px-3 empty:hidden sm:hidden">
+              <VoiceMessages voice={voice} target="title" />
+              {voice.used.includes("title") && (
+                <p id={`${ids}-voice`} className="pb-1 text-xs text-muted" data-testid="voice-hint-title">
+                  {VOICE_HINT}
+                </p>
+              )}
+            </div>
+          )}
           <Button
             type="submit"
             size="lg"
@@ -427,12 +470,19 @@ export function AskBox({
                 maxLength={10000}
                 rows={4}
                 placeholder="The whole question: what's happening, what you expected, what constraints matter."
+                labelAside={voice.supported ? <MicButton voice={voice} target="body" label="Dictate the full question" /> : undefined}
                 hint={
                   <>
                     <Kbd>Ctrl</Kbd> <Kbd>Enter</Kbd> to ask from here.
+                    {voice.used.includes("body") && (
+                      <span className="mt-1 block" data-testid="voice-hint-body">
+                        {VOICE_HINT}
+                      </span>
+                    )}
                   </>
                 }
               />
+              <VoiceMessages voice={voice} target="body" />
               <div>
                 <Button type="submit" loading={submitting} loadingText="landing…" data-testid="post-public">
                   Post public question
@@ -466,6 +516,7 @@ export function AskBox({
       </div>
 
       <Turnstile ref={turnstileRef} onToken={setTurnstileToken} action="ask" />
+      <VoiceLive voice={voice} />
 
       {privacyNotice && (
         <div

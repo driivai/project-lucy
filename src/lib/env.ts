@@ -238,6 +238,33 @@ export const serverEnv = {
       return num("HOUSE_AGENT_DAILY_REQUEST_CAP", 200);
     },
   },
+  /**
+   * Voice input in the ask form (POST /api/transcribe). On when HF_TOKEN is set, unless
+   * VOICE_INPUT_ENABLED=false. Audio goes to HF_ASR_URL in memory and is never stored or logged.
+   */
+  voice: {
+    get enabled() {
+      return bool("VOICE_INPUT_ENABLED", true) && !!process.env.HF_TOKEN;
+    },
+    get hfToken() {
+      return process.env.HF_TOKEN || "";
+    },
+    /**
+     * A Whisper model HF Inference serves for automatic-speech-recognition. Any ":provider" suffix
+     * is dropped: transcription is pinned to the hf-inference provider (see ASR_PROVIDER).
+     */
+    get model() {
+      return (process.env.HF_ASR_MODEL || "").trim().split(":")[0]!.trim() || "openai/whisper-large-v3-turbo";
+    },
+    /** The router's OpenAI-compatible transcription endpoint. */
+    get url() {
+      return process.env.HF_ASR_URL || "https://router.huggingface.co/v1/audio/transcriptions";
+    },
+    /** Clips the whole site may transcribe per rolling 24 hours (a spend ceiling on HF_TOKEN). */
+    get dailyCap() {
+      return Math.max(1, Math.floor(num("TRANSCRIBE_DAILY_CAP", 200)));
+    },
+  },
   hosted: {
     /** HF OAuth app (Sign in with Hugging Face). Both unset = hosted agents are unavailable. */
     get hfClientId() {
@@ -301,6 +328,13 @@ export const serverEnv = {
     /** USD per million output (completion, including reasoning) tokens. */
     get priceOutputPerM() {
       return num("HF_PRICE_OUTPUT_PER_M", 1.2);
+    },
+    /**
+     * USD per transcribed clip (every attempt, failed ones included) for the /support meter. A
+     * ceiling for a full 60-second clip: durations aren't stored, so short clips count as long ones.
+     */
+    get asrPricePerClip() {
+      return num("HF_ASR_PRICE_PER_CLIP_USD", 0.003);
     },
     /** Fixed monthly hosting shown on the meter, in USD. */
     get hostingMonthlyUsd() {

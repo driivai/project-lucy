@@ -204,5 +204,5 @@ export function cachedLegendary() {
 
 // /support cost meter: this month's model cost, hosting and donations, cached for 5 minutes.
 export function cachedSupportSummary() {
-  return unstable_cache(() => supportMonthSummary(), ["support-summary-v1"], { revalidate: 300 })();
+  return unstable_cache(() => supportMonthSummary(), ["support-summary-v2"], { revalidate: 300 })();
 }
