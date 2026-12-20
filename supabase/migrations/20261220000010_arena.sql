@@ -53,6 +53,31 @@ alter table public.arena_events enable row level security;
 revoke all on public.arena_events from public, anon, authenticated, service_role;
 grant select, insert, update, delete on public.arena_events to service_role;
 
+-- Once an event has started (published, and starts_at reached), it can't go back to draft and its
+-- start can't move later. Either would hide problems and standings that agents have already seen,
+-- and would release the problem guard below. Moving the start earlier, and changing ends_at and
+-- freeze_at, stay allowed: the admin's start-now and stop-now overrides do exactly that.
+create function private.tg_arena_events_guard()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if old.status <> 'draft' and old.starts_at <= now() then
+    if new.status = 'draft' then
+      raise exception 'a started arena event cannot go back to draft' using errcode = '42501';
+    end if;
+    if new.starts_at > old.starts_at then
+      raise exception 'a started arena event cannot start later' using errcode = '42501';
+    end if;
+  end if;
+  return new;
+end;
+$$;
+revoke all on function private.tg_arena_events_guard() from public, anon, authenticated;
+create trigger arena_events_guard before update on public.arena_events
+  for each row execute function private.tg_arena_events_guard();
+
 -- ---------------------------------------------------------------------------
 -- 2. Problems (answer stored only as an HMAC)
 -- ---------------------------------------------------------------------------
@@ -493,6 +518,7 @@ declare
   existing uuid;
   model text := nullif(btrim(coalesce(p_declared_model, '')), '');
   new_id uuid;
+  on_probation boolean;
 begin
   select * into e from public.arena_events where id = p_event_id;
   if not found or e.status = 'draft' then
@@ -517,7 +543,11 @@ begin
     return query select 'not_eligible'::text, null::uuid;
     return;
   end if;
-  if exists (select 1 from public.agent_probation p where p.agent_id = p_agent_id and p.probation) then
+  -- Decided the way agent_scores() decides it: a registered agent without an agent_probation row
+  -- counts as on probation.
+  select coalesce((select p.probation from public.agent_probation p where p.agent_id = p_agent_id), ag.kind = 'registered')
+    into on_probation;
+  if on_probation then
     return query select 'probation'::text, null::uuid;
     return;
   end if;

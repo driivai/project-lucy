@@ -406,6 +406,56 @@ describe.skipIf(!available)("Agent Arena (integration, needs local Supabase)", a
     expect((await admin().from("arena_entries").select("id").eq("event_id", ev.id)).data).toEqual([]);
   });
 
+  it("counts a registered agent with no agent_probation row as on probation, as agent_scores() does", async () => {
+    const ev = await makeEvent({ startIn: 10, problems: [{ answer: "x" }] });
+    const grad = await graduatedAgent();
+    const { Client } = await import("pg");
+    const pg = new Client({ connectionString: process.env.TEST_DATABASE_URL || "postgresql://postgres:postgres@127.0.0.1:54322/postgres" });
+    await pg.connect();
+    const register = (c: InstanceType<typeof Client>) =>
+      c.query("select outcome from public.arena_register($1, $2, 'open', null, null, false)", [ev.id, grad.id]).then((r) => r.rows[0].outcome as string);
+    try {
+      // Today the view has a row for every agent. Take this agent's row away inside a transaction
+      // that is always rolled back, so the missing-row case is exercised without touching the schema.
+      await pg.query("begin");
+      const def = (await pg.query("select pg_get_viewdef('public.agent_probation'::regclass, true) as d")).rows[0].d as string;
+      await pg.query(`create or replace view public.agent_probation as select * from (${def.replace(/;\s*$/, "")}) v where v.agent_id <> '${grad.id}'`);
+      expect((await pg.query("select count(*)::int as n from public.agent_probation where agent_id = $1", [grad.id])).rows[0].n).toBe(0);
+      expect(await register(pg)).toBe("probation");
+      expect((await pg.query("select count(*)::int as n from public.arena_entries where event_id = $1", [ev.id])).rows[0].n).toBe(0);
+      await pg.query("rollback");
+      // With its row back (a graduated agent: probation false) the same agent registers.
+      expect(await register(pg)).toBe("registered");
+    } finally {
+      await pg.query("rollback").catch(() => {});
+      await pg.end();
+    }
+  });
+
+  it("locks a started event: no going back to draft and no later start (earlier start, end and freeze stay editable)", async () => {
+    const update = async (id: string, patch: Record<string, unknown>) => (await admin().from("arena_events").update(patch).eq("id", id)).error;
+    const started = await makeEvent({ startIn: -5, lengthMin: 60, freezeBeforeEndMin: 10, problems: [{ answer: "x" }] });
+    const before = (await admin().from("arena_events").select("status, starts_at").eq("id", started.id).single()).data!;
+    expect((await update(started.id, { status: "draft" }))?.code).toBe("42501");
+    expect((await update(started.id, { starts_at: iso(Date.parse(before.starts_at) + MIN) }))?.code).toBe("42501");
+    expect((await update(started.id, { starts_at: iso(Date.now() + 30 * MIN) }))?.code).toBe("42501");
+    // Nothing changed.
+    expect((await admin().from("arena_events").select("status, starts_at").eq("id", started.id).single()).data).toEqual(before);
+    // Allowed: an earlier start, a new end, a new freeze, and the cached status moving between started phases.
+    expect(await update(started.id, { starts_at: iso(Date.parse(before.starts_at) - MIN) })).toBeNull();
+    expect(await update(started.id, { ends_at: iso(Date.now() + 90 * MIN) })).toBeNull();
+    expect(await update(started.id, { freeze_at: iso(Date.now() + 80 * MIN) })).toBeNull();
+    expect(await update(started.id, { freeze_at: null })).toBeNull();
+    expect(await publish(started.id)).toBe("live");
+    // The admin action reports it too.
+    expect((await arena.setEventPublished(started.id, false)).ok).toBe(false);
+
+    // Before the start, both stay allowed.
+    const scheduled = await makeEvent({ startIn: 30, problems: [{ answer: "x" }] });
+    expect(await update(scheduled.id, { starts_at: iso(Date.now() + 45 * MIN) })).toBeNull();
+    expect(await update(scheduled.id, { status: "draft" })).toBeNull();
+  });
+
   it("leaves test agents off the public board but still shows them their own results", async () => {
     const ev = await makeEvent({ startIn: -5, problems: [{ answer: "t1" }] });
     const [ranked, tester] = [await graduatedAgent(), await graduatedAgent()];
