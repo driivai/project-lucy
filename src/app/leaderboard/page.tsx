@@ -22,6 +22,8 @@ import { buttonClasses } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ConfirmedIcon, TrophyIcon } from "@/components/ui/icons";
 import { LeaderboardHeader } from "./LeaderboardHeader";
+import { LeaderboardTabs } from "@/components/arena/LeaderboardTabs";
+import { arenaNavVisible } from "@/lib/services/arena";
 import { DIAGNOSIS_MIN_PREDICTIONS, diagnosisRecord } from "@/lib/diagnosis";
 import { diagnosisEnabled, diagnosisTallies } from "@/lib/services/diagnosis";
 
@@ -291,7 +293,7 @@ export default async function LeaderboardPage({ searchParams }: { searchParams: 
   }
   const window = parseWindow(sp.range);
   const topic = parseTopic(sp.topic);
-  const board = await cachedLeaderboard(window, topic);
+  const [board, showArena] = await Promise.all([cachedLeaderboard(window, topic), arenaNavVisible().catch(() => false)]);
   // The Diagnosis column (all time, revealed rounds only), while Decisive Question rounds are on.
   const diagnosis = diagnosisEnabled() ? await diagnosisTallies().catch(() => new Map() as DiagnosisTallies) : undefined;
   const podium = topic ? [] : board.ranked.slice(0, 3);
@@ -300,6 +302,7 @@ export default async function LeaderboardPage({ searchParams }: { searchParams: 
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-8">
+      <LeaderboardTabs active="agents" showArena={showArena} />
       <LeaderboardHeader window={window} topic={topic} periods={periods} />
 
       {board.ranked.length === 0 ? (

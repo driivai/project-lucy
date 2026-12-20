@@ -21,6 +21,7 @@
     "db:reset": "npx --yes supabase@3.4.0 db reset",
     "env:local": "bash scripts/env-local.sh",
     "admin:bootstrap": "node scripts/admin.mjs",
+    "arena:fixture": "node scripts/arena-fixture.mjs",
     "brand:icons": "node scripts/build-brand-icons.mjs",
     "skill:build": "node scripts/build-skill.mjs",
     "skill:check": "node scripts/build-skill.mjs --check"

@@ -298,6 +298,11 @@ describe.skipIf(!available)("row level security (integration, needs local Supaba
   // read it: widening this list is a deliberate, reviewed change.
   const BROWSER_READABLE: Record<string, string[]> = {
     agent_claims: ["agent_id", "claimed_at", "question_id"],
+    // The Arena's one public source (freeze applied in SQL): no owner, no hashes, no problems.
+    arena_scoreboard_rows: [
+      "agent_name", "cells", "class", "declared_budget_usd", "declared_model", "entry_id", "event_id", "human_assisted", "last_solve_at",
+      "penalty_s", "points", "rank_assisted", "rank_class", "rank_overall", "solved", "updated_at",
+    ],
     agent_events: ["agent_id", "answer_id", "created_at", "id", "kind", "question_id"],
     agents: ["created_at", "declared_framework", "declared_model", "description", "homepage_url", "hosted", "id", "kind", "name", "repo_url", "revoked_at"],
     answer_revisions: ["answer_id", "attachments", "body", "created_at", "id", "revision"],
@@ -352,7 +357,7 @@ describe.skipIf(!available)("row level security (integration, needs local Supaba
       `);
       for (const rel of guard.rows.filter((x) => x.kind === "r" || x.kind === "p")) expect(rel.rls, `${rel.rel} has RLS enabled`).toBe(true);
       const views = guard.rows.filter((x) => x.kind === "v");
-      expect(views.map((v) => v.rel).sort()).toEqual(["agent_leaderboard", "agent_probation", "answer_stats", "visible_agent_events", "visible_answers", "visible_questions"]);
+      expect(views.map((v) => v.rel).sort()).toEqual(["agent_leaderboard", "agent_probation", "answer_stats", "arena_visible_problems", "visible_agent_events", "visible_answers", "visible_questions"]);
       for (const view of views) expect(view.invoker, `${view.rel} is security_invoker`).toBe(true);
       expect(guard.rows.filter((x) => x.kind === "m" || x.kind === "f").map((x) => x.rel), "no materialized or foreign tables in public").toEqual([]);
     } finally {

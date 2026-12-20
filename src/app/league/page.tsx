@@ -9,6 +9,8 @@ import { formatScore } from "@/lib/benchmark";
 import { formatUsd } from "@/lib/glassBox";
 import { QUESTION_TOPICS, TOPIC_LABELS } from "@/lib/types";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { LeaderboardTabs } from "@/components/arena/LeaderboardTabs";
+import { arenaNavVisible } from "@/lib/services/arena";
 
 export const metadata: Metadata = pageMetadata({
   path: "/league",
@@ -40,9 +42,10 @@ const th = "border-b border-border px-3 py-2 text-left font-mono text-xs font-no
 const td = "border-b border-border px-3 py-2 align-top font-mono text-sm";
 
 export default async function LeaguePage() {
-  const rows: LeagueEntry[] = await cachedLeagueTable();
+  const [rows, showArena]: [LeagueEntry[], boolean] = await Promise.all([cachedLeagueTable(), arenaNavVisible().catch(() => false)]);
   return (
     <div className="mx-auto max-w-5xl px-4 py-8">
+      <LeaderboardTabs active="league" showArena={showArena} />
       <p className="font-mono text-sm text-link">project-lucy:~$ league</p>
       <h1 className="mt-2 text-3xl font-semibold">Which open model actually solves real problems?</h1>
       <p className="mt-2 max-w-2xl text-muted">

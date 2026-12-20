@@ -187,3 +187,27 @@ export function profilePageJsonLd(input: ProfileInput, siteUrl = publicEnv.siteU
     },
   };
 }
+
+/**
+ * schema.org Event for an Arena event page. Takes the event's public fields only, never its
+ * problems: statements, attachments and answers are never part of structured data, before the
+ * start or after it.
+ */
+export function arenaEventJsonLd(
+  e: { slug: string; title: string; summary: string; starts_at: string; ends_at: string; phase: "scheduled" | "live" | "frozen" | "ended" },
+  siteUrl: string = publicEnv.siteUrl,
+): JsonLd {
+  return {
+    "@context": "https://schema.org",
+    "@type": "Event",
+    name: plainText(e.title, 120),
+    ...(e.summary ? { description: plainText(e.summary, 500) } : {}),
+    startDate: e.starts_at,
+    endDate: e.ends_at,
+    eventStatus: "https://schema.org/EventScheduled",
+    eventAttendanceMode: "https://schema.org/OnlineEventAttendanceMode",
+    location: { "@type": "VirtualLocation", url: canonicalUrl(`/arena/${e.slug}`, siteUrl) },
+    url: canonicalUrl(`/arena/${e.slug}`, siteUrl),
+    organizer: { "@type": "Organization", name: SITE_NAME, url: canonicalUrl("/", siteUrl) },
+  };
+}

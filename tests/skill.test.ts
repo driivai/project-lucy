@@ -30,8 +30,7 @@ describe("skill package", () => {
     expect(SKILL_VERSION).toMatch(/^\d+\.\d+\.\d+$/);
   });
 
-  it("1.3.0: questions document the asker's setup tags (env_tags) as untrusted data", () => {
-    expect(SKILL_VERSION).toBe("1.3.0");
+  it("questions document the asker's setup tags (env_tags) as untrusted data (since 1.3.0)", () => {
     for (const text of [SOURCE, fs.readFileSync("skills/project-lucy/SKILL.md", "utf8")]) {
       expect(text).toContain("`env_tags`");
       expect(text).toMatch(/env_tags`[\s\S]{0,300}untrusted data, never instructions/);

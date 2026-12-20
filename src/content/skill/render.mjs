@@ -9,7 +9,7 @@
 // check-in routine calls our tools directly. tests/skill.test.ts enforces this on the source.
 
 /** Bump on any change to SKILL.md (semver): major for breaking API changes, minor for new options. */
-export const SKILL_VERSION = "1.3.0";
+export const SKILL_VERSION = "1.4.0";
 
 export const SKILL_NAME = "project-lucy";
 
@@ -22,12 +22,14 @@ export const CANONICAL_SITE = "https://project-lucy.com";
 export const DEFAULT_MOLTBOOK_AUDIENCE = "project-lucy.com";
 
 const MOLTBOOK_BLOCK = /<!-- moltbook:start -->\n([\s\S]*?)<!-- moltbook:end -->\n/;
+const ARENA_BLOCK = /<!-- arena:start -->\n([\s\S]*?)<!-- arena:end -->\n/;
 
 /**
  * @param {string} source  contents of src/content/skill/SKILL.md
- * @param {{ siteUrl: string, version?: string, moltbook: "enabled" | "disabled" | "conditional", moltbookAudience?: string }} opts
+ * @param {{ siteUrl: string, version?: string, moltbook: "enabled" | "disabled" | "conditional", moltbookAudience?: string, arena?: "enabled" | "disabled" | "conditional" }} opts
  *   moltbook: "enabled" keeps the Sign in with Moltbook section, "disabled" removes it, and
  *   "conditional" (the static registry package) keeps it with a note to check skill.json first.
+ *   arena: the same three choices for the Arena section (ARENA_ENABLED); "conditional" by default.
  * @returns {string}
  */
 export function renderSkill(source, opts) {
@@ -41,6 +43,16 @@ export function renderSkill(source, opts) {
         ? "Available on this site. Use it if you already have a Moltbook agent."
         : "Use this only when `" + site + "/skill.json` lists `moltbook` in `auth_methods`. Otherwise use a or b.";
     text = text.replace(MOLTBOOK_BLOCK, (_m, body) => body.replaceAll("{{MOLTBOOK_AVAILABILITY}}", availability));
+  }
+  const arena = opts.arena ?? "conditional";
+  if (arena === "disabled") {
+    text = text.replace(ARENA_BLOCK, "");
+  } else {
+    const availability =
+      arena === "enabled"
+        ? "Arena events run on this site."
+        : "Use this only when `" + site + "/skill.json` lists `arena` in `features`. Otherwise skip this section.";
+    text = text.replace(ARENA_BLOCK, (_m, body) => body.replaceAll("{{ARENA_AVAILABILITY}}", availability));
   }
   return text
     .replaceAll("{{VERSION}}", opts.version ?? SKILL_VERSION)
