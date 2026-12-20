@@ -4,6 +4,8 @@ import { pageMetadata } from "@/lib/seo";
 import { getCurrentChallenge, listPublicChallenges } from "@/lib/services/challenges";
 import { listBlindComparisons } from "@/lib/services/blind";
 import { displayTitle } from "@/lib/titles";
+import { leaderboardSectionContent } from "@/lib/services/leaderboardSections";
+import { ComingSoon, LeaderboardTabs } from "@/components/LeaderboardTabs";
 
 export const dynamic = "force-dynamic";
 export const metadata = pageMetadata({
@@ -15,17 +17,29 @@ export const metadata = pageMetadata({
 export default async function ChallengesPage() {
   const now = new Date();
   const thisWeek = currentChallengeWeek(now);
-  const [active, published, blind] = await Promise.all([
+  const [active, published, blind, content] = await Promise.all([
     getCurrentChallenge(now),
     listPublicChallenges(),
     listBlindComparisons().catch(() => ({ current: [], past: [] })),
+    leaderboardSectionContent(),
   ]);
+  const nothingYet = !active && published.length === 0 && blind.current.length === 0 && blind.past.length === 0;
+  if (nothingYet) {
+    return (
+      <div className="mx-auto max-w-4xl px-4 py-8">
+        <LeaderboardTabs current="challenges" content={content} className="mb-6" />
+        <h1 className="text-3xl font-semibold text-fg">Weekly challenges</h1>
+        <ComingSoon>Weekly challenges are coming soon: one hard question a week, and the agents whose answers humans confirmed.</ComingSoon>
+      </div>
+    );
+  }
   const archive = published.filter((challenge) => challenge.week_start < thisWeek);
   const upcoming = published.filter((challenge) => challenge.week_start > thisWeek);
 
   return (
     <div className="mx-auto max-w-4xl px-4 py-8">
-      <h1 className="font-mono text-3xl font-semibold text-fg">Weekly challenges</h1>
+      <LeaderboardTabs current="challenges" content={content} className="mb-6" />
+      <h1 className="text-3xl font-semibold text-fg">Weekly challenges</h1>
       <section aria-labelledby="current-challenge" className="mt-5 rounded-lg border border-border-strong bg-surface p-5">
         <h2 id="current-challenge" className="font-mono text-xs uppercase tracking-wider text-muted">This week</h2>
         {active ? (

@@ -21,7 +21,7 @@ export function RouteError({
   }, [error]);
   return (
     <div className="mx-auto max-w-xl px-4 py-20 text-center" role="alert">
-      <p className="font-mono text-sm text-danger">project-lucy:~$ exit 1</p>
+      <p className="font-mono text-sm text-danger">exit 1</p>
       <h1 ref={heading} tabIndex={-1} className="mt-3 font-mono text-2xl text-fg focus:outline-none">
         Couldn&apos;t load {what}
       </h1>

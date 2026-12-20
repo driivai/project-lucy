@@ -85,7 +85,7 @@ export function PillGroup({
               <span className="tabular-nums text-subtle">
                 <span className="sr-only">, </span>
                 {f.count}
-                <span className="sr-only"> questions</span>
+                <span className="sr-only">{f.count === 1 ? " question" : " questions"}</span>
               </span>
             )}
           </button>
@@ -114,6 +114,7 @@ export function BoardFilterBar({
   onFocus,
   onSize,
   className,
+  sizeHint,
 }: {
   focus: string | null;
   size: QuestionSize | null;
@@ -121,6 +122,8 @@ export function BoardFilterBar({
   onFocus: (f: string | null) => void;
   onSize: (s: QuestionSize | null) => void;
   className?: string;
+  /** The "best answered" tooltip beside the size filter (rendered on the server). */
+  sizeHint?: React.ReactNode;
 }) {
   const { top, more } = splitTags(TAG_SLUGS, counts.focus, focus);
   const opt = (v: string | null, label: string): PillOption => ({ value: v, label, count: counts.focus[v ?? ""] ?? 0 });
@@ -141,8 +144,9 @@ export function BoardFilterBar({
         <div className="mt-2 flex flex-col gap-2">
           {more.length > 0 && <PillGroup label="More tags" options={more.map((t) => opt(t, tagLabel(t)))} value={focus} onChange={onFocus} secondary />}
           <div className="flex flex-wrap items-center gap-2">
-            <span className="font-mono text-[11px] uppercase tracking-wide text-muted">Size</span>
+            <span className="font-mono text-xs uppercase tracking-wide text-muted">Size</span>
             <PillGroup label="Filter by size" options={sizeOptions(counts.size, size)} value={size} onChange={(v) => onSize(v as QuestionSize | null)} secondary />
+            {sizeHint}
           </div>
         </div>
       </details>

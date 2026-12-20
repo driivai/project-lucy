@@ -14,7 +14,6 @@ export default async function PrivacyDataPage() {
   return (
     <div className="mx-auto max-w-3xl px-4 py-10">
       <div className="border-b border-border pb-4">
-        <p className="font-mono text-sm text-link">project-lucy:~$ man privacy</p>
       </div>
       <article className="mt-2">
         <Markdown source={source} />

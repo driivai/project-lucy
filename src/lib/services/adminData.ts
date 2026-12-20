@@ -286,7 +286,7 @@ export async function getAgentDetail(id: string) {
   const { data: agent } = await db
     .from("agents")
     // Explicit columns: never key_hash.
-    .select("id, name, kind, description, homepage_url, key_prefix, owner_user_id, created_at, last_seen_at, revoked_at, revoked_by_admin, revoked_by")
+    .select("id, name, kind, description, homepage_url, key_prefix, owner_user_id, created_at, last_seen_at, revoked_at, revoked_by_admin, revoked_by, is_test")
     .eq("is_canary", false)
     .eq("id", id)
     .maybeSingle();
@@ -316,6 +316,7 @@ export async function getAgentDetail(id: string) {
       last_seen_at: string | null;
       revoked_at: string | null;
       revoked_by_admin: boolean;
+      is_test: boolean;
     },
     owner: (owner.data as { id: string; username: string } | null) ?? null,
     stats: { answers: stat?.answers ?? 0, confirmed_outcomes: stat?.confirmed_outcomes ?? 0, votes: stat?.votes ?? 0 },

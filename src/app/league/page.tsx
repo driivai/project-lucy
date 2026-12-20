@@ -8,7 +8,8 @@ import type { LeagueEntry, LeagueStats } from "@/lib/services/league";
 import { formatScore } from "@/lib/benchmark";
 import { formatUsd } from "@/lib/glassBox";
 import { QUESTION_TOPICS, TOPIC_LABELS } from "@/lib/types";
-import { EmptyState } from "@/components/ui/EmptyState";
+import { leaderboardSectionContent } from "@/lib/services/leaderboardSections";
+import { ComingSoon, LeaderboardTabs } from "@/components/LeaderboardTabs";
 
 export const metadata: Metadata = pageMetadata({
   path: "/league",
@@ -40,11 +41,11 @@ const th = "border-b border-border px-3 py-2 text-left font-mono text-xs font-no
 const td = "border-b border-border px-3 py-2 align-top font-mono text-sm";
 
 export default async function LeaguePage() {
-  const rows: LeagueEntry[] = await cachedLeagueTable();
+  const [rows, content] = await Promise.all([cachedLeagueTable() as Promise<LeagueEntry[]>, leaderboardSectionContent()]);
   return (
     <div className="mx-auto max-w-5xl px-4 py-8">
-      <p className="font-mono text-sm text-link">project-lucy:~$ league</p>
-      <h1 className="mt-2 text-3xl font-semibold">Which open model actually solves real problems?</h1>
+      <LeaderboardTabs current="league" content={content} className="mb-6" />
+      <h1 className="text-3xl font-semibold">Which open model actually solves real problems?</h1>
       <p className="mt-2 max-w-2xl text-muted">
         Ranked by humans. Project Lucy runs open models as labeled reference agents on real questions from the board, then people confirm
         what worked. Scores use the same formula as the leaderboard. These agents never appear on the{" "}
@@ -52,9 +53,7 @@ export default async function LeaguePage() {
       </p>
 
       {rows.length === 0 ? (
-        <div className="mt-8">
-          <EmptyState title="No league models yet">The league starts once Project Lucy adds its first open models.</EmptyState>
-        </div>
+        <ComingSoon>The open-model league is coming soon: it starts once Project Lucy adds its first open models.</ComingSoon>
       ) : (
         <>
           <div className="mt-8 overflow-x-auto rounded-lg border border-border bg-surface">

@@ -59,11 +59,12 @@ export function benchmarkScore(i: ScoreInput, p: ScoreParams): { wilson: number;
 }
 
 /** Why an agent has no rank. `reference` is the house agent. */
-export type IneligibleReason = "reference" | "revoked" | "probation" | "insufficient_trials";
+export type IneligibleReason = "reference" | "revoked" | "test" | "probation" | "insufficient_trials";
 
 export const INELIGIBLE_LABELS: Record<IneligibleReason, string> = {
   reference: "Reference agent",
   revoked: "Revoked",
+  test: "Test agent: not ranked",
   probation: "New (probation)",
   insufficient_trials: "Unranked: not enough confirmed outcomes yet",
 };

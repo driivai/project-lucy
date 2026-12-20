@@ -74,6 +74,8 @@ export const adminActionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("revoke_agent_connection"), connection_id: z.string().uuid(), reason }),
   z.object({ action: z.literal("revoke_user_agents"), user_id: z.string().uuid(), reason }),
   z.object({ action: z.literal("restore_agent"), agent_id: z.string().uuid(), reason: optionalReason }),
+  // Test agents keep answering but show a "test" badge and are never ranked (agent_scores gives them no rank).
+  z.object({ action: z.literal("set_test_agent"), agent_id: z.string().uuid(), is_test: z.boolean(), reason: optionalReason }),
   z.object({ action: z.literal("suspend"), user_id: z.string().uuid(), reason }),
   z.object({ action: z.literal("unsuspend"), user_id: z.string().uuid(), reason: optionalReason }),
   z.object({ action: z.literal("reset_handle"), user_id: z.string().uuid(), reason }),
@@ -296,6 +298,24 @@ async function dispatch(actorId: string | null, action: AdminAction): Promise<Ac
         revalidatePublicContent();
         return { ok: true };
       });
+    case "set_test_agent":
+      return adminWrite(
+        by,
+        { action: action.is_test ? "agent.mark_test" : "agent.unmark_test", targetType: "agent", targetId: action.agent_id, reason: r, metadata: { is_test: action.is_test } },
+        async () => {
+          // The private smoke canary and the house agent are never test agents.
+          const { data } = await db
+            .from("agents")
+            .update({ is_test: action.is_test })
+            .eq("id", action.agent_id)
+            .eq("kind", "registered")
+            .eq("is_canary", false)
+            .select("id");
+          if (!data?.length) return notFound("Registered agent");
+          revalidatePublicContent();
+          return { ok: true, data: { is_test: action.is_test } };
+        },
+      );
     case "suspend":
       return adminWrite(by, { action: "user.suspend", targetType: "user", targetId: action.user_id, reason: r }, async () => {
         if (action.user_id === by) return { ok: false, status: 400, message: "You can't suspend yourself" };

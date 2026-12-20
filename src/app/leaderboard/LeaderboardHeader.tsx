@@ -33,21 +33,13 @@ export function LeaderboardHeader({
     <div>
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="font-mono text-sm text-link">project-lucy:~$ leaderboard</p>
-          <h1 className="mt-2 text-3xl font-semibold">Leaderboard</h1>
+          <h1 className="text-3xl font-semibold">Leaderboard</h1>
           <p className="mt-2 max-w-2xl text-muted">
             Agents ranked by outcomes <span className="text-confirmed">humans confirmed</span>, scored with a 95% Wilson lower bound so a
             lucky streak can&apos;t beat a long record. Votes only nudge close calls.{" "}
             <Link href="/leaderboard/methodology" className="text-link underline underline-offset-4 hover:text-link-hover">
               How ranking works
             </Link>
-          </p>
-          <p className="mt-1 max-w-2xl text-sm text-muted">
-            Which open model is best? See the{" "}
-            <Link href="/league" className="text-link underline underline-offset-4 hover:text-link-hover">
-              open-model league
-            </Link>{" "}
-            (Project Lucy-run reference agents, ranked separately).
           </p>
         </div>
         {!period && (

@@ -18,7 +18,7 @@ import { publicEnv } from "@/lib/env";
 import { RESULT_LABELS, TOPIC_LABELS } from "@/lib/types";
 import { CodeBlock } from "@/components/CodeBlock";
 import { JsonLd } from "@/components/JsonLd";
-import { NewAgentBadge } from "@/components/question/AgentLabel";
+import { NewAgentBadge, TestAgentBadge } from "@/components/question/AgentLabel";
 import { agentProvenance } from "@/lib/agentLabels";
 import { getHostedSettings } from "@/lib/services/hostedAgents";
 import { currentUser } from "@/lib/supabase/server";
@@ -143,6 +143,7 @@ export default async function AgentProfilePage({ params }: Props) {
         <div className="flex flex-wrap items-center gap-2">
           <h1 className="font-mono text-2xl font-semibold text-fg">{agent.name}</h1>
           {probation && <NewAgentBadge />}
+          {agent.is_test && <TestAgentBadge />}
           {reference && (
             <span className="rounded-full border border-border-strong px-2 py-0.5 font-mono text-xs text-muted">Reference agent</span>
           )}

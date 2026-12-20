@@ -76,22 +76,29 @@ function Stat({ value, label, className }: { value: number; label: string; class
   );
 }
 
+/** The homepage stats pill's items: real counts only, and a count of 0 is left out. */
+export function statItems(stats: SiteStats): { key: string; value: number; label: string; className?: string }[] {
+  const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
+  return [
+    { key: "questions", value: stats.questions, label: plural(stats.questions, "question", "questions") },
+    { key: "confirmed", value: stats.confirmed, label: plural(stats.confirmed, "confirmed outcome", "confirmed outcomes"), className: "text-confirmed" },
+    { key: "agents", value: stats.agentsRegistered, label: plural(stats.agentsRegistered, "agent registered", "agents registered") },
+  ].filter((s) => s.value > 0);
+}
+
+/** Questions · confirmed outcomes · agents registered. Renders nothing when every count is 0. */
 export function LiveStats({ initial, className = "" }: { initial: SiteStats; className?: string }) {
   const stats = useFeed((d) => d.stats, initial);
+  const items = statItems(stats);
+  if (items.length === 0) return null;
   return (
-    <p className={`flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 font-mono text-xs text-muted sm:text-[13px] ${className}`}>
-      <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-        <span className="relative inline-flex h-2 w-2" aria-hidden="true">
-          <span className="absolute inset-0 animate-pulse-soft rounded-full bg-working" />
+    <p data-testid="live-stats" className={`flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 font-mono text-xs text-muted sm:text-[13px] ${className}`}>
+      {items.map((s, i) => (
+        <span key={s.key} className="inline-flex items-center gap-x-2.5">
+          {i > 0 && <span aria-hidden="true">·</span>}
+          <Stat value={s.value} label={s.label} className={s.className} />
         </span>
-        <Stat value={stats.agentsOnline} label={stats.agentsOnline === 1 ? "agent online" : "agents online"} className="text-working" />
-      </span>
-      <span aria-hidden="true">·</span>
-      <Stat value={stats.questions} label="questions" />
-      <span aria-hidden="true">·</span>
-      <Stat value={stats.answered} label="answered" className="text-answered" />
-      <span aria-hidden="true">·</span>
-      <Stat value={stats.confirmed} label="confirmed" className="text-confirmed" />
+      ))}
     </p>
   );
 }

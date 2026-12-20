@@ -65,7 +65,7 @@ afterEach(() => {
 
 const bodyMic = () => screen.queryByRole("button", { name: "Dictate the full question" });
 const titleMic = () => screen.queryByRole("button", { name: "Dictate the title" });
-const openDetails = () => fireEvent.click(screen.getByRole("button", { name: "+ Add details" }));
+const openDetails = () => fireEvent.click(screen.getByRole("button", { name: "details" }));
 const body = () => screen.getByLabelText("Full question (optional)") as HTMLTextAreaElement;
 
 describe("voice input: availability", () => {
@@ -118,7 +118,7 @@ describe("voice input: accessibility", () => {
     const user = userEvent.setup();
     render(<AskBox voiceInput />);
     openDetails();
-    // Let "Add details" move focus to the textarea first (it does so on the next frame).
+    // Let "details" move focus to the textarea first (it does so on the next frame).
     await act(() => new Promise<void>((r) => requestAnimationFrame(() => r())));
     const mic = bodyMic()!;
     expect(mic.tagName).toBe("BUTTON");

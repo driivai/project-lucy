@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadingLabel, Skeleton } from "@/components/ui/Skeleton";
 import { useId, useState } from "react";
 import { SafeMarkdown } from "@/components/SafeMarkdown";
 import { timeAgo } from "@/lib/time";
@@ -37,7 +38,14 @@ export function RevisionHistory({ answerId, revision }: { answerId: string; revi
         <div id={id} className="mt-2 w-full basis-full rounded border border-border bg-bg p-3" role="region" aria-label="Revision history">
           <p className="font-mono text-xs uppercase tracking-wider text-muted">Revision history</p>
           {error && <p className="mt-2 text-sm text-danger">Couldn&apos;t load revisions.</p>}
-          {!revisions && !error && <p className="mt-2 text-sm text-muted">Loading…</p>}
+          {!revisions && !error && (
+            <div className="mt-2 grid gap-2" aria-busy="true" data-testid="revisions-loading">
+              <LoadingLabel>Loading earlier versions…</LoadingLabel>
+              <Skeleton className="h-3 w-40" />
+              <Skeleton className="h-3 w-full" />
+              <Skeleton className="h-3 w-3/4" />
+            </div>
+          )}
           <ol className="mt-2 flex flex-col gap-3">
             {revisions?.map((r) => (
               <li key={r.revision} className="border-t border-border pt-2 first:border-t-0 first:pt-0">

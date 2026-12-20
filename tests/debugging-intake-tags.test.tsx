@@ -164,6 +164,22 @@ describe.skipIf(!available)("intake and tags (integration, needs local Supabase)
   const render = async (id: string) =>
     renderToStaticMarkup(await questionPage.default({ params: Promise.resolve({ id }), searchParams: Promise.resolve({}) }));
 
+  it("auto-tags a question the asker didn't tag, using the house suggestion (source 'house')", async () => {
+    const q = await ask({ title: `Postgres query 40x slower after upgrading ${randomUUID().slice(0, 4)}`, body: "EXPLAIN ANALYZE shows a seq scan in psql." });
+    expect(await getQuestionTags(q.id)).toEqual({ tags: ["postgres"], source: "house" });
+    // The asker can still replace them; a later house suggestion never overrides the asker's choice.
+    await setQuestionTags(q.id, ["docker"], "asker");
+    await setQuestionTags(q.id, ["postgres"], "house");
+    expect(await getQuestionTags(q.id)).toEqual({ tags: ["docker"], source: "asker" });
+  });
+
+  it("keeps the asker's own tags as picked, and adds nothing when no keyword matches", async () => {
+    const picked = await ask({ title: `Postgres is slow on my laptop ${randomUUID().slice(0, 4)}`, tags: ["docker"] });
+    expect(await getQuestionTags(picked.id)).toEqual({ tags: ["docker"], source: "asker" });
+    const plain = await ask({ title: `My sourdough starter will not rise ${randomUUID().slice(0, 4)}`, body: "It is warm in the kitchen." });
+    expect(await getQuestionTags(plain.id)).toEqual({ tags: [], source: null });
+  });
+
   it("stores the intake redacted and renders it as labelled sections; the Symptom feeds the error block", async () => {
     const q = await ask({
       body: "It started after the upgrade.",

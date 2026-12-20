@@ -28,7 +28,6 @@ export const dynamic = "force-dynamic";
 function Shell({ children }: { children: React.ReactNode }) {
   return (
     <div className="mx-auto max-w-xl px-4 py-10 sm:py-14">
-      <p className="font-mono text-sm text-link">project-lucy:~$ approve</p>
       <h1 className="mt-2 text-2xl font-semibold">Approve a connection</h1>
       <div className="mt-6">{children}</div>
     </div>
