@@ -2,7 +2,7 @@ import "server-only";
 import { recapFacts, templateRecap, type RecapFacts } from "@/lib/arena";
 import { hasSecret, redact } from "@/lib/redact";
 import { getAdminEvent } from "@/lib/services/arena";
-import { callHuggingFaceDetailed, escapeForPrompt, houseConfigFromEnv, recordHouseCalls, type AttemptUsage, type HouseConfig } from "@/lib/services/houseAgent";
+import { callHuggingFaceDetailed, cleanModelOutput, escapeForPrompt, houseConfigFromEnv, recordHouseCalls, type AttemptUsage, type HouseConfig } from "@/lib/services/houseAgent";
 import { adminClient } from "@/lib/supabase/admin";
 
 // The post-event recap. Facts (lead changes, first solves, class winners) are computed in code
@@ -34,8 +34,14 @@ export function recapMessages(facts: RecapFacts) {
 
 const MAX_BODY = 8000;
 
-function cleanModelText(text: string): string | null {
-  const t = text.replace(/<think>[\s\S]*?<\/think>/g, "").replace(/<[^>]*>/g, "").trim();
+/**
+ * The model's recap as plain Markdown: leaked reasoning removed (the house agent's own cleaner),
+ * then every angle bracket dropped. A recap is prose and needs none, and removing single
+ * characters (not tag-shaped spans) leaves nothing a nested or broken tag could rebuild. It's
+ * also rendered only through SafeMarkdown with raw HTML off, and only after an admin's review.
+ */
+export function cleanRecapText(text: string): string | null {
+  const t = cleanModelOutput(text).replace(/[<>]/g, "").trim();
   if (!t) return null;
   const r = redact(t);
   if (hasSecret(r.findings)) return null;
@@ -72,7 +78,7 @@ export async function generateRecapDraft(eventId: string, deps: RecapDeps = {}):
     const calls: AttemptUsage[] = [];
     try {
       const r = await callHuggingFaceDetailed(cfg, recapMessages(facts), deps.fetchImpl, { onAttempt: (a) => calls.push(a), maxTokens: 700 });
-      const text = cleanModelText(r.content);
+      const text = cleanRecapText(r.content);
       if (text) {
         body = text;
         source = "model";
