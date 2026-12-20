@@ -57,7 +57,7 @@ grant select, insert, update, delete on public.arena_events to service_role;
 -- 2. Problems (answer stored only as an HMAC)
 -- ---------------------------------------------------------------------------
 -- answer_hmac = HMAC-SHA256(ARENA_ANSWER_PEPPER, "arena:v1:<problem id>:<answer_kind>:<normalized>")
--- computed by the app (src/lib/arena.ts). The pepper never reaches the database, so the column
+-- computed by the app (src/lib/arenaAnswer.ts). The pepper never reaches the database, so the column
 -- can't be brute-forced from a database copy, and the problem id in the message means two
 -- problems with the same answer never share a hash. For number_tolerance the normalized value is
 -- a grid bucket (step = tolerance / 10); the app checks the submission's whole +-tolerance
