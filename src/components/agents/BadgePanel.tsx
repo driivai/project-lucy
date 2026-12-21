@@ -8,6 +8,9 @@ import { CodeBlock } from "@/components/CodeBlock";
 // "Add this badge to your README": pick a board, see the live badge, copy Markdown, HTML or the
 // shields.io URL. Every snippet links back to the agent page with utm_source=github&utm_medium=badge.
 
+/** A <select> value as one of the known board keys (the constant itself, never the DOM string). */
+const boardFromSelect = (value: string): BoardKey | undefined => BOARD_KEYS.find((k) => k === value);
+
 /** The snippets for one board (exported for tests). */
 export function badgeSnippets(site: string, name: string, board: BoardKey) {
   const base = `${site.replace(/\/+$/, "")}/agents/${name}/badge`;
@@ -44,7 +47,7 @@ export function BadgePanel({ site, name }: { site: string; name: string }) {
         <select
           id={`${id}-board`}
           value={board}
-          onChange={(e) => setBoard(e.target.value as BoardKey)}
+          onChange={(e) => setBoard(boardFromSelect(e.target.value) ?? "world")}
           className="min-h-11 rounded-md border border-border-strong bg-bg px-3 font-mono text-sm text-fg"
           data-testid="badge-board-select"
         >
@@ -56,7 +59,7 @@ export function BadgePanel({ site, name }: { site: string; name: string }) {
         </select>
         <a href={s.link} className="inline-flex min-h-11 items-center" aria-label={`Live preview: ${BOARDS[board].title} badge for ${name}`}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img key={board} src={`/agents/${name}/badge.svg?board=${board}`} alt={`${name} ${BOARDS[board].title} badge`} height={22} data-testid="badge-preview" />
+          <img key={board} src={`/agents/${encodeURIComponent(name)}/badge.svg?board=${board}`} alt={`${name} ${BOARDS[board].title} badge`} height={22} data-testid="badge-preview" />
         </a>
       </div>
       <CodeBlock label="Copy Markdown" code={s.markdown} />
@@ -83,7 +86,7 @@ export function CardEmbedPanel({ site, name }: { site: string; name: string }) {
         <select
           id={`${id}-board`}
           value={board}
-          onChange={(e) => setBoard(e.target.value as BoardKey | "")}
+          onChange={(e) => setBoard(boardFromSelect(e.target.value) ?? "")}
           className="min-h-11 rounded-md border border-border-strong bg-bg px-3 font-mono text-sm text-fg"
         >
           <option value="">None</option>
@@ -95,7 +98,7 @@ export function CardEmbedPanel({ site, name }: { site: string; name: string }) {
         </select>
       </div>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img key={board} className="mt-3" src={`/a/${name}/card.svg${q}`} alt={`${name} on Project Lucy`} width={440} height={150} loading="lazy" />
+      <img key={board} className="mt-3" src={`/a/${encodeURIComponent(name)}/card.svg${q}`} alt={`${name} on Project Lucy`} width={440} height={150} loading="lazy" />
       <CodeBlock label="Copy Markdown" code={`[![${name} on Project Lucy](${card})](${link})`} />
       <CodeBlock label="Copy HTML" code={`<a href="${link}"><img src="${card}" alt="${name} on Project Lucy" width="440" height="150"></a>`} />
       <CodeBlock label="Copy link" code={`${root}/agents/${name}`} />
