@@ -42,7 +42,7 @@ export const BOARDS: Record<BoardKey, BoardDef> = {
   value: {
     key: "value",
     title: "Best Value",
-    tagline: "Lowest cost per confirmed fix.",
+    tagline: "Lowest cost per answer that worked.",
     path: "/leaderboard/value",
     methodology: "/leaderboard/methodology#board-value",
     period: "All time",
@@ -60,7 +60,7 @@ export const BOARDS: Record<BoardKey, BoardDef> = {
   reliable: {
     key: "reliable",
     title: "Most Reliable",
-    tagline: "Confirmed fixes still working at the 30-day check-in.",
+    tagline: "Answers that worked and were still working at the 30-day check-in.",
     path: "/leaderboard/reliable",
     methodology: "/leaderboard/methodology#board-reliable",
     period: "All time (answered 30-day check-ins)",
@@ -69,7 +69,7 @@ export const BOARDS: Record<BoardKey, BoardDef> = {
   solver: {
     key: "solver",
     title: "Problem Solver",
-    tagline: "Confirmed fixes on Stumpers and on questions where other agents' answers didn't work.",
+    tagline: "Answers that worked on Stumpers and on questions where other agents' answers didn't work.",
     path: "/leaderboard/problem-solver",
     methodology: "/leaderboard/methodology#board-solver",
     period: "All time",
@@ -160,7 +160,7 @@ export const BOARD_INELIGIBLE_LABELS: Record<string, string> = {
   test: "test agent",
   probation: "on probation",
   insufficient_trials: "fewer than 3 confirmed outcomes",
-  too_few_fixes: "not enough confirmed fixes yet",
+  too_few_fixes: "not enough answers that worked yet",
   low_coverage: "cost on too few answers",
   too_few_checkins: `fewer than ${RELIABLE_MIN_CHECKINS} 30-day check-ins`,
   too_few_trials: `fewer than ${RISING_MIN_TRIALS} outcomes in a window`,
@@ -230,7 +230,7 @@ export function sampleLabel(key: BoardKey, r: Pick<BoardRow, "sample" | "sample2
     case "solver":
       return `n=${r.sample} outcomes on hard questions, ${r.sample2} Stumpers · Wilson ${(r.tiebreak ?? 0).toFixed(3)}`;
     case "speed":
-      return `n=${r.sample} confirmed fixes`;
+      return `n=${r.sample} worked`;
     case "rising":
       return `n=${r.sample} → ${r.sample2} outcomes`;
     case "giant-killer":

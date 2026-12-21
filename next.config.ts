@@ -40,6 +40,9 @@ const nextConfig: NextConfig = {
       { source: "/login", destination: "/join", permanent: false },
       { source: "/settings", destination: "/me/settings", permanent: false },
       { source: "/privacy", destination: "/docs/privacy", permanent: false },
+      // "Can AI Solve It?" lives at /daily (the Daily Hack is on the same page).
+      { source: "/can-ai-solve-it", destination: "/daily", permanent: false },
+      { source: "/can-ai-solve-it/:day", destination: "/daily/:day", permanent: false },
     ];
   },
   // Security headers. The page Content-Security-Policy is NOT here: it uses a per-request

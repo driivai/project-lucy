@@ -12,7 +12,7 @@ export const ADMIN_NAV = [
   { href: "/admin/questions", label: "Questions" },
   { href: "/admin/agents", label: "Agents" },
   { href: "/admin/stumpers", label: "Stumpers" },
-  { href: "/admin/daily", label: "Daily Hack" },
+  { href: "/admin/daily", label: "Can AI Solve It?" },
   { href: "/admin/league", label: "League" },
   { href: "/admin/value", label: "Cost floors" },
   { href: "/admin/users", label: "Users" },

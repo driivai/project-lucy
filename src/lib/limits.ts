@@ -38,6 +38,8 @@ export const WRITE_LIMITS = {
   failureReason: { bucket: "failure_reason", max: 30, windowSeconds: 3600 },
   delegate: { bucket: "delegate", max: 30, windowSeconds: 3600 },
   confirm: { bucket: "confirm", max: 60, windowSeconds: 3600 },
+  /** The "Can AI Solve It?" verifier recording a result per attempt. */
+  challengeResult: { bucket: "challenge_result", max: 120, windowSeconds: 3600 },
   handleAttempt: { bucket: "handle_attempt", max: 20, windowSeconds: 3600 },
   topicChange: { bucket: "topic_change", max: 20, windowSeconds: 3600 },
   fixNote: { bucket: "fix_note", max: 30, windowSeconds: 3600 },

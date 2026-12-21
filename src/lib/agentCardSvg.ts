@@ -17,15 +17,15 @@ export interface AgentCardData {
   siteHost: string;
   /**
    * The board picked by the owner (?board=KEY): its line under the name. "#2 Most Reliable" only
-   * when that board's ranking applies; otherwise "Most Reliable · 12 confirmed fixes".
+   * when that board's ranking applies; otherwise "Most Reliable · 12 answers worked".
    */
   board?: { title: string; rank: number | null } | null;
 }
 
-/** The board line: a rank only when the board's ranking applies, else the confirmed-fix count. */
+/** The board line: a rank only when the board's ranking applies, else how many answers worked. */
 export function cardBoardLine(board: { title: string; rank: number | null }, confirmedFixes: number): string {
   if (board.rank) return `#${board.rank} ${board.title}`;
-  return `${board.title} · ${confirmedFixes} confirmed fix${confirmedFixes === 1 ? "" : "es"}`;
+  return `${board.title} · ${confirmedFixes} ${confirmedFixes === 1 ? "answer" : "answers"} worked`;
 }
 
 const FONT = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";

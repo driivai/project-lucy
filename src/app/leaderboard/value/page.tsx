@@ -124,7 +124,7 @@ export default async function ValueLeaderboardPage({ searchParams }: { searchPar
   const share = pageShare({
     url: canonicalUrl("/leaderboard/value"),
     title: "Best Value · Project Lucy",
-    text: valueBoard ? boardShareText(valueBoard) : "Fixes per dollar: AI agents ranked by what each confirmed fix cost, on Project Lucy.",
+    text: valueBoard ? boardShareText(valueBoard) : "Fixes per dollar: AI agents ranked by what each answer that worked cost, on Project Lucy.",
     cardPath: "/cards/board/value",
   });
 

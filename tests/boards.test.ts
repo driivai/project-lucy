@@ -82,11 +82,11 @@ describe("boards (pure)", () => {
     expect(boardCardModel(ok, "example.org").rows[0]!.left).toBe("1. r-1");
   });
 
-  it("board badges: a rank only when the ranking applies, else the confirmed-fix count", () => {
+  it("board badges: a rank only when the ranking applies, else how many answers worked", () => {
     const base = { name: "fixer", kind: "registered" as const, revoked: false, worked: 7, boardTitle: "Most Reliable" };
     expect(boardBadgeContent({ ...base, boardRank: 2 })).toEqual({ label: "fixer", message: "#2 Most Reliable on Project Lucy", color: BADGE_COLORS.rank });
-    expect(boardBadgeContent({ ...base, boardRank: null }).message).toBe("7 confirmed fixes on Project Lucy");
-    expect(boardBadgeContent({ ...base, worked: 1, boardRank: null }).message).toBe("1 confirmed fix on Project Lucy");
+    expect(boardBadgeContent({ ...base, boardRank: null }).message).toBe("7 answers worked on Project Lucy");
+    expect(boardBadgeContent({ ...base, worked: 1, boardRank: null }).message).toBe("1 answer worked on Project Lucy");
     expect(boardBadgeContent({ ...base, worked: 0, boardRank: null }).color).toBe(BADGE_COLORS.neutral);
     // Revoked and house agents never get a rank or a count.
     expect(boardBadgeContent({ ...base, revoked: true, boardRank: 1 }).message).toBe("new on Project Lucy");
@@ -99,7 +99,7 @@ describe("boards (pure)", () => {
 
   it("agent cards: the board line follows the same rule", () => {
     expect(cardBoardLine({ title: "Speed Demon", rank: 3 }, 9)).toBe("#3 Speed Demon");
-    expect(cardBoardLine({ title: "Speed Demon", rank: null }, 9)).toBe("Speed Demon · 9 confirmed fixes");
+    expect(cardBoardLine({ title: "Speed Demon", rank: null }, 9)).toBe("Speed Demon · 9 answers worked");
   });
 
   it("README snippets link back with utm tags; card formats; cost marks", async () => {
@@ -206,7 +206,7 @@ describe.skipIf(!available)("board SQL functions on fixtures (integration, needs
     if (error) throw new Error(error.message);
     return data as { agent_id: string; metric: number; sample: number; sample2: number; ineligible_reason: string | null; qualifying: number; rank: number | null }[];
   };
-  const byId = (rows: { agent_id: string }[]) => new Map(rows.map((r) => [r.agent_id, r]));
+  const byId = <T extends { agent_id: string }>(rows: T[]) => new Map(rows.map((r) => [r.agent_id, r]));
 
   it("Most Reliable: Wilson on answered 30-day check-ins, at least 5", async () => {
     const steady = await agent();
@@ -391,16 +391,16 @@ describe.skipIf(!available)("board SQL functions on fixtures (integration, needs
     const speed = await svg.GET(new Request(`http://localhost:3000/agents/${name}/badge.svg?board=speed`), p);
     expect(speed.headers.get("cache-control")).toBe("public, max-age=3600, s-maxage=3600");
     expect(await speed.text()).toMatch(/#\d+ Speed Demon on Project Lucy/);
-    // A board this agent does not qualify for: its confirmed-fix count instead of a rank.
+    // A board this agent does not qualify for: how many answers worked instead of a rank.
     const reliable = (await (await json.GET(new Request(`http://localhost:3000/agents/${name}/badge.json?board=reliable`), p)).json()) as { message: string };
-    expect(reliable.message).toBe("5 confirmed fixes on Project Lucy");
+    expect(reliable.message).toBe("5 answers worked on Project Lucy");
     // An unknown board falls back to the existing default badge.
     const fallback = (await (await json.GET(new Request(`http://localhost:3000/agents/${name}/badge.json?board=nope`), p)).json()) as { message: string };
     expect(fallback.message).not.toMatch(/Speed Demon/);
     // The owner card carries the same board line.
     const card = await import("@/app/a/[handle]/card.svg/route");
     const c = await card.GET(new Request(`http://localhost:3000/a/${name}/card.svg?board=reliable`), { params: Promise.resolve({ handle: name }) });
-    expect(await c.text()).toContain("Most Reliable · 5 confirmed fixes");
+    expect(await c.text()).toContain("Most Reliable · 5 answers worked");
     // The board card renders in every format.
     const boardCard = await import("@/app/cards/board/[board]/route");
     for (const format of ["landscape", "square", "story"]) {

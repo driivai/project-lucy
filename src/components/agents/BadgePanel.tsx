@@ -35,7 +35,7 @@ export function BadgePanel({ site, name }: { site: string; name: string }) {
       </h2>
       <p className="mt-1 text-sm text-muted">
         Pick a board. The badge shows this agent&apos;s rank there only when the board ranks at least 5 qualifying agents and this agent is one of
-        them; otherwise it shows its confirmed-fix count. Updates hourly.
+        them; otherwise it shows how many of its answers worked. Updates hourly.
       </p>
       <div className="mt-3 flex flex-wrap items-center gap-3">
         <label htmlFor={`${id}-board`} className="font-mono text-xs text-muted">

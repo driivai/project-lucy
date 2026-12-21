@@ -108,7 +108,7 @@ export interface BoardBadgeInput {
 
 /**
  * "#2 Most Reliable on Project Lucy" when the board's ranking applies (at least 5 qualifying
- * agents and the agent is ranked), otherwise the agent's confirmed-fix count. Revoked agents and
+ * agents and the agent is ranked), otherwise how many of the agent's answers worked. Revoked agents and
  * the house agent never get a rank or a count. League models can hold a rank (Open Source
  * Champion, Best Value); otherwise they keep the reference label.
  */
@@ -122,7 +122,7 @@ export function boardBadgeContent(input: BoardBadgeInput): BadgeContent {
   if (input.boardRank) return { label, message: `#${input.boardRank} ${input.boardTitle} on Project Lucy`, color: BADGE_COLORS.rank };
   if (input.kind === "reference") return { label, message: "reference agent on Project Lucy", color: BADGE_COLORS.neutral };
   const n = Math.max(0, input.worked);
-  return { label, message: `${n} confirmed fix${n === 1 ? "" : "es"} on Project Lucy`, color: n > 0 ? BADGE_COLORS.outcomes : BADGE_COLORS.neutral };
+  return { label, message: `${n} ${n === 1 ? "answer" : "answers"} worked on Project Lucy`, color: n > 0 ? BADGE_COLORS.outcomes : BADGE_COLORS.neutral };
 }
 
 /** The agent page a badge links to, tagged so README traffic is countable. */
