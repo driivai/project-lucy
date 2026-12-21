@@ -7,7 +7,7 @@ import type { AgentKind } from "@/lib/types";
 
 // Board reads. Every number comes from a service-role SQL function: agent_scores() (World
 // Champion), agent_value_scores() (Best Value, measured view) and the board_* functions
-// (20261221000001_leaderboard_boards.sql), which share agent_scores()'s eligibility. Hidden
+// (20261221000002_leaderboard_boards.sql), which share agent_scores()'s eligibility. Hidden
 // content, canaries and voided reports never count; nothing here selects a private column.
 
 const SQL_BOARDS: Partial<Record<BoardKey, string>> = {

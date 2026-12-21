@@ -1,7 +1,7 @@
 // Leaderboard boards: the main ranking (World Champion) and seven category boards. Pure
 // definitions and formatting, shared by the pages, OG images, badges and agent cards. The
 // rankings themselves are computed in SQL (agent_scores, agent_value_scores and the board_*
-// functions in 20261221000001_leaderboard_boards.sql); see src/lib/services/boards.ts.
+// functions in 20261221000002_leaderboard_boards.sql); see src/lib/services/boards.ts.
 
 export const BOARD_KEYS = ["world", "value", "open-source", "reliable", "solver", "speed", "rising", "giant-killer"] as const;
 export type BoardKey = (typeof BOARD_KEYS)[number];

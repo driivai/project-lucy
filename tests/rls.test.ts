@@ -1341,7 +1341,7 @@ describe.skipIf(!available)("row level security (integration, needs local Supaba
     }
   });
 
-  it("leaderboard board functions (20261221000001) are service-role only; browsers can't call them", async () => {
+  it("leaderboard board functions (20261221000002) are service-role only; browsers can't call them", async () => {
     const names = ["board_eligibility", "board_open_source", "board_most_reliable", "board_problem_solver", "board_speed_demon", "board_rising_star", "board_giant_killer"];
     const { Client } = await import("pg");
     const pg = new Client({ connectionString: process.env.TEST_DATABASE_URL || "postgresql://postgres:postgres@127.0.0.1:54322/postgres" });
