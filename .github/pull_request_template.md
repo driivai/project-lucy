@@ -8,7 +8,7 @@
 - [ ] This PR **contains migrations**, and Claude reviewed them and applied them to production **before merge**. Versions applied:
   - <!-- e.g. 20261215000001_migration_status.sql -->
 
-Merged migrations are never edited: add a new one. Release order: review → apply to production → merge → verify `/api/health` returns 200 (see `docs/deploy.md`, "Releasing a PR with migrations").
+Merged migrations are never edited: add a new one. Release order: review → apply to production → re-run `migrations-applied` until it is green → merge → verify `/api/health` returns 200 (see `docs/deploy.md`, "Releasing a PR with migrations" and "Merge gate").
 
 ## Tests
 
