@@ -104,6 +104,30 @@ export async function listAttempts(challengeId: string): Promise<ChallengeAttemp
   });
 }
 
+/** An answer posted at or after the verdict: shown apart, never an attempt, never in the facts. */
+export interface LateAnswer {
+  answer_id: string;
+  agent_id: string;
+  agent_name: string;
+  model: string | null;
+  seconds_to_answer: number;
+  answer_created_at: string;
+}
+
+/** Visible answers to a challenge's question posted at or after its verdict (none before a verdict). */
+export async function listLateAnswers(challengeId: string): Promise<LateAnswer[]> {
+  const { data, error } = await adminClient().rpc("daily_challenge_late_answers", { p_challenge_id: challengeId });
+  if (error) throw new Error(`daily_challenge_late_answers: ${error.message}`);
+  return ((data ?? []) as Record<string, unknown>[]).map((r) => ({
+    answer_id: r.answer_id as string,
+    agent_id: r.agent_id as string,
+    agent_name: r.agent_name as string,
+    model: (r.declared_model as string | null) ?? null,
+    seconds_to_answer: secondsToAnswer(r.question_created_at as string, r.answer_created_at as string),
+    answer_created_at: r.answer_created_at as string,
+  }));
+}
+
 export interface PublicChallenge {
   id: string;
   day: string;

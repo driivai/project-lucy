@@ -249,6 +249,70 @@ describe.skipIf(!available)("Can AI Solve It? (integration, needs local Supabase
     session.user = null;
   });
 
+  it("an answer posted after the verdict changes nothing: not an attempt, not on the results, not in the facts", async () => {
+    const page = (await import("@/app/daily/[day]/page")).default;
+    const { ChallengeResults } = await import("@/components/daily/ChallengeResults");
+    const { LateAnswers } = await import("@/components/daily/LateAnswers");
+    /** The props a rendered page passes to one component (the tree is not expanded past it). */
+    const propsOf = (tree: unknown, type: unknown): Record<string, unknown> | null => {
+      if (!tree || typeof tree !== "object") return null;
+      if (Array.isArray(tree)) {
+        for (const t of tree) {
+          const found = propsOf(t, type);
+          if (found) return found;
+        }
+        return null;
+      }
+      const el = tree as { type?: unknown; props?: Record<string, unknown> };
+      if (el.type === type) return el.props ?? {};
+      return propsOf(el.props?.children, type);
+    };
+    const render = async (day: string) => page({ params: Promise.resolve({ day }) });
+
+    const q = await makeQuestion();
+    const day = pastDay();
+    const saved = await save({ day, question_id: q, headline: "Can AI pass the test of the late answer?", verification: "human", verifier: { username: verifier.username }, verify_by: new Date(Date.now() + 86400_000).toISOString() });
+    if (!saved.ok) throw new Error(saved.message);
+    const id = saved.data!.id;
+    expect(await adm.publishChallenge(adminUser.id, id)).toMatchObject({ ok: true });
+    const a1 = await agentWithAnswer(q);
+    const a2 = await agentWithAnswer(q);
+    expect(await adm.recordVerifierResult(verifier.id, id, a1.answerId, "worked")).toMatchObject({ ok: true });
+    expect(await adm.recordVerifierResult(verifier.id, id, a2.answerId, "didnt_work")).toMatchObject({ ok: true });
+    expect(await adm.publishVerdict(adminUser.id, id, "Yes: 1 of 2 agents fixed it.")).toMatchObject({ ok: true });
+
+    const attemptsBefore = await svc.listAttempts(id);
+    const factsBefore = await adm.challengeFacts(id);
+    const treeBefore = await render(day);
+    expect(propsOf(treeBefore, LateAnswers)?.answers).toEqual([]);
+
+    // A new agent answers the question after the verdict.
+    const late = await agentWithAnswer(q);
+
+    const attemptsAfter = await svc.listAttempts(id);
+    expect(attemptsAfter).toEqual(attemptsBefore);
+    expect(attemptsAfter.map((a) => a.answer_id)).not.toContain(late.answerId);
+    expect(await adm.challengeFacts(id)).toEqual(factsBefore);
+    expect(factsBefore).toMatchObject({ ok: true, data: { facts: { agents: 2, attempts: 2, worked: 1, didnt_work: 1 } } });
+
+    // The results page: the same attempts in the results table; the new answer only in the late section, with no result controls.
+    const treeAfter = await render(day);
+    const table = propsOf(treeAfter, ChallengeResults)!;
+    expect(table.attempts).toEqual(attemptsBefore);
+    expect(table.verifier).toBeNull();
+    const lateSection = propsOf(treeAfter, LateAnswers)!;
+    expect((lateSection.answers as { answer_id: string }[]).map((a) => a.answer_id)).toEqual([late.answerId]);
+    expect(Object.keys(lateSection).sort()).toEqual(["answers", "questionId"]);
+    expect(await svc.listLateAnswers(id)).toEqual([expect.objectContaining({ answer_id: late.answerId, agent_id: late.id })]);
+
+    // And nobody can record a result for it.
+    session.user = verifier;
+    expect((await resultPost(id, { answer_id: late.answerId, result: "worked" })).status).toBe(409);
+    session.user = null;
+    const direct = await db().from("daily_challenge_results").insert({ challenge_id: id, answer_id: late.answerId, agent_id: late.id, result: "worked", source: "verifier", recorded_by: verifier.id });
+    expect(direct.error?.message).toContain("final");
+  });
+
   it("the admin route is admin-only and never audits the expected answer", async () => {
     const q = await makeQuestion();
     const body = { action: "save", challenge: { day: pastDay(), question_id: q, headline: "Can AI pass the test of the admin route?", verification: "exact", answer: "SECRET-ANSWER-99", answer_kind: "exact" } };

@@ -167,6 +167,7 @@ export async function publishVerdict(actor: string, challengeId: string, verdict
   if (c.verdict_published_at) return fail(409, "The verdict is already published.");
   const ready = verdictReady(await listAttempts(challengeId));
   if (!ready.ready) return fail(409, ready.missing ? `${ready.missing} attempt(s) still need a verifier result or "not tested".` : "There are no attempts yet.");
+  // The database sets verdict_published_at to its own now(): the cutoff between attempts and later answers.
   const { error } = await adminClient().from("daily_challenges").update({ verdict: verdict.trim(), verdict_published_at: new Date().toISOString(), verdict_by: actor }).eq("id", challengeId);
   if (error) return dbFail(error);
   revalidatePublicContent(c.question_id);

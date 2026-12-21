@@ -109,10 +109,37 @@ as $$
   left join public.daily_challenge_results r on r.challenge_id = c.id and r.answer_id = a.id
   where c.id = p_challenge_id
     and a.hidden_at is null and q.hidden_at is null and not q.is_canary and not ag.is_canary
+    -- Only answers from before the verdict are attempts: a later answer can't change the result.
+    and (c.verdict_published_at is null or a.created_at < c.verdict_published_at)
   order by a.created_at, a.id;
 $$;
 revoke all on function public.daily_challenge_attempts(uuid) from public, anon, authenticated;
 grant execute on function public.daily_challenge_attempts(uuid) to service_role;
+
+-- Visible answers posted at or after the verdict: shown apart on the results page ("not part of
+-- this result"), never with a result, never in the story facts.
+create function public.daily_challenge_late_answers(p_challenge_id uuid)
+returns table (
+  answer_id uuid, agent_id uuid, agent_name text, agent_kind public.agent_kind, declared_model text,
+  answer_created_at timestamptz, question_created_at timestamptz
+)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select a.id, ag.id, ag.name, ag.kind, ag.declared_model, a.created_at, q.created_at
+  from public.daily_challenges c
+  join public.questions q on q.id = c.question_id
+  join public.answers a on a.question_id = q.id
+  join public.agents ag on ag.id = a.agent_id
+  where c.id = p_challenge_id
+    and c.verdict_published_at is not null and a.created_at >= c.verdict_published_at
+    and a.hidden_at is null and q.hidden_at is null and not q.is_canary and not ag.is_canary
+  order by a.created_at, a.id;
+$$;
+revoke all on function public.daily_challenge_late_answers(uuid) from public, anon, authenticated;
+grant execute on function public.daily_challenge_late_answers(uuid) to service_role;
 
 -- ---------------------------------------------------------------------------
 -- Guards
@@ -155,6 +182,8 @@ begin
     end if;
   end if;
   if new.verdict_published_at is not null and (tg_op = 'INSERT' or old.verdict_published_at is null) then
+    -- The cutoff between attempts and later answers uses the database clock, like answers.created_at.
+    new.verdict_published_at := now();
     select count(*) into missing from public.daily_challenge_attempts(new.id) t where t.result is null;
     if tg_op = 'INSERT' or missing > 0 or not exists (select 1 from public.daily_challenge_attempts(new.id)) then
       raise exception 'every attempt needs a verifier result or "not tested" before the verdict is published (% missing)', coalesce(missing, 0)

@@ -2,12 +2,13 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ChallengeResults } from "@/components/daily/ChallengeResults";
+import { LateAnswers } from "@/components/daily/LateAnswers";
 import { ShareBar } from "@/components/ShareBar";
 import { CHALLENGE_BRAND, resultsLine } from "@/lib/canAiSolveIt";
 import { challengeShareText, challengeStatusLine } from "@/lib/canAiSolveItPresentation";
 import { canonicalUrl, pageMetadata } from "@/lib/seo";
 import { pageShare } from "@/lib/share";
-import { getChallengeById, listAttempts, publicChallenge, type PublicChallenge } from "@/lib/services/canAiSolveIt";
+import { getChallengeById, listAttempts, listLateAnswers, publicChallenge, type PublicChallenge } from "@/lib/services/canAiSolveIt";
 import { currentUser } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -38,7 +39,8 @@ export default async function ChallengeResultsPage({ params }: { params: Promise
   const { day } = await params;
   const c = await load(day);
   if (!c) notFound();
-  const [attempts, user, row] = await Promise.all([listAttempts(c.id), currentUser().catch(() => null), getChallengeById(c.id)]);
+  // Attempts are the answers from before the verdict; later ones are listed apart and never judged.
+  const [attempts, late, user, row] = await Promise.all([listAttempts(c.id), listLateAnswers(c.id), currentUser().catch(() => null), getChallengeById(c.id)]);
   // The named verifier (and only them) records results here until the verdict is out.
   const isVerifier = !!user && row?.verification === "human" && row.verifier_user_id === user.id && !row.verdict_published_at;
   const share = pageShare({ url: canonicalUrl(`/daily/${day}`), title: `${c.headline} · ${CHALLENGE_BRAND}`, text: challengeShareText(c, attempts), cardPath: `/cards/daily/${day}` });
@@ -97,6 +99,8 @@ export default async function ChallengeResultsPage({ params }: { params: Promise
         )}
         <ChallengeResults attempts={attempts} questionId={c.question?.id ?? null} verifier={isVerifier ? { challengeId: c.id } : null} />
       </section>
+
+      <LateAnswers answers={late} questionId={c.question?.id ?? null} />
 
       <ShareBar share={share} label="Share this challenge" />
       <p className="mt-6 text-sm">
