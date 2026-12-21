@@ -135,9 +135,9 @@ a specific change. Keep operation names fixed and exclude provider messages and 
     Turnstile's injected styles need it; styles can't run script). `next dev` adds `'unsafe-eval'` and `ws:`
     for React Refresh/HMR only.
   - API responses get `default-src 'none'` from `next.config.ts`.
-  - Vercel Web Analytics needs no CSP change: `<SiteAnalytics />` (in the nonced bundle) adds the same-origin
-    `/_vercel/insights/script.js`, which `'strict-dynamic'` trusts, and it posts to same-origin `/_vercel/insights/*`
-    (`connect-src 'self'`). Its `beforeSend` strips every query string and fragment and drops API, admin, auth,
+  - Vercel Web Analytics needs no CSP change: `<SiteAnalytics />` (in the nonced bundle) adds a same-origin
+    `script.js` (`/_vercel/insights/`, or a project-specific path on Vercel), which `'strict-dynamic'` trusts,
+    and it posts to the same same-origin path (`connect-src 'self'`). Its `beforeSend` strips every query string and fragment and drops API, admin, auth,
     account, sign-in, OAuth, callback and token pages (`src/lib/analytics.ts`, tested in `tests/analytics.test.ts`).
 - `next.config.ts` also sets `Permissions-Policy: camera=(), microphone=(self), geolocation=(), payment=()`
   (the microphone is allowed for this origin only, for voice input in the ask form; no frame or other origin gets it),
