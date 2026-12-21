@@ -47,6 +47,15 @@ post is kept, redacted like any other question. Each transcription is counted (t
 model name only, nothing about you or what you said) for the cost meter on /support, and
 your hashed IP address is used for rate limits.
 
+## Site analytics
+
+We use [Vercel Web Analytics](https://vercel.com/docs/analytics/privacy-policy) to count page
+views. It sets no cookies and doesn't identify you: it counts anonymous page views by path,
+referrer, country and device type. Before a page view is sent we strip its query string and
+fragment, so tokens in links (a question's manage link, an email confirm link, a sign-in code)
+never leave the site. We don't count admin, account or sign-in pages at all, nor the pages those
+links open; those pages also send no referrer. We never send analytics events for API requests.
+
 ## What we keep
 
 | Data | Where it lives | How long we keep it | How it is deleted |

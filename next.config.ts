@@ -1,5 +1,6 @@
 import type { NextConfig } from "next";
 import { API_CSP } from "./src/lib/csp";
+import { TOKEN_PAGE_SOURCES } from "./src/lib/analytics";
 
 const nextConfig: NextConfig = {
   // Don't advertise the framework in an X-Powered-By header.
@@ -59,6 +60,10 @@ const nextConfig: NextConfig = {
             : []),
         ],
       },
+      // Pages whose URL carries a credential (manage, confirm, device-code links): no referrer at
+      // all, so a page loaded from one never sees the token (and analytics never reports it).
+      // Listed after the site-wide rule, so this Referrer-Policy wins on these paths.
+      ...TOKEN_PAGE_SOURCES.map((source) => ({ source, headers: [{ key: "Referrer-Policy", value: "no-referrer" }] })),
       {
         // JSON/API responses never render anything: lock them down completely.
         source: "/api/:path*",

@@ -11,6 +11,7 @@ import { getSiteSettings, PAUSED_MESSAGES } from "@/lib/services/siteSettings";
 import { CheckinNudge } from "@/components/durability/CheckinNudge";
 import { CaseNudge } from "@/components/stumpers/CaseNudge";
 import { StaleDeploymentRecovery } from "@/components/StaleDeploymentRecovery";
+import { SiteAnalytics } from "@/components/SiteAnalytics";
 
 export const metadata: Metadata = {
   metadataBase: new URL(publicEnv.siteUrl),
@@ -48,6 +49,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
           {children}
         </main>
         <SiteFooter />
+        <SiteAnalytics />
       </body>
     </html>
   );
