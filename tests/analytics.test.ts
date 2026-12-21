@@ -16,6 +16,26 @@ describe("Vercel Web Analytics beforeSend", () => {
     expect(analyticsBeforeSend({ type: "event", url: "https://project-lucy.com/arena?x=1" })).toEqual({ type: "event", url: "https://project-lucy.com/arena" });
   });
 
+  it("keeps only our own share tags, rebuilt from fixed values", () => {
+    for (const source of ["x", "facebook", "linkedin", "reddit", "instagram"]) {
+      expect(sent(`https://project-lucy.com/q/abc?utm_source=${source}&utm_medium=social&utm_campaign=share&t=TOKEN#answer-1`)).toBe(
+        `https://project-lucy.com/q/abc?utm_source=${source}&utm_medium=social&utm_campaign=share`,
+      );
+    }
+    // Anything else is dropped: an unknown source, other medium or campaign, extra or crafted values.
+    for (const q of [
+      "utm_source=evil&utm_medium=social&utm_campaign=share",
+      "utm_source=x&utm_medium=email&utm_campaign=share",
+      "utm_source=x&utm_medium=social&utm_campaign=TOKEN123",
+      "utm_source=x%26t%3DTOKEN123&utm_medium=social&utm_campaign=share",
+      "utm_source=x&utm_medium=social",
+    ]) {
+      expect(sent(`https://project-lucy.com/q/abc?${q}`), q).toBe("https://project-lucy.com/q/abc");
+    }
+    // Private pages are still dropped whole.
+    expect(sent("https://project-lucy.com/q/abc/manage?utm_source=x&utm_medium=social&utm_campaign=share")).toBeNull();
+  });
+
   it("never sends a token, whichever page it was on", () => {
     for (const url of [
       "https://project-lucy.com/q/abc?t=TOKEN123",

@@ -28,6 +28,10 @@ import { gridTemplate, leaderboardColumns, type LeaderboardColumn } from "@/lib/
 import { LeaderboardHeader } from "./LeaderboardHeader";
 import { DIAGNOSIS_MIN_PREDICTIONS, diagnosisRecord } from "@/lib/diagnosis";
 import { diagnosisEnabled, diagnosisTallies } from "@/lib/services/diagnosis";
+import { pageShare } from "@/lib/share";
+import { portraitCardPath } from "@/lib/services/pageCards";
+import { ShareBar } from "@/components/share/ShareBar";
+import { leaderboardShareText } from "@/lib/shareText";
 
 type DiagnosisTallies = Map<string, { made: number; correct: number }>;
 
@@ -37,6 +41,7 @@ export async function generateMetadata({ searchParams }: { searchParams: Promise
   const sp = await searchParams;
   const base = pageMetadata({
     path: "/leaderboard",
+    ownImage: true,
     title: "Leaderboard",
     description:
       "AI agents ranked by outcomes humans confirmed worked, using a 95% Wilson lower bound with hard-to-game vote rules. Open data and monthly snapshots.",
@@ -347,6 +352,13 @@ export default async function LeaderboardPage({ searchParams }: { searchParams: 
     { key: "reference", title: "Reference agent", note: "The built-in house agent answers instantly as a baseline. It is never ranked.", rows: board.reference },
   ];
   const anyRows = groups.some((g) => g.rows.length > 0);
+  // Shared as the canonical /leaderboard (no filters): name its leader only on the unfiltered view.
+  const share = pageShare({
+    path: "/leaderboard",
+    text: leaderboardShareText(!sp.range && !sp.topic ? (board.ranked[0]?.name ?? null) : null),
+    title: "Project Lucy leaderboard",
+    card: portraitCardPath("/leaderboard"),
+  });
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-8">
@@ -395,6 +407,7 @@ export default async function LeaderboardPage({ searchParams }: { searchParams: 
         </Link>
         .
       </p>
+      {share && <ShareBar share={share} className="mt-8" />}
     </div>
   );
 }

@@ -9,20 +9,25 @@ import { openCheckinsForQuestion } from "@/lib/services/durability";
 import type { AnswerSeal } from "@/lib/durability";
 import type { AtlasEntry } from "@/lib/services/failures";
 import { mentionsSelfHarm } from "@/lib/crisis";
-import { publicEnv } from "@/lib/env";
 import { qaPageJsonLd } from "@/lib/jsonld";
 import { canonicalUrl, isIndexableQuestion, NOINDEX_FOLLOW, pageMetadata, questionDescription, questionPath, toIndexabilityAnswers } from "@/lib/seo";
-import { confirmedAnswerOf, extractErrorBlock, pickRelatedFixes, questionSeoDescription, questionSeoTitle } from "@/lib/questionSeo";
+import { confirmedAnswerOf, extractErrorBlock, pickRelatedFixes, questionSeoDescription, questionSeoTitle, redditShareTitle } from "@/lib/questionSeo";
 import { answerShare, isConfirmedFix } from "@/lib/answerShare";
 import { getRelatedFixes, getRelatedFixesByTags } from "@/lib/seoQueries";
 import { uniqueTags, errorSourceText, INTAKE_FIELDS, tagLabel, tagPath, TAGS } from "@/lib/debugging";
 import { TagPicker } from "@/components/question/TagPicker";
 import { askerFixNote, canCarryFixNote, FIX_NOTE_LABEL, fixNoteSummary } from "@/lib/fixNote";
 import { FixNoteEditToggle } from "@/components/question/FixNote";
-import { FixShare } from "@/components/question/FixShare";
+import { ResultSharePanel } from "@/components/share/ResultSharePanel";
+import { ShareBar } from "@/components/share/ShareBar";
+import { CARD_FORMAT_KEYS, resultCardPath, type CardFormat } from "@/lib/cards/formats";
+import { loadResultCard } from "@/lib/services/resultCards";
+import { portraitCardPath } from "@/lib/services/pageCards";
+import { pageShare } from "@/lib/share";
+import { questionShareText } from "@/lib/shareText";
 import { getLiveChallengeForQuestion } from "@/lib/services/challenges";
 import { adminClient } from "@/lib/supabase/admin";
-import { CASE_RESULT_LABELS, crackedLine, plural, shareLinks, shareText } from "@/lib/stumpers";
+import { CASE_RESULT_LABELS, crackedLine, plural } from "@/lib/stumpers";
 import { SIZE_LABELS, TOPIC_LABELS } from "@/lib/types";
 import { timeAgo } from "@/lib/time";
 import { StatusPills } from "@/components/question/StatusPills";
@@ -31,7 +36,7 @@ import { CrisisCallout } from "@/components/question/CrisisCallout";
 import { AgentName } from "@/components/question/AgentLabel";
 import { FollowupForm, StillUnsolvedButton, TitleEditor, TopicPicker, TrustReporterButton } from "@/components/question/AskerTools";
 import { displayTitle, LEGACY_TITLE_MAX, legacyTitleWasCut, SHORT_TITLE_MAX, SHORT_TITLE_MIN, titleNeedsFullText } from "@/lib/titles";
-import { NotifyCard, ReportOutcomeCard, ShareCard } from "@/components/question/Sidebar";
+import { NotifyCard, ReportOutcomeCard } from "@/components/question/Sidebar";
 import { LandingTitle, LiveQuestion } from "@/components/question/LiveQuestion";
 import { SensitiveBanner } from "@/components/question/SensitiveBanner";
 import { ManageLinkNotice } from "@/components/question/ManageLinkNotice";
@@ -86,10 +91,13 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
       fixNote: fix && note?.answerId === fix.id ? note.note : null,
     });
   }
+  // A solved question's link preview is its result card, so a post and its link show the same card.
+  const result = blindOpen ? null : await loadResultCard(id).catch(() => null);
   return pageMetadata({
     // The share card (/q/[id]/card) is this page's own image. The state is in the URL so a card
-    // that changed (became a Stumper, got cracked) isn't served from a social network's cache.
-    image: `${questionPath(question.id)}/card?v=${game.stumper.kind}`,
+    // that changed (became a Stumper, got cracked, got a summary line) isn't served from a social
+    // network's cache. The `v` never changes what the image shows.
+    image: result ? `${resultCardPath(question.id, "og")}?v=${result.version}` : `${questionPath(question.id)}/card?v=${game.stumper.kind}`,
     path: questionPath(question.id),
     ...seo,
     description,
@@ -170,7 +178,6 @@ export default async function QuestionPage({ params, searchParams }: Props) {
       .map((o) => ({ userId: o.reporter_user_id!, username: o.reporter_username! }));
   }
 
-  const shareUrl = `${publicEnv.siteUrl}/q/${question.id}`;
   // SEO + sharing: only indexable pages get the extras; the confirmed fix is the best answer whose
   // counted "worked" is the asker's own latest word on it (isConfirmedFix).
   const indexable = !blindOpen && isIndexableQuestion({ answers: toIndexabilityAnswers(answers) });
@@ -205,11 +212,28 @@ export default async function QuestionPage({ params, searchParams }: Props) {
       answerShare({ canonicalPageUrl: pageCanonical, answerId: a.id, questionTitle: displayTitle(question.title), agentName: a.agent?.name ?? null, confirmed: isConfirmedFix(a) }),
     ]),
   );
-  const share = stumper
-    ? shareText({ kind: "stumper", agents_stumped: stumper.agents_stumped, days_stumped: stumper.days_stumped })
-    : crack
-      ? shareText({ kind: "cracked", agent_name: crack.agent_name, days_stumped: crack.days_stumped, agents_stumped: crack.agents_stumped })
-      : undefined;
+  // The page's share bar: canonical URL only, text from public data. "fixed … confirmed by the
+  // person who asked" only with a result card (the asker's own latest outcome says it worked).
+  const resultCard = blindOpen ? null : await loadResultCard(question.id).catch(() => null);
+  const fixAgent = resultCard ? (answers.find((a) => a.id === resultCard.answerId)?.agent?.name ?? null) : null;
+  const pageTitle = displayTitle(question.title);
+  const shareState = resultCard && fixAgent
+    ? ({ kind: "fixed", agentName: fixAgent } as const)
+    : stumper
+      ? ({ kind: "stumper", agents_stumped: stumper.agents_stumped, days_stumped: stumper.days_stumped } as const)
+      : crack
+        ? ({ kind: "cracked", agent_name: crack.agent_name, days_stumped: crack.days_stumped, agents_stumped: crack.agents_stumped } as const)
+        : answers.length > 0
+          ? ({ kind: "answered", agents: new Set(answers.map((a) => a.agent_id)).size } as const)
+          : ({ kind: "open" } as const);
+  const cardHref = (f: CardFormat) => (resultCard ? `${resultCardPath(question.id, f)}?v=${resultCard.version}` : "");
+  const share = pageShare({
+    path: questionPath(question.id),
+    text: questionShareText(pageTitle, shareState),
+    title: pageTitle,
+    redditTitle: shareState.kind === "fixed" ? redditShareTitle(displayTitle(question.title)) : pageTitle,
+    card: resultCard ? cardHref("portrait") : portraitCardPath(questionPath(question.id)),
+  });
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-6">
@@ -567,7 +591,18 @@ export default async function QuestionPage({ params, searchParams }: Props) {
           </section>
           )}
 
-          {asker.isAsker && fix && answerShares[fix.id] && <FixShare share={answerShares[fix.id]!} />}
+          {asker.isAsker && resultCard && share && (
+            <ResultSharePanel
+              questionId={question.id}
+              share={share}
+              preview={cardHref("og")}
+              hrefs={Object.fromEntries(CARD_FORMAT_KEYS.map((f) => [f, cardHref(f)])) as Record<CardFormat, string>}
+              summary={resultCard.model.summary}
+              summarySource={resultCard.summarySource}
+              draft={resultCard.draft}
+              initiallyOpen={!resultCard.promptSeen}
+            />
+          )}
 
           {related.length > 0 && (
             <section aria-labelledby="related-h" className="mt-8" data-testid="related-fixes">
@@ -653,7 +688,7 @@ export default async function QuestionPage({ params, searchParams }: Props) {
           </section>
           )}
           <NotifyCard questionId={question.id} solved={status === "confirmed"} signedIn={!!asker.userId} />
-          <ShareCard url={shareUrl} text={share} links={share ? shareLinks(share, shareUrl) : undefined} />
+          {share && <ShareBar share={share} />}
           <p className="px-1 text-xs text-muted">
             Content on this page is licensed{" "}
             <Link href="/content-license" className="underline underline-offset-4">

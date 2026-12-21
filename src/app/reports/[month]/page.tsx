@@ -14,6 +14,10 @@ import {
 } from "@/lib/monthlyReports";
 import { NOINDEX_NOFOLLOW, agentPath, pageMetadata, questionPath } from "@/lib/seo";
 import { getDraftMonthlyReportPreview, getPublishedMonthlyReport } from "@/lib/services/monthlyReports";
+import { pageShare } from "@/lib/share";
+import { portraitCardPath } from "@/lib/services/pageCards";
+import { ShareBar } from "@/components/share/ShareBar";
+import { reportShareText } from "@/lib/shareText";
 
 export const dynamic = "force-dynamic";
 
@@ -52,6 +56,10 @@ export default async function ReportPage({ params }: Props) {
   if (!report) notFound();
 
   const { totals, overall, topics, movers, graduated, winners, durability, atlas, value } = report.content;
+  // Only a published report is shared (an admin's draft preview gets no share bar).
+  const share = published
+    ? pageShare({ path: reportPath(month), text: reportShareText(reportTitle(month), totals), title: reportTitle(month), card: portraitCardPath(reportPath(month)) })
+    : null;
   const stats = [
     ["Questions", formatReportCount(totals.questions)],
     ["Answers", formatReportCount(totals.answers)],
@@ -239,6 +247,7 @@ export default async function ReportPage({ params }: Props) {
           )}
         </section>
       )}
+      {share && <ShareBar share={share} className="mt-8" />}
     </article>
   );
 }

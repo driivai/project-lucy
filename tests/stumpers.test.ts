@@ -573,6 +573,10 @@ describe.skipIf(!available)("stumpers (integration, needs local Supabase)", asyn
     await db.from("questions").update({ hidden_at: new Date().toISOString(), hidden_reason: "test" }).eq("id", open.id);
     expect((await loadQuestionCard(open.id)).model.variant).toBe("missing");
     expect((await (await renderQuestionCard(open.id)).arrayBuffer()).byteLength).toBeGreaterThan(1000);
+    // The routes serve no preview image at all for it.
+    expect((await route.GET(new Request(`http://localhost:3000/q/${open.id}/card`), { params: Promise.resolve({ id: open.id }) })).status).toBe(404);
+    const og = await import("@/app/q/[id]/opengraph-image");
+    expect(((await og.default({ params: Promise.resolve({ id: open.id }) })) as Response).status).toBe(404);
     expect((await route.GET(new Request("http://localhost:3000/q/nope/card"), { params: Promise.resolve({ id: "nope" }) })).status).toBe(404);
   }, 60_000);
 });

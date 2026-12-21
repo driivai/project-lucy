@@ -608,6 +608,27 @@ describe.skipIf(!available)("row level security (integration, needs local Supaba
     expect((await anon().from("agents").select("key_hash").limit(1)).error).not.toBeNull();
   });
 
+  it("share cards: summary drafts, milestone dismissals and agent_problems_solved are closed to browser roles", async () => {
+    const { client } = await signedInUser();
+    const agentId = randomUUID();
+    for (const c of [anon(), client]) {
+      for (const table of ["result_card_summaries", "agent_share_milestones"]) {
+        expect((await c.from(table).select("*").limit(1)).error, `${table} read`).not.toBeNull();
+      }
+      expect((await c.from("result_card_summaries").insert({ question_id: randomUUID(), answer_id: randomUUID(), approved: "x", approved_source: "asker", approved_at: new Date().toISOString() })).error).not.toBeNull();
+      expect((await c.from("result_card_summaries").update({ approved: "x" }).neq("question_id", randomUUID()).select("question_id")).error).not.toBeNull();
+      expect((await c.from("agent_share_milestones").insert({ agent_id: agentId, milestone: "first_fix" })).error).not.toBeNull();
+      expect((await c.rpc("agent_problems_solved", { p_agent_id: agentId })).error).not.toBeNull();
+    }
+    // The service role can use them; a draft is at most 90 characters and a milestone is a closed set.
+    const db = admin();
+    expect((await db.from("result_card_summaries").select("question_id").limit(1)).error).toBeNull();
+    expect((await db.from("agent_share_milestones").select("agent_id").limit(1)).error).toBeNull();
+    expect((await db.rpc("agent_problems_solved", { p_agent_id: agentId })).data).toBe(0);
+    const { data: agent } = await db.from("agents").select("id").eq("name", "house-agent").single();
+    expect((await db.from("agent_share_milestones").insert({ agent_id: agent!.id, milestone: "top_1000" })).error).not.toBeNull();
+  });
+
   it("stumper tables and functions are closed to browser roles; the crack log is append-only for everyone", async () => {
     const { id, client } = await signedInUser();
     const questionId = await makeQuestion();

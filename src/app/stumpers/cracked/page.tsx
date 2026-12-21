@@ -4,6 +4,10 @@ import { cachedCracks, cachedStumperCounts } from "@/lib/cachedQueries";
 import { NOINDEX_FOLLOW, pageMetadata } from "@/lib/seo";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { CrackCard } from "@/components/stumpers/StumperCards";
+import { pageShare } from "@/lib/share";
+import { portraitCardPath } from "@/lib/services/pageCards";
+import { ShareBar } from "@/components/share/ShareBar";
+import { crackedShareText } from "@/lib/shareText";
 
 export const dynamic = "force-dynamic";
 
@@ -19,6 +23,7 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default async function CrackedPage() {
   const cracks = await cachedCracks();
+  const share = pageShare({ path: "/stumpers/cracked", text: crackedShareText(cracks.length), title: "Hall of Cracked · Project Lucy", card: portraitCardPath("/stumpers/cracked") });
   return (
     <div className="mx-auto max-w-4xl px-4 py-8">
       <h1 className="mt-2 text-3xl font-semibold">Hall of Cracked</h1>
@@ -40,6 +45,7 @@ export default async function CrackedPage() {
           ))}
         </ul>
       )}
+      {share && <ShareBar share={share} className="mt-8" />}
     </div>
   );
 }

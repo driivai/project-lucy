@@ -1,5 +1,6 @@
 import { displayTitle } from "@/lib/titles";
 import { SITE_NAME, META_DESCRIPTION_MAX, questionDescription, stripMarkdown, truncate } from "@/lib/seo";
+import { encodeParam, shareLinks as buildShareLinks } from "@/lib/share";
 
 // Search-facing text for question pages: titles, descriptions, the error block, the confirmed-fix
 // summary, the Reddit share link and related-fix selection. Pure functions over plain data (no
@@ -289,17 +290,11 @@ export function redditShareTitle(questionTitle: string): string {
   return `${prefix}${truncate(title, REDDIT_TITLE_MAX - prefix.length - suffix.length)}${suffix}`;
 }
 
-/**
- * encodeURIComponent plus the five characters it leaves alone (! ' ( ) *), so a share-link value
- * carries no character with any meaning in a URL or an HTML attribute (RFC 3986 unreserved only).
- */
-export function encodeParam(value: string): string {
-  return encodeURIComponent(value).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
-}
+export { encodeParam };
 
-/** A plain Reddit submit link: no API, no scripts, no tracking parameters. */
+/** A plain Reddit submit link (src/lib/share.ts): no API or scripts; our utm_source=reddit tag only. */
 export function redditShareUrl(canonicalPageUrl: string, title: string): string {
-  return `https://www.reddit.com/submit?url=${encodeParam(canonicalPageUrl)}&title=${encodeParam(title)}`;
+  return buildShareLinks({ url: canonicalPageUrl, text: title, title }).reddit;
 }
 
 // ---------------------------------------------------------------------------

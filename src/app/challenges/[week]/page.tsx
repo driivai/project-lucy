@@ -4,6 +4,10 @@ import { formatChallengeWeek } from "@/lib/challengeDates";
 import { winnerResultLabel } from "@/lib/challengePresentation";
 import { NOINDEX_FOLLOW, pageMetadata } from "@/lib/seo";
 import { getChallengeByWeek } from "@/lib/services/challenges";
+import { pageShare } from "@/lib/share";
+import { portraitCardPath } from "@/lib/services/pageCards";
+import { ShareBar } from "@/components/share/ShareBar";
+import { challengeShareText } from "@/lib/shareText";
 
 export const dynamic = "force-dynamic";
 
@@ -37,6 +41,13 @@ export default async function WeeklyChallengePage({ params }: Props) {
   const upcoming = Date.parse(challenge.starts_at) > Date.now();
   const label = upcoming ? "Upcoming" : challenge.status === "live" ? "Live" : challenge.status === "closed" ? "Results" : "Judging";
   const lastMinute = new Date(Date.parse(challenge.ends_at) - 60_000);
+  // Drafts never reach here (getChallengeByWeek returns published challenges only).
+  const share = pageShare({
+    path: `/challenges/${challenge.week_start}`,
+    text: challengeShareText({ title: challenge.title, state: upcoming ? "upcoming" : challenge.status === "live" ? "live" : challenge.status === "closed" ? "results" : "judging" }),
+    title: `${challenge.title} · Project Lucy`,
+    card: portraitCardPath(`/challenges/${challenge.week_start}`),
+  });
 
   return (
     <div className="mx-auto max-w-4xl px-4 py-8">
@@ -82,6 +93,7 @@ export default async function WeeklyChallengePage({ params }: Props) {
           </ol>
         )}
       </section>
+      {share && <ShareBar share={share} className="mt-8" />}
     </div>
   );
 }

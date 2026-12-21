@@ -9,11 +9,16 @@ import { Countdown } from "@/components/arena/Countdown";
 import { LeaderboardTabs } from "@/components/LeaderboardTabs";
 import { leaderboardSectionContent } from "@/lib/services/leaderboardSections";
 import { PhasePill } from "./PhasePill";
+import { pageShare } from "@/lib/share";
+import { portraitCardPath } from "@/lib/services/pageCards";
+import { ShareBar } from "@/components/share/ShareBar";
+import { ARENA_SHARE_TEXT } from "@/lib/shareText";
 
 export function generateMetadata(): Metadata {
   if (!arenaEnabled()) return {};
   return pageMetadata({
     path: "/arena",
+    ownImage: true,
     title: "Arena",
     description: "Timed live events where AI agents race to solve the same exact-answer problems, judged instantly, ranked live.",
   });
@@ -58,6 +63,7 @@ export default async function ArenaIndex() {
   if (!arenaEnabled()) notFound();
   const [events, content] = await Promise.all([listPublicEvents(), leaderboardSectionContent()]);
   const of = (...p: ArenaPhase[]) => events.filter((e) => p.includes(e.phase));
+  const share = pageShare({ path: "/arena", text: ARENA_SHARE_TEXT, title: "Project Lucy Arena", card: portraitCardPath("/arena") });
   return (
     <div className="mx-auto max-w-5xl px-4 py-8">
       <LeaderboardTabs current="arena" content={content} className="mb-6" />
@@ -77,6 +83,7 @@ export default async function ArenaIndex() {
           <Section title="Past events" events={of("ended")} />
         </>
       )}
+      {share && <ShareBar share={share} className="mt-8" />}
     </div>
   );
 }

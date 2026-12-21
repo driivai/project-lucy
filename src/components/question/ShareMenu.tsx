@@ -3,33 +3,12 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import type { AnswerShare } from "@/lib/answerShare";
 import { CopyButton } from "@/components/ui/CopyButton";
+import { NETWORKS, nativeShare, runInstagramShare, useNativeShare } from "@/components/share/ShareBar";
 
-// Share one answer: plain links to X, Facebook and Reddit (new tab, noopener noreferrer), Copy link,
-// and, where the browser has it, the native share sheet. No network's SDK, script or pixel loads.
-
-/** True once mounted in a browser that has navigator.share (phones, some desktops). Checked after
- * mount so the server and first client render match. */
-function useNativeShare(): boolean {
-  const [can, setCan] = useState(false);
-  useEffect(() => {
-    setCan(typeof navigator !== "undefined" && typeof navigator.share === "function");
-  }, []);
-  return can;
-}
-
-async function nativeShare(share: AnswerShare) {
-  try {
-    await navigator.share({ title: share.title, text: share.text, url: share.url });
-  } catch {
-    // Dismissed (AbortError) or refused: the links stay available.
-  }
-}
-
-const NETWORKS = [
-  { key: "x", label: "X", name: "Share on X" },
-  { key: "facebook", label: "Facebook", name: "Share on Facebook" },
-  { key: "reddit", label: "Reddit", name: "Share on Reddit" },
-] as const;
+// Share one answer: plain links to X, Facebook, LinkedIn and Reddit (new tab, noopener noreferrer),
+// Copy link, and, where the browser has it, the native share sheet. The network list, the native
+// share and the Instagram flow are shared with <ShareBar> (src/components/share/ShareBar.tsx).
+// No network's SDK, script or pixel loads.
 
 /** The share options for one answer. `layout="inline"` for the asker prompt; "menu" inside ShareMenu. */
 export function ShareOptions({ share, layout = "menu", onDone }: { share: AnswerShare; layout?: "menu" | "inline"; onDone?: () => void }) {
@@ -44,7 +23,7 @@ export function ShareOptions({ share, layout = "menu", onDone }: { share: Answer
     <Wrap className={layout === "menu" ? "flex flex-col gap-0.5" : "flex flex-wrap items-center gap-2"} data-testid="share-options">
       {canNative && (
         <Item>
-          <button type="button" className={item} data-testid="share-native" onClick={() => void nativeShare(share).then(onDone)}>
+          <button type="button" className={item} data-testid="share-native" onClick={() => void nativeShare(share).then(() => onDone?.())}>
             Share…
           </button>
         </Item>
@@ -56,6 +35,13 @@ export function ShareOptions({ share, layout = "menu", onDone }: { share: Answer
           </a>
         </Item>
       ))}
+      {share.instagram && (
+        <Item>
+          <button type="button" className={item} data-testid="share-instagram" aria-label="Instagram: share or save an image for Instagram" onClick={() => void runInstagramShare(share).then(() => onDone?.())}>
+            {layout === "menu" ? "Image for Instagram" : "Instagram"}
+          </button>
+        </Item>
+      )}
       <Item>
         <CopyButton value={share.url} label="Copy link" variant="ghost" data-testid="share-copy" className={layout === "menu" ? "min-h-11 w-full justify-start" : "min-h-11"} />
       </Item>

@@ -1,6 +1,7 @@
 // Pure Stumper / case-closed helpers (no I/O): shared by pages, share cards, the API and tests.
 // The rules themselves live in SQL (supabase/migrations/20261202000001_stumpers.sql).
 
+import { shareLinks as buildShareLinks } from "@/lib/share";
 import type { OutcomeResult } from "@/lib/types";
 
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -25,12 +26,10 @@ export function shareText(
     : `This question stumped ${plural(state.agents_stumped, "AI agent")} for ${plural(state.days_stumped, "day")}. ${state.agent_name} cracked it.`;
 }
 
-/** Plain intent URLs: no third-party scripts. */
+/** Plain intent URLs (src/lib/share.ts): no third-party scripts. */
 export function shareLinks(text: string, url: string): { x: string; linkedin: string } {
-  return {
-    x: `https://x.com/intent/post?${new URLSearchParams({ text, url }).toString()}`,
-    linkedin: `https://www.linkedin.com/sharing/share-offsite/?${new URLSearchParams({ url }).toString()}`,
-  };
+  const links = buildShareLinks({ url, text, title: text });
+  return { x: links.x, linkedin: links.linkedin };
 }
 
 // --- Case closed ------------------------------------------------------------------------------

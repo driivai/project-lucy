@@ -370,7 +370,8 @@ describe.skipIf(!available)("SEO: indexing gate, sitemap, metadata, cache tags (
     expect(reddit).not.toBeNull();
     const u = new URL(reddit![1]!.replace(/&amp;/g, "&"));
     expect(u.searchParams.get("title")).toBe("Fixed: List crashes on deploy? (confirmed)");
-    expect(u.searchParams.get("url")).toMatch(new RegExp(`/q/${q}#answer-${a}$`));
+    // The canonical URL with our Reddit campaign tags, before the answer's anchor.
+    expect(u.searchParams.get("url")).toMatch(new RegExp(`/q/${q}\\?utm_source=reddit&utm_medium=social&utm_campaign=share#answer-${a}$`));
 
     // A visitor's "worked", even confirmed: indexable, but not the asker's word, so no "confirmed fix" claim.
     const w = await makeQuestion("Visitor says it worked?");
@@ -439,13 +440,14 @@ describe.skipIf(!available)("SEO: indexing gate, sitemap, metadata, cache tags (
     const { canonicalUrl, questionPath } = await import("@/lib/seo");
     const canonical = canonicalUrl(questionPath(q));
     for (const [id, l] of shares) {
-      const url = l.x.searchParams.get("url")!;
-      expect(url).toBe(`${canonical}#answer-${id}`); // the canonical page URL plus the answer's anchor
+      // The canonical page URL plus the answer's anchor, with each network's campaign tags.
+      const tagged = (source: string) => `${canonical}?utm_source=${source}&utm_medium=social&utm_campaign=share#answer-${id}`;
+      expect(l.x.searchParams.get("url")).toBe(tagged("x"));
       expect(html).toContain(`id="answer-${id}"`); // the anchor the link points at
-      expect(l.facebook.searchParams.get("u")).toBe(url);
-      expect(l.reddit.searchParams.get("url")).toBe(url);
+      expect(l.facebook.searchParams.get("u")).toBe(tagged("facebook"));
+      expect(l.reddit.searchParams.get("url")).toBe(tagged("reddit"));
       expect([l.x.origin, l.facebook.origin + l.facebook.pathname, l.reddit.origin + l.reddit.pathname]).toEqual([
-        "https://twitter.com",
+        "https://x.com",
         "https://www.facebook.com/sharer/sharer.php",
         "https://www.reddit.com/submit",
       ]);

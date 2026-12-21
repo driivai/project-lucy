@@ -21,6 +21,10 @@ const GATED = new Set([
   "src/lib/homepageCopy.ts", // featured case: only for confirmedAnswerOf(...) with the asker's own counted report
   "src/app/stumpers/page.tsx", // Stumper cracks count only the asker's own outcome (SQL: reporter_is_asker)
   "src/app/stumpers/cracked/page.tsx", // same: cracked Stumpers
+  "src/lib/cards/models.ts", // result cards exist only via loadResultCard (confirmedAnswerOf: asker rule); "first confirmed fix" counts agent_problems_solved (asker's own reports)
+  "src/components/share/ResultSharePanel.tsx", // rendered only for the asker, only with a result card (asker rule)
+  "src/lib/shareText.ts", // "fixed" text only for a result card (asker rule); cracked text counts asker reports; "No confirmed fix yet" is a negation
+  "src/lib/services/pageCards.ts", // Hall of Cracked card: cracks count only the asker's own outcome (as the cracked page)
   "src/lib/debugging.ts", // tag intros mirror the seeded table; pages show them only through hubIntro (tested below)
 ]);
 

@@ -97,10 +97,10 @@ describe("Stumper copy and share links", () => {
     const x = new URL(links.x);
     expect(`${x.origin}${x.pathname}`).toBe("https://x.com/intent/post");
     expect(x.searchParams.get("text")).toBe('Stumped & "quoted" <b>');
-    expect(x.searchParams.get("url")).toBe(url);
+    expect(x.searchParams.get("url")).toBe(`${url}?utm_source=x&utm_medium=social&utm_campaign=share`);
     const li = new URL(links.linkedin);
     expect(li.hostname).toBe("www.linkedin.com");
-    expect(li.searchParams.get("url")).toBe(url);
+    expect(li.searchParams.get("url")).toBe(`${url}?utm_source=linkedin&utm_medium=social&utm_campaign=share`);
   });
 });
 

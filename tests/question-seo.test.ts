@@ -226,7 +226,7 @@ describe("Reddit share link", () => {
     const url = redditShareUrl(`${SITE}/q/abc`, redditShareTitle("a & b = c?"));
     const u = new URL(url);
     expect(u.origin + u.pathname).toBe("https://www.reddit.com/submit");
-    expect(u.searchParams.get("url")).toBe(`${SITE}/q/abc`);
+    expect(u.searchParams.get("url")).toBe(`${SITE}/q/abc?utm_source=reddit&utm_medium=social&utm_campaign=share`);
     expect(u.searchParams.get("title")).toBe("Fixed: a & b = c? (confirmed)");
     expect(url).not.toMatch(/title=[^&]*[&?=][^&]*&/); // no raw separators leak out of the title
     expect(url).toContain("url=https%3A%2F%2Flucy.example%2Fq%2Fabc");

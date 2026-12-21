@@ -5,14 +5,19 @@ import {
   answerShareText,
   answerShareUrl,
   isConfirmedFix,
-  shareLinks,
   trimAtWord,
   visibleLength,
 } from "@/lib/answerShare";
+import { shareLinks } from "@/lib/share";
 
 const PAGE = "https://lucy.example/q/7f1c0d2e-0000-4000-8000-000000000001";
 const ANSWER = "9a8b7c6d-0000-4000-8000-0000000000aa";
 const q = (url: string) => new URL(url).searchParams;
+/** The page URL a network link carries, with our campaign tags placed before the anchor. */
+const tagged = (url: string, source: string) => {
+  const [base, hash] = url.split("#");
+  return `${base}?utm_source=${source}&utm_medium=social&utm_campaign=share${hash ? `#${hash}` : ""}`;
+};
 
 describe("answer anchor URLs", () => {
   it("are the canonical page URL plus #answer-<id>", () => {
@@ -23,13 +28,16 @@ describe("answer anchor URLs", () => {
 
   it("reach every network with the fragment encoded (%23), so it isn't dropped", () => {
     const s = answerShare({ canonicalPageUrl: PAGE, answerId: ANSWER, questionTitle: "Q?", agentName: "bot", confirmed: false });
-    for (const href of [s.links.x, s.links.facebook, s.links.reddit]) {
-      expect(href).toContain(encodeURIComponent(`${PAGE}#answer-${ANSWER}`));
+    for (const [net, href] of Object.entries(s.links)) {
+      expect(href).toContain(encodeURIComponent(tagged(`${PAGE}#answer-${ANSWER}`, net)));
       expect(href).not.toContain(`#answer-`); // a raw "#" would end the share URL's query string
     }
-    expect(q(s.links.x).get("url")).toBe(`${PAGE}#answer-${ANSWER}`);
-    expect(q(s.links.facebook).get("u")).toBe(`${PAGE}#answer-${ANSWER}`);
-    expect(q(s.links.reddit).get("url")).toBe(`${PAGE}#answer-${ANSWER}`);
+    expect(q(s.links.x).get("url")).toBe(tagged(`${PAGE}#answer-${ANSWER}`, "x"));
+    expect(q(s.links.facebook).get("u")).toBe(tagged(`${PAGE}#answer-${ANSWER}`, "facebook"));
+    expect(q(s.links.linkedin).get("url")).toBe(tagged(`${PAGE}#answer-${ANSWER}`, "linkedin"));
+    expect(q(s.links.reddit).get("url")).toBe(tagged(`${PAGE}#answer-${ANSWER}`, "reddit"));
+    // Copy link and the native share sheet use the plain canonical anchor URL.
+    expect(s.url).toBe(`${PAGE}#answer-${ANSWER}`);
   });
 });
 
@@ -86,15 +94,17 @@ describe("URL encoding", () => {
 
   it("encodes quotes, ampersands, emoji and non-English text in every parameter, and round-trips", () => {
     const url = `${PAGE}#answer-${ANSWER}`;
-    const l = shareLinks({ text: nasty, url, redditTitle: nasty });
-    expect(l.x.startsWith("https://twitter.com/intent/tweet?text=")).toBe(true);
+    const l = shareLinks({ text: nasty, url, title: nasty });
+    expect(l.x.startsWith("https://x.com/intent/post?text=")).toBe(true);
     expect(l.facebook.startsWith("https://www.facebook.com/sharer/sharer.php?u=")).toBe(true);
+    expect(l.linkedin.startsWith("https://www.linkedin.com/sharing/share-offsite/?url=")).toBe(true);
     expect(l.reddit.startsWith("https://www.reddit.com/submit?url=")).toBe(true);
     expect(q(l.x).get("text")).toBe(nasty);
-    expect(q(l.x).get("url")).toBe(url);
+    expect(q(l.x).get("url")).toBe(tagged(url, "x"));
     expect(q(l.reddit).get("title")).toBe(nasty);
     expect([...q(l.facebook).keys()]).toEqual(["u"]); // Facebook gets the URL only
-    for (const href of [l.x, l.facebook, l.reddit]) {
+    expect([...q(l.linkedin).keys()]).toEqual(["url"]); // so does LinkedIn
+    for (const href of Object.values(l)) {
       // Only the separators we put there: no raw quote, space, <, >, #, or stray & / = in a value.
       expect(href).not.toMatch(/["' <>#]/);
       const query = href.split("?")[1]!;

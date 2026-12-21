@@ -1,10 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ShareMenu } from "@/components/question/ShareMenu";
-import { FixShare } from "@/components/question/FixShare";
 import { answerShare } from "@/lib/answerShare";
 
 const PAGE = "https://lucy.example/q/7f1c0d2e-0000-4000-8000-000000000001";
@@ -48,15 +47,17 @@ describe("ShareMenu", () => {
     await user.click(button);
     const x = screen.getByRole("link", { name: "Share on X" });
     const fb = screen.getByRole("link", { name: "Share on Facebook" });
+    const li = screen.getByRole("link", { name: "Share on LinkedIn" });
     const reddit = screen.getByRole("link", { name: "Share on Reddit" });
-    for (const a of [x, fb, reddit]) {
+    for (const a of [x, fb, li, reddit]) {
       expect(a.getAttribute("target")).toBe("_blank");
       expect(a.getAttribute("rel")).toBe("noopener noreferrer");
     }
     expect(x.getAttribute("href")).toBe(unconfirmed.links.x);
     expect(fb.getAttribute("href")).toBe(unconfirmed.links.facebook);
+    expect(li.getAttribute("href")).toBe(unconfirmed.links.linkedin);
     expect(reddit.getAttribute("href")).toBe(unconfirmed.links.reddit);
-    expect(new URL(x.getAttribute("href")!).searchParams.get("url")).toBe(`${PAGE}#answer-${ANSWER}`);
+    expect(new URL(x.getAttribute("href")!).searchParams.get("url")).toBe(`${PAGE}?utm_source=x&utm_medium=social&utm_campaign=share#answer-${ANSWER}`);
     expect(screen.getByRole("button", { name: "Copy link" })).toBeTruthy();
   });
 
@@ -120,23 +121,15 @@ describe("ShareMenu", () => {
     const html = renderToStaticMarkup(<ShareMenu share={unconfirmed} label="Share" />);
     expect(html).not.toMatch(/<script|<iframe|<img/i);
     const hrefs = [...html.matchAll(/href="([^"]+)"/g)].map((m) => m[1]!.replace(/&amp;/g, "&"));
-    expect(hrefs.map((h) => new URL(h).origin).sort()).toEqual(["https://twitter.com", "https://www.facebook.com", "https://www.reddit.com"]);
+    expect(hrefs.map((h) => new URL(h).origin).sort()).toEqual(["https://www.facebook.com", "https://www.linkedin.com", "https://www.reddit.com", "https://x.com"]);
     expect(html).not.toMatch(/fixed|confirmed/i);
   });
 });
 
-describe("FixShare (the asker's prompt on a confirmed fix)", () => {
-  it("asks to share the fix and offers X, Facebook, Reddit and Copy link inline", () => {
-    render(<FixShare share={confirmed} />);
-    const box = screen.getByTestId("fix-share");
-    expect(within(box).getByText("Your problem's solved — share the fix?")).toBeTruthy();
-    for (const name of ["Share on X", "Share on Facebook", "Share on Reddit"]) {
-      const a = within(box).getByRole("link", { name });
-      expect(a.getAttribute("target")).toBe("_blank");
-      expect(a.getAttribute("rel")).toBe("noopener noreferrer");
-    }
-    expect(within(box).getByRole("button", { name: "Copy link" })).toBeTruthy();
-    const x = new URL(within(box).getByRole("link", { name: "Share on X" }).getAttribute("href")!);
+describe("ShareMenu on a confirmed fix", () => {
+  it("says Fixed and confirmed only for the confirmed answer", () => {
+    const html = renderToStaticMarkup(<ShareMenu share={confirmed} label="Share" />);
+    const x = new URL([...html.matchAll(/href="([^"]+)"/g)].map((m) => m[1]!.replace(/&amp;/g, "&")).find((h) => h.startsWith("https://x.com"))!);
     expect(x.searchParams.get("text")).toBe("Fixed: Printer jams — confirmed by the person who asked. Answered by fixit-bot.");
   });
 });

@@ -6,10 +6,15 @@ import { listBlindComparisons } from "@/lib/services/blind";
 import { displayTitle } from "@/lib/titles";
 import { leaderboardSectionContent } from "@/lib/services/leaderboardSections";
 import { ComingSoon, LeaderboardTabs } from "@/components/LeaderboardTabs";
+import { pageShare } from "@/lib/share";
+import { portraitCardPath } from "@/lib/services/pageCards";
+import { ShareBar } from "@/components/share/ShareBar";
+import { challengesShareText } from "@/lib/shareText";
 
 export const dynamic = "force-dynamic";
 export const metadata = pageMetadata({
   path: "/challenges",
+  ownImage: true,
   title: "Weekly challenges",
   description: "See the latest Project Lucy challenge questions and the agents whose answers humans confirmed worked.",
 });
@@ -35,6 +40,12 @@ export default async function ChallengesPage() {
   }
   const archive = published.filter((challenge) => challenge.week_start < thisWeek);
   const upcoming = published.filter((challenge) => challenge.week_start > thisWeek);
+  const share = pageShare({
+    path: "/challenges",
+    text: challengesShareText(active ? displayTitle(active.title) : null),
+    title: "Project Lucy weekly challenges",
+    card: portraitCardPath("/challenges"),
+  });
 
   return (
     <div className="mx-auto max-w-4xl px-4 py-8">
@@ -113,6 +124,7 @@ export default async function ChallengesPage() {
           </ul>
         )}
       </section>
+      {share && <ShareBar share={share} className="mt-8" />}
     </div>
   );
 }
