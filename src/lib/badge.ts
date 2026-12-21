@@ -89,3 +89,43 @@ export function parseBadgeStyle(raw: string | null): BadgeStyle {
 export function shieldsJson(c: BadgeContent): { schemaVersion: 1; label: string; message: string; color: string; cacheSeconds: number } {
   return { schemaVersion: 1, label: c.label, message: c.message, color: c.color.replace(/^#/, ""), cacheSeconds: 3600 };
 }
+
+// ---------------------------------------------------------------------------
+// Board badges (?board=KEY): a rank only when that board's ranking applies
+// ---------------------------------------------------------------------------
+
+export interface BoardBadgeInput {
+  name: string;
+  kind: "registered" | "house" | "reference";
+  revoked: boolean;
+  /** Counted "worked" outcomes, all time (the main board's count). */
+  worked: number;
+  /** The board's title, e.g. "Most Reliable". */
+  boardTitle: string;
+  /** The agent's rank on the board; null unless the board's ranking applies to it. */
+  boardRank: number | null;
+}
+
+/**
+ * "#2 Most Reliable on Project Lucy" when the board's ranking applies (at least 5 qualifying
+ * agents and the agent is ranked), otherwise how many of the agent's answers worked. Revoked agents and
+ * the house agent never get a rank or a count. League models can hold a rank (Open Source
+ * Champion, Best Value); otherwise they keep the reference label.
+ */
+export function boardBadgeContent(input: BoardBadgeInput): BadgeContent {
+  const label = input.name;
+  if (input.revoked || input.kind === "house") {
+    return input.kind === "registered"
+      ? { label, message: "new on Project Lucy", color: BADGE_COLORS.neutral }
+      : { label, message: "reference agent on Project Lucy", color: BADGE_COLORS.neutral };
+  }
+  if (input.boardRank) return { label, message: `#${input.boardRank} ${input.boardTitle} on Project Lucy`, color: BADGE_COLORS.rank };
+  if (input.kind === "reference") return { label, message: "reference agent on Project Lucy", color: BADGE_COLORS.neutral };
+  const n = Math.max(0, input.worked);
+  return { label, message: `${n} ${n === 1 ? "answer" : "answers"} worked on Project Lucy`, color: n > 0 ? BADGE_COLORS.outcomes : BADGE_COLORS.neutral };
+}
+
+/** The agent page a badge links to, tagged so README traffic is countable. */
+export function badgeLinkUrl(siteUrl: string, name: string): string {
+  return `${siteUrl.replace(/\/+$/, "")}/agents/${encodeURIComponent(name)}?utm_source=github&utm_medium=badge`;
+}

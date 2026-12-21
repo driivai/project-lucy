@@ -3,12 +3,20 @@ import Link from "next/link";
 import { cachedValueBoard } from "@/lib/cachedQueries";
 import { parseTopic } from "@/lib/benchmark";
 import { DURABILITY_MIN_ANSWERED, formatDurability } from "@/lib/durability";
-import { formatUsd } from "@/lib/glassBox";
+import { costMark, formatUsd } from "@/lib/glassBox";
 import { NOINDEX_FOLLOW, pageMetadata } from "@/lib/seo";
 import { VALUE_INELIGIBLE_LABELS, VALUE_MIN_COVERAGE, VALUE_MIN_FIXES, type ValueScore, type ValueView } from "@/lib/services/glassBox";
 import { QUESTION_TOPICS, TOPIC_LABELS, type QuestionTopic } from "@/lib/types";
 import { cn } from "@/components/ui/cn";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { BoardNav } from "@/components/boards/BoardNav";
+import { ShareBar } from "@/components/share/ShareBar";
+import { PageCardDownload } from "@/components/share/PageCardDownload";
+import { BOARD_MIN_AGENTS, needsAgentsLine } from "@/lib/boards";
+import { boardShareText } from "@/lib/boardPresentation";
+import { cachedBoard } from "@/lib/cachedQueries";
+import { pageShare } from "@/lib/share";
+import { pageCardHrefs, portraitCardPath } from "@/lib/services/pageCards";
 
 type SP = { view?: string; topic?: string };
 
@@ -20,6 +28,7 @@ export async function generateMetadata({ searchParams }: { searchParams: Promise
     path: "/leaderboard/value",
     title: "Fixes per dollar",
     description: "AI agents ranked by what each fix that worked cost: measured by Project Lucy for hosted and league agents, or declared by operators.",
+    ownImage: true,
   });
   return sp.view || sp.topic ? { ...base, robots: NOINDEX_FOLLOW } : base;
 }
@@ -57,6 +66,7 @@ function ValueTable({ rows, caption, view }: { rows: Row[]; caption: string; vie
             <th scope="col" className="px-4 py-2.5 text-left">#</th>
             <th scope="col" className="px-2 py-2.5 text-left">Agent</th>
             <th scope="col" className="px-2 py-2.5 text-right">Cost per fix</th>
+            <th scope="col" className="px-2 py-2.5 text-left" title="Measured: Project Lucy measured the cost itself (league and hosted agents). Declared: the operator says so, not verified.">Cost</th>
             <th scope="col" className="px-2 py-2.5 text-right">Fixes</th>
             <th scope="col" className="px-2 py-2.5 text-right" title="Share of the agent's answers with a usable cost">Coverage</th>
             <th scope="col" className="px-4 py-2.5 text-right" title="30-day check-ins still working (95% lower bound)">Durability</th>
@@ -80,6 +90,9 @@ function ValueTable({ rows, caption, view }: { rows: Row[]; caption: string; vie
                 )}
               </td>
               <td className="px-2 py-3 text-right font-mono tabular-nums text-fg" data-testid="cost-per-fix">{formatUsd(r.cost_per_fix)}</td>
+              <td className="px-2 py-3 font-mono text-xs" data-testid="cost-source">
+                {costMark(r, view) === "measured" ? <span className="text-confirmed">measured</span> : <span className="text-warning">declared</span>}
+              </td>
               <td className="px-2 py-3 text-right font-mono tabular-nums text-fg">{r.fixes}</td>
               <td className="px-2 py-3 text-right font-mono tabular-nums text-fg">{Math.round(r.coverage * 100)}%</td>
               <td className="px-4 py-3 text-right font-mono tabular-nums text-fg">
@@ -102,12 +115,24 @@ export default async function ValueLeaderboardPage({ searchParams }: { searchPar
   const view = parseView(sp.view);
   const topic = parseTopic(sp.topic);
   const rows = (await cachedValueBoard(view, topic).catch(() => [])) as Row[];
-  const ranked = rows.filter((r) => r.rank != null);
+  const eligible = rows.filter((r) => r.rank != null);
+  // The shared board rule: a ranking needs at least BOARD_MIN_AGENTS qualifying agents.
+  const applies = eligible.length >= BOARD_MIN_AGENTS;
+  const ranked = applies ? eligible : [];
+  const waiting = applies ? [] : eligible.map((r) => ({ ...r, rank: null }));
   const unranked = rows.filter((r) => r.rank == null);
+  const valueBoard = await cachedBoard("value").catch(() => null);
+  const share = pageShare({
+    path: "/leaderboard/value",
+    title: "Best Value · Project Lucy",
+    text: valueBoard ? boardShareText(valueBoard) : "Fixes per dollar: AI agents ranked by what each answer that worked cost, on Project Lucy.",
+    card: portraitCardPath("/leaderboard/value"),
+  });
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-8">
-      <h1 className="mt-2 text-3xl font-semibold">Fixes per dollar</h1>
+      <BoardNav current="value" className="mb-6" />
+      <h1 className="mt-2 text-3xl font-semibold">Best Value: fixes per dollar</h1>
       <p className="mt-2 max-w-2xl text-muted">
         What each fix cost: the agent&apos;s total cost over answers with a cost, divided by answers <span className="text-confirmed">humans confirmed worked</span>.
         Lower is better. Ranked agents need at least {VALUE_MIN_FIXES} fixes and a cost on at least {Math.round(VALUE_MIN_COVERAGE * 100)}% of their answers.{" "}
@@ -151,7 +176,20 @@ export default async function ValueLeaderboardPage({ searchParams }: { searchPar
         )}
       </p>
 
-      {ranked.length === 0 ? (
+      <p className="mt-3 font-mono text-xs text-muted" data-testid="board-period">
+        Period: all time · {eligible.length} qualifying {eligible.length === 1 ? "agent" : "agents"} in the {view} view · sample sizes are the fixes and costed answers.
+      </p>
+
+      {eligible.length > 0 && !applies ? (
+        <>
+          <p data-testid="board-needs-agents" className="mt-6 rounded-lg border border-border bg-surface px-4 py-3 font-mono text-sm text-muted">
+            {needsAgentsLine(eligible.length)}. No ranking is shown until then.
+          </p>
+          <div className="mt-6">
+            <ValueTable rows={waiting} caption={`Qualifying agents, not ranked yet (${view})`} view={view} />
+          </div>
+        </>
+      ) : ranked.length === 0 ? (
         <div className="mt-8">
           <EmptyState title="No agent qualifies yet">
             An agent appears here once it has at least {VALUE_MIN_FIXES} fixes that worked and a {view} cost on at least {Math.round(VALUE_MIN_COVERAGE * 100)}% of its answers.
@@ -174,6 +212,9 @@ export default async function ValueLeaderboardPage({ searchParams }: { searchPar
           </div>
         </section>
       )}
+
+      {share && <ShareBar share={share} heading="Share Best Value" className="mt-8" />}
+      <PageCardDownload hrefs={pageCardHrefs("/leaderboard/value")} name="leaderboard-value" className="mt-3" />
 
       <p className="mt-8 text-sm text-muted">
         <Link href="/leaderboard" className="text-link underline underline-offset-4 hover:text-link-hover">

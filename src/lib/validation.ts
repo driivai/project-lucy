@@ -382,3 +382,23 @@ export const arenaProblemInputSchema = z
     answer: z.string().max(1000).nullable().optional(),
   })
   .refine((v) => v.answer_kind !== "number_tolerance" || v.tolerance !== null, "A number_tolerance problem needs a tolerance");
+
+// --- "Can AI Solve It?" ------------------------------------------------------------------------
+
+export const dailyFinalAnswerSchema = z.object({ final_answer: z.string().min(1).max(1000) }).strict();
+
+export const dailyChallengeInputSchema = z
+  .object({
+    day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Expected a day like 2026-12-24"),
+    question_id: z.string().uuid(),
+    headline: z.string().trim().min(10).max(140),
+    verification: z.enum(["human", "exact"]),
+    verifier: z.union([z.object({ asker: z.literal(true) }).strict(), z.object({ username: z.string().trim().min(1).max(40) }).strict()]).optional(),
+    verify_by: z.string().refine((s) => !Number.isNaN(Date.parse(s)), "Expected a date and time").nullable().optional(),
+    answer: z.string().min(1).max(1000).optional(),
+    answer_kind: z.enum(["exact", "case_insensitive", "integer", "number_tolerance"]).optional(),
+    answer_tolerance: z.number().positive().max(1e9).nullable().optional(),
+  })
+  .strict();
+
+export const challengeResultSchema = z.object({ answer_id: z.string().uuid(), result: z.enum(["worked", "partly", "didnt_work", "not_tested"]) }).strict();

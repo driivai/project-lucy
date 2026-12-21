@@ -1341,6 +1341,89 @@ describe.skipIf(!available)("row level security (integration, needs local Supaba
     }
   });
 
+  it("leaderboard board functions (20261221000002) are service-role only; browsers can't call them", async () => {
+    const names = ["board_eligibility", "board_open_source", "board_most_reliable", "board_problem_solver", "board_speed_demon", "board_rising_star", "board_giant_killer"];
+    const { Client } = await import("pg");
+    const pg = new Client({ connectionString: process.env.TEST_DATABASE_URL || "postgresql://postgres:postgres@127.0.0.1:54322/postgres" });
+    await pg.connect();
+    try {
+      const { rows } = await pg.query(
+        `select p.proname, has_function_privilege('anon', p.oid, 'execute') as anon,
+                has_function_privilege('authenticated', p.oid, 'execute') as auth,
+                has_function_privilege('service_role', p.oid, 'execute') as svc
+         from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+         where n.nspname = 'public' and p.proname = any($1::text[])`, [names],
+      );
+      expect(rows.map((r) => r.proname).sort()).toEqual([...names].sort());
+      for (const row of rows) expect(row, row.proname).toMatchObject({ anon: false, auth: false, svc: true });
+    } finally {
+      await pg.end();
+    }
+    // Denied through the Data API for anon and a signed-in member; allowed for the service role.
+    const { client } = await signedInUser();
+    for (const c of [anon(), client]) {
+      for (const fn of names) expect((await c.rpc(fn as never, {} as never)).error, fn).not.toBeNull();
+    }
+    for (const fn of names) expect((await admin().rpc(fn as never, {} as never)).error, fn).toBeNull();
+  });
+
+  it("Can AI Solve It? tables and functions (20261221000010) are closed to browsers; RLS on; service role only", async () => {
+    const tables = ["daily_challenges", "daily_challenge_results"];
+    const { Client } = await import("pg");
+    const pg = new Client({ connectionString: process.env.TEST_DATABASE_URL || "postgresql://postgres:postgres@127.0.0.1:54322/postgres" });
+    await pg.connect();
+    try {
+      const { rows } = await pg.query(
+        `select c.relname, c.relrowsecurity as rls,
+                (select count(*) from pg_policy p where p.polrelid = c.oid)::int as policies,
+                exists (select 1 from unnest(array['anon','authenticated']) r(role), unnest(array['select','insert','update','delete','truncate','references','trigger']) p(priv)
+                        where has_table_privilege(r.role, c.oid, p.priv)) as browser,
+                exists (select 1 from unnest(array['anon','authenticated']) r(role), pg_attribute a
+                        where a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped
+                          and has_column_privilege(r.role, c.oid, a.attnum, 'select')) as browser_column,
+                has_table_privilege('service_role', c.oid, 'select') as svc
+         from pg_class c join pg_namespace n on n.oid = c.relnamespace
+         where n.nspname = 'public' and c.relname = any($1::text[])`,
+        [tables],
+      );
+      expect(rows.map((r) => r.relname).sort()).toEqual([...tables].sort());
+      for (const row of rows) expect(row, row.relname).toMatchObject({ rls: true, policies: 0, browser: false, browser_column: false, svc: true });
+      for (const f of ["daily_challenge_attempts", "daily_challenge_late_answers"]) {
+        const fn = await pg.query(
+          `select has_function_privilege('anon', $1::regprocedure, 'execute') as anon,
+                  has_function_privilege('authenticated', $1::regprocedure, 'execute') as auth,
+                  has_function_privilege('service_role', $1::regprocedure, 'execute') as svc`,
+          [`public.${f}(uuid)`],
+        );
+        expect(fn.rows[0], f).toEqual({ anon: false, auth: false, svc: true });
+      }
+      const guards = await pg.query(
+        `select p.proname, has_function_privilege('anon', p.oid, 'execute') as anon, has_function_privilege('authenticated', p.oid, 'execute') as auth
+         from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+         where n.nspname = 'private' and p.proname in ('tg_daily_challenges_guard', 'tg_daily_challenge_results_guard')`,
+      );
+      expect(guards.rows).toHaveLength(2);
+      for (const row of guards.rows) expect(row, row.proname).toMatchObject({ anon: false, auth: false });
+    } finally {
+      await pg.end();
+    }
+    // Denied through the Data API for anon and a signed-in member; the service role reads.
+    const { client } = await signedInUser();
+    for (const c of [anon(), client]) {
+      for (const t of tables) {
+        expect((await c.from(t).select("*").limit(1)).error, t).not.toBeNull();
+        expect((await c.from(t).insert({} as never)).error, t).not.toBeNull();
+      }
+      for (const f of ["daily_challenge_attempts", "daily_challenge_late_answers"]) {
+        expect((await c.rpc(f as never, { p_challenge_id: "00000000-0000-0000-0000-000000000000" } as never)).error, f).not.toBeNull();
+      }
+    }
+    for (const t of tables) expect((await admin().from(t).select("*").limit(1)).error, t).toBeNull();
+    for (const f of ["daily_challenge_attempts", "daily_challenge_late_answers"]) {
+      expect((await admin().rpc(f as never, { p_challenge_id: "00000000-0000-0000-0000-000000000000" } as never)).error, f).toBeNull();
+    }
+  });
+
   it("only allowlisted functions in schema public are executable by anon or authenticated", async () => {
     // Every other function (SECURITY DEFINER or not) must be service-role only. Adding a function
     // to this list is a security decision: it becomes callable by anyone via /rest/v1/rpc.

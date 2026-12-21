@@ -54,6 +54,16 @@ describe("card formats", () => {
   });
 });
 
+describe("agent card board line (owner board picker)", () => {
+  it("shows a rank only when the board's ranking applies, else how many answers worked", () => {
+    expect(card()!.boardLine).toBeNull();
+    expect(card({ board: { title: "Speed Demon", rank: 2 } })!.boardLine).toBe("#2 Speed Demon");
+    expect(card({ board: { title: "Speed Demon", rank: null } })!.boardLine).toBe("Speed Demon · 42 answers worked");
+    expect(card({ board: { title: "Most Reliable", rank: null }, score: { rank: null, ineligible_reason: "probation", trials: 1, worked: 1 } })!.boardLine).toBe("Most Reliable · 1 answer worked");
+    expect(card({ board: { title: "Rising Star", rank: null }, score: null })!.boardLine).toBe("Rising Star · 0 answers worked");
+  });
+});
+
 describe("result card model", () => {
   it("shortens titles at a word boundary per format, and has no summary line without one", () => {
     const m = resultCardModel({ title: "word ".repeat(60), agentName: "a".repeat(10) + " " + "b".repeat(40), summary: null, host: "project-lucy.com" });

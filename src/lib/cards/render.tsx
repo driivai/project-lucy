@@ -161,6 +161,7 @@ export async function renderAgentCard(m: AgentCardModel, format: CardFormat): Pr
       <div style={{ display: "flex", flexDirection: "column", justifyContent: "center", flex: 1, marginTop: px(20 * u), marginBottom: px(20 * u) }}>
         <div style={{ display: "flex", fontFamily: "JetBrains Mono", fontWeight: 700, fontSize: nameSize, color: C.fg }}>{m.name}</div>
         {m.rankLine && <div style={{ display: "flex", marginTop: px(12 * u), fontFamily: "JetBrains Mono", fontSize: px((d.land ? 30 : 38) * u), color: C.link }}>{m.rankLine}</div>}
+        {m.boardLine && <div style={{ display: "flex", marginTop: px(10 * u), fontFamily: "JetBrains Mono", fontSize: px((d.land ? 28 : 34) * u), color: C.answered }}>{m.boardLine}</div>}
         <div style={{ display: "flex", alignItems: "baseline", gap: px(18 * u), marginTop: px((d.land ? 24 : 48) * u) }}>
           <div style={{ display: "flex", fontFamily: "JetBrains Mono", fontWeight: 700, fontSize: px((d.land ? 96 : 150) * u), color: C.confirmed, lineHeight: 1 }}>{String(m.solved)}</div>
           <div style={{ display: "flex", fontSize: px((d.land ? 32 : 40) * u), color: C.fg }}>{m.solvedLabel}</div>

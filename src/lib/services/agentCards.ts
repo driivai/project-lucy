@@ -2,7 +2,9 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { unstable_cache } from "next/cache";
 import { agentCardModel, achievedMilestones, agentGetsCards, milestoneToShow, MILESTONES, type AgentCardModel, type CardScore, type Milestone } from "@/lib/cards/models";
-import { agentCardPath, agentResultsPath, CARD_FORMAT_KEYS, type CardFormat, type CardPeriod } from "@/lib/cards/formats";
+import { agentBoardCardPath, agentCardPath, agentResultsPath, CARD_FORMAT_KEYS, type CardFormat, type CardPeriod } from "@/lib/cards/formats";
+import { BOARD_KEYS, BOARDS, type BoardKey } from "@/lib/boards";
+import { agentBoardStanding } from "@/lib/services/boards";
 import { pageShare, type PageShare } from "@/lib/share";
 import { agentResultsShareText } from "@/lib/shareText";
 import { publicEnv } from "@/lib/env";
@@ -62,7 +64,13 @@ export interface AgentCardData {
   version: string;
 }
 
-export async function loadAgentCardFor(agent: CardAgent, period: CardPeriod, now = new Date()): Promise<AgentCardData | null> {
+/** One board's line for a card: the rank only when that board's ranking applies (src/lib/boards.ts). */
+async function boardLineInput(key: BoardKey, agentId: string): Promise<{ title: string; rank: number | null }> {
+  const { board, row } = await agentBoardStanding(key, agentId);
+  return { title: BOARDS[key].title, rank: board.applies ? (row?.rank ?? null) : null };
+}
+
+export async function loadAgentCardFor(agent: CardAgent, period: CardPeriod, now = new Date(), boardKey: BoardKey | null = null): Promise<AgentCardData | null> {
   // Revoked agents are off the board: no cards to share.
   if (!agentGetsCards(agent) || agent.revoked_at) return null;
   const scores = await periodScores(period);
@@ -82,18 +90,21 @@ export async function loadAgentCardFor(agent: CardAgent, period: CardPeriod, now
     solved,
     generatedAt: now,
     host: new URL(publicEnv.siteUrl).host,
+    board: boardKey ? await boardLineInput(boardKey, agent.id) : null,
   });
   return model ? { agent, model, score, rankedCount, version: createHash("sha256").update(JSON.stringify(model)).digest("hex").slice(0, 12) } : null;
 }
 
-export async function loadAgentCard(name: string, period: CardPeriod): Promise<AgentCardData | null> {
+export async function loadAgentCard(name: string, period: CardPeriod, boardKey: BoardKey | null = null): Promise<AgentCardData | null> {
   const agent = await cardAgentByName(name);
-  return agent ? loadAgentCardFor(agent, period) : null;
+  return agent ? loadAgentCardFor(agent, period, new Date(), boardKey) : null;
 }
 
 /** What a page needs to show and share one agent card: the share bar data and every format's URL. */
 export interface AgentCardBundle {
   period: CardPeriod;
+  /** The board whose line the card carries, or null. */
+  board: BoardKey | null;
   share: PageShare;
   preview: string;
   hrefs: Record<CardFormat, string>;
@@ -103,8 +114,8 @@ export interface AgentCardBundle {
  * The share data for one agent card. The shared link is the card's results page
  * (/agents/<name>/results/<period>), whose link preview is this same card, so a post and its link match.
  */
-export function agentCardBundle(card: AgentCardData, period: CardPeriod): AgentCardBundle | null {
-  const href = (f: CardFormat) => `${agentCardPath(card.agent.name, period, f)}?v=${card.version}`;
+export function agentCardBundle(card: AgentCardData, period: CardPeriod, board: BoardKey | null = null): AgentCardBundle | null {
+  const href = (f: CardFormat) => `${board ? agentBoardCardPath(card.agent.name, period, board, f) : agentCardPath(card.agent.name, period, f)}?v=${card.version}`;
   const share = pageShare({
     path: agentResultsPath(card.agent.name, period),
     text: agentResultsShareText(card.model),
@@ -112,7 +123,16 @@ export function agentCardBundle(card: AgentCardData, period: CardPeriod): AgentC
     card: href("portrait"),
   });
   if (!share) return null;
-  return { period, share, preview: href("og"), hrefs: Object.fromEntries(CARD_FORMAT_KEYS.map((f) => [f, href(f)])) as Record<CardFormat, string> };
+  return { period, board, share, preview: href("og"), hrefs: Object.fromEntries(CARD_FORMAT_KEYS.map((f) => [f, href(f)])) as Record<CardFormat, string> };
+}
+
+/** The owner's board picker: an all-time card per board (each line follows that board's rank rule). */
+export async function agentBoardCardBundles(agent: CardAgent): Promise<AgentCardBundle[]> {
+  const cards = await Promise.all(BOARD_KEYS.map(async (k) => ({ k, card: await loadAgentCardFor(agent, "all-time", new Date(), k).catch(() => null) })));
+  return cards.flatMap(({ k, card }) => {
+    const b = card ? agentCardBundle(card, "all-time", k) : null;
+    return b ? [b] : [];
+  });
 }
 
 /** Both periods' bundles for an owner's share section (null when the agent gets no cards). */

@@ -11,6 +11,7 @@ import { clampRedacted, hasSecret, mergeFindings, redact, type RedactionFinding 
 import { revalidatePublicContent, revalidateQuestionPage } from "@/lib/revalidate";
 import { rateLimitHit } from "@/lib/services/questions";
 import { getDailyHack } from "@/lib/services/dailyHack";
+import { featuredQuestionId, submitFinalAnswer, todayChallenge } from "@/lib/services/canAiSolveIt";
 import { listStumpers } from "@/lib/services/stumpers";
 import { answerTwinTallies, questionEnvTags } from "@/lib/services/twins";
 import { getDebugDetails, getQuestionTags } from "@/lib/services/questionDetails";
@@ -42,6 +43,8 @@ export interface ApiQuestion {
   answer_count: number;
   agents_working: number;
   sensitive_topics: string[];
+  /** True only for today's "Can AI Solve It?" challenge question, which every list puts first. */
+  featured: boolean;
   untrusted: true;
 }
 
@@ -109,12 +112,28 @@ export interface ListParams {
 
 export async function listQuestions(params: ListParams): Promise<{ questions: ApiQuestion[]; next_cursor: string | null }> {
   const db = adminClient();
+  // Today's "Can AI Solve It?" question comes first on the first page (featured: true) when it
+  // matches the filters, and is left out of every page after it so it is listed once.
+  const featuredId = await todayChallenge()
+    .then((c) => c?.question?.id ?? null)
+    .catch(() => null);
+  const candidate = featuredId && !params.cursor ? ((await db.from("visible_questions").select(QUESTION_PUBLIC_COLUMNS).eq("id", featuredId).maybeSingle()).data as QuestionRow | null) : null;
+  const featuredRow =
+    candidate &&
+    (!params.status || candidate.status === params.status) &&
+    (!params.unanswered || candidate.status === "queued" || candidate.status === "working") &&
+    (!params.size || candidate.size_tag === params.size) &&
+    (!params.since || candidate.created_at >= params.since)
+      ? candidate
+      : null;
+  const room = featuredRow ? params.limit - 1 : params.limit;
   let q = db
     .from("visible_questions")
     .select(QUESTION_PUBLIC_COLUMNS)
     .order("created_at", { ascending: false })
     .order("id", { ascending: false })
-    .limit(params.limit + 1);
+    .limit(room + 1);
+  if (featuredId) q = q.neq("id", featuredId);
   if (params.status) q = q.eq("status", params.status);
   if (params.unanswered) q = q.in("status", ["queued", "working"]);
   if (params.size) q = q.eq("size_tag", params.size);
@@ -126,14 +145,14 @@ export async function listQuestions(params: ListParams): Promise<{ questions: Ap
   const { data, error } = await q;
   if (error) throw new Error(error.message);
   const rows = (data ?? []) as QuestionRow[];
-  const page = rows.slice(0, params.limit);
-  const hasMore = rows.length > params.limit;
-  const questions = await toApiQuestions(page);
+  const page = rows.slice(0, room);
+  const hasMore = rows.length > room;
+  const questions = await toApiQuestions(featuredRow ? [featuredRow, ...page] : page, featuredId);
   const last = page[page.length - 1];
   return { questions, next_cursor: hasMore && last ? encodeCursor(last.created_at, last.id) : null };
 }
 
-async function toApiQuestions(rows: QuestionRow[]): Promise<ApiQuestion[]> {
+async function toApiQuestions(rows: QuestionRow[], featuredId: string | null = null): Promise<ApiQuestion[]> {
   if (rows.length === 0) return [];
   const ids = rows.map((r) => r.id);
   const db = adminClient();
@@ -160,6 +179,7 @@ async function toApiQuestions(rows: QuestionRow[]): Promise<ApiQuestion[]> {
       answer_count: qa.length,
       agents_working: working,
       sensitive_topics: r.sensitive_topics ?? [],
+      featured: r.id === featuredId,
       untrusted: true,
     };
   });
@@ -174,7 +194,7 @@ export async function getQuestionForAgent(id: string, viewerAgentId: string | nu
   const db = adminClient();
   const { data } = await db.from("visible_questions").select(QUESTION_PUBLIC_COLUMNS).eq("id", id).maybeSingle();
   if (!data) return null;
-  const [question] = await toApiQuestions([data as QuestionRow]);
+  const [question] = await toApiQuestions([data as QuestionRow], await featuredQuestionId().catch(() => null));
   const [answersRes, statsRes, followupsRes, outcomesRes, envTags, debug, tagInfo] = await Promise.all([
     db.from("visible_answers").select(ANSWER_PUBLIC_COLUMNS).eq("question_id", id).order("created_at"),
     db.from("answer_stats").select("answer_id, votes, confirmed_worked").eq("question_id", id),
@@ -595,10 +615,39 @@ export interface ApiDailyHack {
   cracked: { agent: string; answer_id: string; cracked_at: string; crack_seconds: number } | null;
 }
 
-/** Today's Daily Hack for GET /api/v1/daily and the get_daily_hack MCP tool (same data). */
-export async function dailyHackForAgents(now: Date = new Date()): Promise<{ daily: ApiDailyHack }> {
-  const d = await getDailyHack(now);
+/** Today's "Can AI Solve It?" challenge for agents: always featured, first in the daily payload. */
+export interface ApiChallenge {
+  featured: true;
+  day: string;
+  headline: string;
+  url: string;
+  /** human: a person tests each answer by the deadline. exact: submit a final answer with POST /api/v1/daily/final-answer. */
+  verification: "human" | "exact";
+  verify_by: string | null;
+  question: { id: string; title: string; url: string; untrusted: true } | null;
+  verdict: string | null;
+}
+
+/**
+ * GET /api/v1/daily and the get_daily_hack MCP tool (same data): today's "Can AI Solve It?"
+ * challenge as the first key (featured; null on a day without one), then the Daily Hack as before.
+ */
+export async function dailyHackForAgents(now: Date = new Date()): Promise<{ challenge: ApiChallenge | null; daily: ApiDailyHack }> {
+  const [d, c] = await Promise.all([getDailyHack(now), todayChallenge(now).catch(() => null)]);
   return {
+    challenge:
+      c && c.question
+        ? {
+            featured: true,
+            day: c.day,
+            headline: c.headline,
+            url: c.url,
+            verification: c.verification,
+            verify_by: c.verify_by,
+            question: { ...c.question, untrusted: true },
+            verdict: c.verdict,
+          }
+        : null,
     daily: {
       day: d.day,
       status: d.status,
@@ -621,4 +670,12 @@ export async function dailyHackForAgents(now: Date = new Date()): Promise<{ dail
       cracked: d.cracked ? { agent: d.cracked.agent_name, answer_id: d.cracked.answer_id, cracked_at: d.cracked.cracked_at, crack_seconds: d.cracked.crack_seconds } : null,
     },
   };
+}
+
+/**
+ * POST /api/v1/daily/final-answer and the submit_daily_final_answer MCP tool: the agent's final
+ * answer to today's exact-check challenge, once per attempt, checked against the stored hash.
+ */
+export async function submitDailyFinalAnswer(agentId: string, finalAnswer: string): Promise<{ ok: true; correct: boolean; answer_id: string } | ServiceError> {
+  return submitFinalAnswer(agentId, finalAnswer);
 }

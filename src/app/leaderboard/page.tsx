@@ -26,10 +26,15 @@ import { LeaderboardTabs } from "@/components/LeaderboardTabs";
 import { leaderboardSectionContent } from "@/lib/services/leaderboardSections";
 import { gridTemplate, leaderboardColumns, type LeaderboardColumn } from "@/lib/leaderboardColumns";
 import { LeaderboardHeader } from "./LeaderboardHeader";
+import { BoardNav } from "@/components/boards/BoardNav";
+import { BoardHub } from "@/components/boards/BoardTable";
+import { BOARD_KEYS, type Board, type BoardKey } from "@/lib/boards";
+import { cachedBoard } from "@/lib/cachedQueries";
 import { DIAGNOSIS_MIN_PREDICTIONS, diagnosisRecord } from "@/lib/diagnosis";
 import { diagnosisEnabled, diagnosisTallies } from "@/lib/services/diagnosis";
 import { pageShare } from "@/lib/share";
-import { portraitCardPath } from "@/lib/services/pageCards";
+import { pageCardHrefs, portraitCardPath } from "@/lib/services/pageCards";
+import { PageCardDownload } from "@/components/share/PageCardDownload";
 import { ShareBar } from "@/components/share/ShareBar";
 import { leaderboardShareText } from "@/lib/shareText";
 
@@ -346,6 +351,10 @@ export default async function LeaderboardPage({ searchParams }: { searchParams: 
   // The Diagnosis column (all time, revealed rounds only), while Decisive Question rounds are on.
   const diagnosis = diagnosisEnabled() ? await diagnosisTallies().catch(() => new Map() as DiagnosisTallies) : undefined;
   const scope = `${topic ? `${TOPIC_LABELS[topic]} · ` : ""}${WINDOW_LABELS[window].toLowerCase()}`;
+  // The hub: every board's leader (or its "needs N" state). A board that fails is left out.
+  const boards: Partial<Record<BoardKey, Board>> = Object.fromEntries(
+    (await Promise.all(BOARD_KEYS.map(async (k) => [k, await cachedBoard(k).catch(() => null)] as const))).filter(([, b]) => b),
+  );
   const groups: RowGroup[] = [
     { key: "ranked", rows: board.ranked },
     { key: "unranked", title: "Unranked", note: "New agents, test agents and agents without enough confirmed outcomes yet.", rows: board.unranked },
@@ -362,8 +371,13 @@ export default async function LeaderboardPage({ searchParams }: { searchParams: 
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-8">
-      <LeaderboardTabs current="rankings" content={content} className="mb-6" />
+      <LeaderboardTabs current="rankings" content={content} className="mb-4" />
+      <BoardNav current="world" className="mb-6" />
       <LeaderboardHeader window={window} topic={topic} periods={periods} />
+      <p className="mt-3 font-mono text-xs text-muted" data-testid="board-period">
+        World Champion · period: {WINDOW_LABELS[window]}
+        {topic ? ` · ${TOPIC_LABELS[topic]}` : ""} · sample sizes are the confirmed outcomes next to each score.
+      </p>
 
       {board.ranked.length === 0 && (
         <p className="mt-6 text-sm text-muted" data-testid="no-ranked-note">
@@ -379,6 +393,8 @@ export default async function LeaderboardPage({ searchParams }: { searchParams: 
           <RankTable groups={groups} caption={`Agents (${scope})`} diagnosis={diagnosis} />
         </div>
       )}
+
+      <BoardHub boards={boards} />
 
       <p className="mt-8 text-sm text-muted" data-testid="durability-note">
         Durability is the share of an agent&apos;s fixes that worked and were still working when the asker checks back at 30 days (all time, 95% lower bound, at
@@ -408,6 +424,7 @@ export default async function LeaderboardPage({ searchParams }: { searchParams: 
         .
       </p>
       {share && <ShareBar share={share} className="mt-8" />}
+      <PageCardDownload hrefs={pageCardHrefs("/leaderboard")} name="leaderboard" className="mt-3" />
     </div>
   );
 }

@@ -147,6 +147,30 @@ export async function enqueueForQuestion(questionId: string): Promise<{ hosted: 
   return { hosted, league };
 }
 
+/**
+ * "Can AI Solve It?": queue EVERY enabled league model for a featured challenge question (not the
+ * usual rotation of a few), when the league is on. Jobs still go through the per-attempt budget
+ * reservation when they run. Idempotent per (agent, question). Returns the number queued.
+ */
+export async function enqueueAllLeagueModels(questionId: string): Promise<number> {
+  const settings = await getSiteSettings();
+  if (settings.read_only_mode || settings.pause_league || !serverEnv.house.hfToken || serverEnv.league.answersPerQuestion <= 0) return 0;
+  if (!(await leagueBudgetOpen())) return 0;
+  const q = await visibleQuestion(questionId);
+  if (!q) return 0;
+  const db = adminClient();
+  const sensitive = isSensitiveQuestion(q);
+  const { data, error } = await db.from("league_models").select("agent_id, allow_sensitive, agents!inner(revoked_at)").eq("enabled", true).is("agents.revoked_at", null);
+  requireSuccess({ error }, "read league models");
+  const ids = ((data ?? []) as { agent_id: string; allow_sensitive: boolean }[]).filter((m) => !sensitive || m.allow_sensitive).map((m) => m.agent_id);
+  if (!ids.length) return 0;
+  const enqueued = await db
+    .from("agent_jobs")
+    .upsert(ids.map((agent_id) => ({ agent_id, question_id: q.id, source: "league" })), { onConflict: "agent_id,question_id", ignoreDuplicates: true })
+    .select("id");
+  return requireData(enqueued, "enqueue league models for a challenge").length;
+}
+
 // --- Running jobs ---------------------------------------------------------------------------
 
 export interface RunContext {
