@@ -58,8 +58,10 @@ this order:
 2. **Apply to production.** Apply the new migrations, in version order, to the production database (Supabase SQL
    editor, `npx supabase db push`, or Claude with the Supabase connector). Record the versions in the PR's checklist.
    Migrations must be safe for the code that is still live: the old deploy keeps running until the merge deploys.
-3. **Merge.** Vercel deploys `main`.
-4. **Verify `/api/health`.** It must return `200` with `"migrations": "current"` once the deploy is live:
+3. **`migrations-applied` goes green.** Re-run the PR's failed `migrations-applied` job (below). No new commit is
+   needed.
+4. **Merge.** Vercel deploys `main`.
+5. **Verify `/api/health`.** It must return `200` with `"migrations": "current"` once the deploy is live:
 
    ```bash
    curl -sS https://project-lucy.com/api/health
@@ -72,8 +74,58 @@ How the check works: `npm run build` (and `dev`, `test`, `lint`, `typecheck`) ru
 `scripts/gen-migration-version.mjs`, which writes the newest version in `supabase/migrations/` to the uncommitted
 `src/generated/migrations.ts` and fails the build if the folder has no migrations. `/api/health` compares it with
 `public.latest_applied_migration()` (service role only), caches the result for 60 seconds, and answers `503` while
-the database is behind. A database that is ahead of the build is fine: that is step 2 before step 3. The hourly
+the database is behind. A database that is ahead of the build is fine: that is step 2 before step 4. The hourly
 canary fails on that `503` and opens a `canary-down` issue within the hour.
+
+### Merge gate
+
+#60, #61 and #64 merged before their migrations were applied to production, and #64 and #65 both used version
+`20261221000001`. Two required checks on `main` (`.github/workflows/migration-gate.yml`) now stop both:
+
+- **`migration-versions`** fails when two migrations share a version prefix, a new migration's filename doesn't
+  match `^\d{14}_[a-z0-9_]+\.sql$`, a new migration's version is lower than or equal to the newest one already on
+  `main`, or the PR modifies, renames or deletes a migration that is already on `main`. A PR whose branch falls
+  behind a newer migration on `main` must renumber its own (unmerged) migrations.
+- **`migrations-applied`** fails unless production has applied every migration the PR adds or changes. It asks
+  `GET /api/internal/migrations` on the production site, which lists the applied versions
+  (`public.applied_migration_versions()`, service role only), with `Authorization: Bearer $MIGRATIONS_CHECK_TOKEN`.
+  A PR without migrations passes without calling it. A missing secret fails the check with a message. It never
+  passes silently.
+
+The flow for a PR with migrations:
+
+1. The PR adds a migration. `migration-versions` checks its name and version; `migrations-applied` fails.
+2. It gets reviewed and applied to production (steps 1 and 2 above).
+3. `migrations-applied` goes green: on the PR's **Checks** tab, open the failed run and choose
+   **Re-run failed jobs**. It reads production again; no new commit is needed.
+4. Merge.
+
+Both jobs run on `pull_request_target` with the workflow and `scripts/check-migration-versions.mjs` from the base
+branch, so a PR can't change its own gate (changes to the gate take effect once merged). Nothing from the PR is
+checked out or run. The token never appears in the log: GitHub masks secrets, and the checker prints neither the token
+nor the site URL.
+
+One-time setup (manual):
+
+1. Generate a token: `openssl rand -hex 32` (the route stays a 404 for anything shorter than 32 characters).
+2. **Vercel:** add `MIGRATIONS_CHECK_TOKEN` with that value to **Production** only, marked **Sensitive**, then
+   redeploy production so the running deploy has it.
+3. **GitHub:** under Settings → Secrets and variables → Actions, add the repository **secret**
+   `MIGRATIONS_CHECK_TOKEN` with the same value, and the repository **variable** `MIGRATIONS_CHECK_SITE_URL` with
+   the production origin (`https://project-lucy.com`). GitHub lists a variable's value in the job log's step header;
+   to keep the URL out of the log, store it as a secret with the same name instead (the workflow reads the secret
+   first).
+4. **Branch protection on `main`:** require the status checks `migrations-applied` and `migration-versions`. They
+   appear in the list once each has run on a PR. Also turn on **Require branches to be up to date before merging**,
+   so `migration-versions` runs against the newest `main`.
+
+To check the endpoint by hand (prints the versions only):
+
+```bash
+curl -sS -H "Authorization: Bearer $MIGRATIONS_CHECK_TOKEN" https://project-lucy.com/api/internal/migrations
+```
+
+To rotate the token, change it in Vercel (redeploy) and in GitHub, then re-run any open PR's `migrations-applied`.
 
 ## 2. Vercel (Hobby plan, no crons)
 

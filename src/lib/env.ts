@@ -46,6 +46,10 @@ export const serverEnv = {
   get cronSecret() {
     return process.env.CRON_SECRET || "";
   },
+  /** CI's migrations-applied check (GET /api/internal/migrations). Unset or shorter than 32 characters: the route is a 404. */
+  get migrationsCheckToken() {
+    return process.env.MIGRATIONS_CHECK_TOKEN || "";
+  },
   limits: {
     get questionsPerHour() {
       return num("RATE_LIMIT_QUESTIONS_PER_HOUR", 5);

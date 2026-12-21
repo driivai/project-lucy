@@ -90,7 +90,7 @@ jobs:
               + $named
               + (if $other > 0 then ["- \($other) other file(s) under `supabase/migrations/`"] else [] end)
               + ["",
-                 "Order: review → apply to production → merge → verify `/api/health` returns 200.",
+                 "Order: review → apply to production → re-run `migrations-applied` until it is green → merge → verify `/api/health` returns 200.",
                  "See `docs/deploy.md`, \"Releasing a PR with migrations\"."]
             | join("\n")
           end
