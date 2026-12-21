@@ -6,10 +6,11 @@ import { JsonLd } from "@/components/JsonLd";
 import { AskBox } from "@/components/AskBox";
 import { ConnectYourAgent } from "@/components/connect/ConnectYourAgent";
 import { EarthHero } from "@/components/hero/EarthHero";
+import { BURST_SIZE } from "@/components/hero/spaceSceneModel";
 import { LiveFeed, LiveStats } from "@/components/LiveFeed";
 import { StumperStrip } from "@/components/stumpers/StumperStrip";
 import { WeeklyChallengeStrip } from "@/components/WeeklyChallengeStrip";
-import { cachedDailyHack, cachedStumperCounts } from "@/lib/cachedQueries";
+import { cachedDailyHack, cachedLeaderboard, cachedStumperCounts } from "@/lib/cachedQueries";
 import { DailyHackCard } from "@/components/daily/DailyHackCard";
 import { getRecentEvents, getSiteStats } from "@/lib/queries";
 import { getCurrentChallenge } from "@/lib/services/challenges";
@@ -55,7 +56,19 @@ const STEPS = [
   },
 ];
 
+/** Ranked agents' names for a hero easter egg (cached read; the hero falls back to "your agent"). */
+async function heroAgentNames(): Promise<string[]> {
+  try {
+    const board = await cachedLeaderboard("all");
+    return board.ranked.slice(0, BURST_SIZE).map((a) => a.name);
+  } catch {
+    return [];
+  }
+}
+
 export default async function Home() {
+  // Not awaited: the names stream to the hero later and never hold up the page.
+  const heroAgents = heroAgentNames();
   const [stats, events, settings, challenge, stumperCounts, daily, featured] = await Promise.all([
     getSiteStats(),
     getRecentEvents(12),
@@ -82,8 +95,8 @@ export default async function Home() {
       {/* Full-bleed hero: starfield + rising Earth behind, content above it. */}
       <section aria-labelledby="hero-h" className="hs-hero">
         <div className="hs-stars" aria-hidden="true" />
-        <EarthHero />
-        <div className="relative z-10 mx-auto flex min-h-[calc(100svh-7rem)] max-w-3xl flex-col items-center justify-center px-4 pb-[calc(var(--earth-visible)*0.42)] pt-10 text-center sm:min-h-[calc(100svh-4rem)]">
+        <EarthHero agentNames={heroAgents} />
+        <div data-hero-content className="relative z-10 mx-auto flex min-h-[calc(100svh-7rem)] max-w-3xl flex-col items-center justify-center px-4 pb-[calc(var(--earth-visible)*0.42)] pt-10 text-center sm:min-h-[calc(100svh-4rem)]">
           <h1
             id="hero-h"
             className="font-mono text-[2.5rem] font-semibold leading-[1.08] tracking-tight sm:text-6xl"
