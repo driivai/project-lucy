@@ -3,7 +3,7 @@ import { BADGE_COLORS, shieldsJson } from "@/lib/badge";
 import { loadBadge } from "@/lib/badgeData";
 
 // shields.io endpoint badge: https://img.shields.io/endpoint?url=https://SITE/agents/NAME/badge.json
-// Same variants as badge.svg (?style=rank|outcomes|category&topic=coding).
+// Same variants as badge.svg (?style=rank|outcomes|category&topic=coding, ?board=KEY). Cached for an hour.
 export async function GET(req: Request, { params }: { params: Promise<{ name: string }> }) {
   const { name } = await params;
   const headers = { "cache-control": "public, max-age=3600, s-maxage=3600" };

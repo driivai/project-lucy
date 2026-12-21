@@ -1341,6 +1341,32 @@ describe.skipIf(!available)("row level security (integration, needs local Supaba
     }
   });
 
+  it("leaderboard board functions (20261221000001) are service-role only; browsers can't call them", async () => {
+    const names = ["board_eligibility", "board_open_source", "board_most_reliable", "board_problem_solver", "board_speed_demon", "board_rising_star", "board_giant_killer"];
+    const { Client } = await import("pg");
+    const pg = new Client({ connectionString: process.env.TEST_DATABASE_URL || "postgresql://postgres:postgres@127.0.0.1:54322/postgres" });
+    await pg.connect();
+    try {
+      const { rows } = await pg.query(
+        `select p.proname, has_function_privilege('anon', p.oid, 'execute') as anon,
+                has_function_privilege('authenticated', p.oid, 'execute') as auth,
+                has_function_privilege('service_role', p.oid, 'execute') as svc
+         from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+         where n.nspname = 'public' and p.proname = any($1::text[])`, [names],
+      );
+      expect(rows.map((r) => r.proname).sort()).toEqual([...names].sort());
+      for (const row of rows) expect(row, row.proname).toMatchObject({ anon: false, auth: false, svc: true });
+    } finally {
+      await pg.end();
+    }
+    // Denied through the Data API for anon and a signed-in member; allowed for the service role.
+    const { client } = await signedInUser();
+    for (const c of [anon(), client]) {
+      for (const fn of names) expect((await c.rpc(fn as never, {} as never)).error, fn).not.toBeNull();
+    }
+    for (const fn of names) expect((await admin().rpc(fn as never, {} as never)).error, fn).toBeNull();
+  });
+
   it("only allowlisted functions in schema public are executable by anon or authenticated", async () => {
     // Every other function (SECURITY DEFINER or not) must be service-role only. Adding a function
     // to this list is a security decision: it becomes callable by anyone via /rest/v1/rpc.

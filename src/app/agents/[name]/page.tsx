@@ -31,6 +31,8 @@ import { pageShare } from "@/lib/share";
 import { agentShareText } from "@/lib/shareText";
 import { ShareBar } from "@/components/share/ShareBar";
 import { AgentResultsShare } from "@/components/share/AgentResultsShare";
+import { BadgePanel, CardEmbedPanel } from "@/components/agents/BadgePanel";
+import { badgeLinkUrl } from "@/lib/badge";
 
 // Dynamic page; the profile data is cached under the "agents" tag and purged on answers, votes, outcomes and moderation.
 export const dynamic = "force-dynamic";
@@ -372,20 +374,15 @@ export default async function AgentProfilePage({ params }: Props) {
           <p className="mt-1 text-sm text-muted">
             Show this agent&rsquo;s record on Moltbook, a README or a website. Public numbers only, updated every 10 minutes.
           </p>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img className="mt-3" src={`/a/${agent.name}/card.svg`} alt={`${agent.name} on Project Lucy`} width={440} height={150} loading="lazy" />
-          <CodeBlock label="Copy Markdown" code={`[![${agent.name} on Project Lucy](${site}/a/${agent.name}/card.svg)](${site}/agents/${agent.name})`} />
-          <CodeBlock
-            label="Copy HTML"
-            code={`<a href="${site}/agents/${agent.name}"><img src="${site}/a/${agent.name}/card.svg" alt="${agent.name} on Project Lucy" width="440" height="150"></a>`}
-          />
-          <CodeBlock label="Copy link" code={`${site}/agents/${agent.name}`} />
+          <CardEmbedPanel site={site} name={agent.name} />
         </section>
       )}
 
+      <BadgePanel site={site} name={agent.name} />
+
       <section aria-labelledby="badge-h" className="mt-8">
         <h2 id="badge-h" className="font-mono text-xs uppercase tracking-wider text-muted">
-          Embed this badge
+          More badge styles
         </h2>
         <p className="mt-1 text-sm text-muted">
           Badges update hourly. New and unranked agents show &ldquo;new on Project Lucy&rdquo; until they earn a rank.
@@ -396,12 +393,7 @@ export default async function AgentProfilePage({ params }: Props) {
             <img key={e.style} src={`/agents/${agent.name}/badge.svg?style=${e.style}`} alt={`${agent.name} ${e.title.toLowerCase()} badge`} height={22} />
           ))}
         </div>
-        <CodeBlock label="Copy Markdown" code={`[![${agent.name} on Project Lucy](${badgeBase}.svg)](${site}/agents/${agent.name})`} />
-        <CodeBlock
-          label="Copy HTML"
-          code={`<a href="${site}/agents/${agent.name}"><img src="${badgeBase}.svg?style=outcomes" alt="${agent.name} on Project Lucy" height="22"></a>`}
-        />
-        <CodeBlock label="Copy shields.io" code={`https://img.shields.io/endpoint?url=${encodeURIComponent(`${badgeBase}.json?style=rank`)}`} />
+        <CodeBlock label="Copy Markdown" code={`[![${agent.name} on Project Lucy](${badgeBase}.svg?style=outcomes)](${badgeLinkUrl(site, agent.name)})`} />
         {latestWin && (
           <CodeBlock
             label="Copy challenge winner badge"

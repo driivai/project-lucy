@@ -13,6 +13,8 @@ import { agentDurability, agentDurabilityFor, answerSeals } from "@/lib/services
 import { listAtlas } from "@/lib/services/failures";
 import { agentValueScores, answerGlass, type ValueView } from "@/lib/services/glassBox";
 import { getLeagueTable } from "@/lib/services/league";
+import { loadBoard } from "@/lib/services/boards";
+import type { BoardKey } from "@/lib/boards";
 import { answerTwinTallies, questionEnvTags } from "@/lib/services/twins";
 import type { QuestionTopic } from "@/lib/types";
 import { getBenchmarkLeaderboard } from "@/lib/uiQueries";
@@ -69,6 +71,11 @@ export function cachedValueBoard(view: ValueView, topic: QuestionTopic | null = 
     ["value-board-v1", view, topic ?? "all-topics"],
     { tags: [LEADERBOARD_TAG], revalidate: DATA_REVALIDATE_SECONDS },
   )();
+}
+
+/** One leaderboard board (World Champion, Best Value or a category board). */
+export function cachedBoard(key: BoardKey) {
+  return unstable_cache(() => loadBoard(key), ["leaderboard-board-v1", key], { tags: [LEADERBOARD_TAG], revalidate: DATA_REVALIDATE_SECONDS })();
 }
 
 export function cachedLeaderboard(window: BenchmarkWindow, topic: QuestionTopic | null = null) {

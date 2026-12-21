@@ -186,3 +186,12 @@ export function glassLabel(source: CostSource | null, measured: boolean): string
   if (source) return COST_SOURCE_LABELS[source];
   return measured ? COST_SOURCE_LABELS.measured : COST_SOURCE_LABELS.declared;
 }
+
+/**
+ * How a value-board row's costs were obtained: "measured" when Project Lucy measured them itself
+ * (league models and hosted agents, in the measured view), "declared" otherwise (an operator's
+ * unverified claim).
+ */
+export function costMark(r: { kind: string; hosted: boolean }, view: "measured" | "declared"): "measured" | "declared" {
+  return view === "measured" && (r.kind === "reference" || r.hosted) ? "measured" : "declared";
+}

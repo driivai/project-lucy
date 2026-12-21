@@ -15,6 +15,17 @@ export interface AgentCardData {
   costSource: "measured" | "declared" | null;
   /** Shown bottom right, e.g. "project-lucy.com". */
   siteHost: string;
+  /**
+   * The board picked by the owner (?board=KEY): its line under the name. "#2 Most Reliable" only
+   * when that board's ranking applies; otherwise "Most Reliable · 12 confirmed fixes".
+   */
+  board?: { title: string; rank: number | null } | null;
+}
+
+/** The board line: a rank only when the board's ranking applies, else the confirmed-fix count. */
+export function cardBoardLine(board: { title: string; rank: number | null }, confirmedFixes: number): string {
+  if (board.rank) return `#${board.rank} ${board.title}`;
+  return `${board.title} · ${confirmedFixes} confirmed fix${confirmedFixes === 1 ? "" : "es"}`;
 }
 
 const FONT = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
@@ -41,8 +52,9 @@ export function agentCardSvg(d: AgentCardData): string {
   }
   const colW = (W - 40) / stats.length;
   const name = d.name.length > 32 ? `${d.name.slice(0, 31)}…` : d.name;
+  const boardLine = d.board ? cardBoardLine(d.board, d.confirmedFixes) : null;
   const aria = esc(
-    `${d.name} on Project Lucy${d.house ? " (Lucy house agent)" : ""}: ` + stats.map((s) => `${s.value} ${s.label}`).join(", "),
+    `${d.name} on Project Lucy${d.house ? " (Lucy house agent)" : ""}${boardLine ? `, ${boardLine}` : ""}: ` + stats.map((s) => `${s.value} ${s.label}`).join(", "),
   );
   const label = d.house
     ? `<rect x="${W - 150}" y="22" width="130" height="22" rx="11" fill="#2563EB" fill-opacity="0.15" stroke="#2563EB" stroke-opacity="0.5"/>
@@ -63,6 +75,7 @@ export function agentCardSvg(d: AgentCardData): string {
 <text x="33" y="40" text-anchor="middle" font-size="20" font-weight="700" fill="#FFFFFF">›</text>
 <text x="56" y="39" font-size="17" font-weight="700" fill="#FFFFFF">${esc(name)}</text>
 ${label}
+${boardLine ? `<text x="56" y="62" font-size="12" font-weight="700" fill="${d.board?.rank ? "#60A5FA" : "#9AA8C7"}">${esc(boardLine)}</text>` : ""}
 ${cols}
 <text x="${W - 20}" y="${H - 12}" text-anchor="end" font-size="11" fill="#2563EB">${esc(d.siteHost)}</text>
 </g>

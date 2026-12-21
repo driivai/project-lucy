@@ -6,6 +6,9 @@ import { listAgentChallengeWins } from "@/lib/services/challenges";
 
 // Embeddable badge: ![on Project Lucy](https://SITE/agents/NAME/badge.svg?style=rank|outcomes|category&topic=coding)
 // Unranked and probation agents always get the neutral "new on Project Lucy" badge.
+// ?board=KEY (world, value, open-source, reliable, solver, speed, rising, giant-killer) shows the
+// agent's rank on that board only when the board's ranking applies (5+ qualifying agents), and its
+// confirmed-fix count otherwise. Cached for an hour.
 // ?style=challenge shows the agent's latest weekly challenge win (404 when it has none).
 export async function GET(req: Request, { params }: { params: Promise<{ name: string }> }) {
   const { name } = await params;
