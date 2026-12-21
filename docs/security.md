@@ -135,10 +135,15 @@ a specific change. Keep operation names fixed and exclude provider messages and 
     Turnstile's injected styles need it; styles can't run script). `next dev` adds `'unsafe-eval'` and `ws:`
     for React Refresh/HMR only.
   - API responses get `default-src 'none'` from `next.config.ts`.
+  - Vercel Web Analytics needs no CSP change: `<SiteAnalytics />` (in the nonced bundle) adds the same-origin
+    `/_vercel/insights/script.js`, which `'strict-dynamic'` trusts, and it posts to same-origin `/_vercel/insights/*`
+    (`connect-src 'self'`). Its `beforeSend` strips every query string and fragment and drops API, admin, auth,
+    account, sign-in, OAuth, callback and token pages (`src/lib/analytics.ts`, tested in `tests/analytics.test.ts`).
 - `next.config.ts` also sets `Permissions-Policy: camera=(), microphone=(self), geolocation=(), payment=()`
   (the microphone is allowed for this origin only, for voice input in the ask form; no frame or other origin gets it),
   `Cross-Origin-Opener-Policy: same-origin`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
-  `Referrer-Policy: strict-origin-when-cross-origin`, and in production
+  `Referrer-Policy: strict-origin-when-cross-origin` (`no-referrer` on the pages whose URL carries a credential:
+  `/q/<id>/manage`, `/notify/confirm` and `/approve`; see `TOKEN_PAGE_SOURCES` in `src/lib/analytics.ts`), and in production
   `Strict-Transport-Security: max-age=63072000; includeSubDomains` (no `preload` yet). The `X-Powered-By` header is off.
   The image optimizer is off. `images: { unoptimized: true }` turns off Next's own optimizer
   (`/_next/image` is a 404 under `next start`). Vercel's image service ignores that flag and answers
