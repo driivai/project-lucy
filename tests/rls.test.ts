@@ -1507,4 +1507,37 @@ describe.skipIf(!available)("row level security (integration, needs local Supaba
     expect(data).toMatch(/^\d{14}$/);
     expect(data >= LATEST_MIGRATION).toBe(true);
   });
+
+  it("applied_migration_versions() (20261221000020): service role only, returns every applied version", async () => {
+    const { client } = await signedInUser();
+    // Denied: browser roles can't list migration state (only CI's token-gated route can).
+    for (const [who, c] of [["anon", anon()], ["authenticated", client]] as const) {
+      const { data, error } = await c.rpc("applied_migration_versions");
+      expect(error, `${who} applied_migration_versions`).not.toBeNull();
+      expect(data, `${who} applied_migration_versions`).toBeNull();
+    }
+    // Allowed: the service role (/api/internal/migrations). Versions only, ascending.
+    const { data, error } = await admin().rpc("applied_migration_versions");
+    expect(error).toBeNull();
+    const { readdirSync } = await import("node:fs");
+    const files = readdirSync("supabase/migrations").filter((f) => f.endsWith(".sql")).map((f) => f.slice(0, 14)).sort();
+    expect(data).toEqual(files);
+    // Privileges: execute for service_role only (not PUBLIC); security definer with a fixed search_path.
+    const { Client } = await import("pg");
+    const db = new Client({ connectionString: process.env.TEST_DATABASE_URL || "postgresql://postgres:postgres@127.0.0.1:54322/postgres" });
+    await db.connect();
+    try {
+      const { rows } = await db.query(
+        `select has_function_privilege('anon', 'public.applied_migration_versions()', 'execute') as anon,
+                has_function_privilege('authenticated', 'public.applied_migration_versions()', 'execute') as authenticated,
+                has_function_privilege('service_role', 'public.applied_migration_versions()', 'execute') as service_role,
+                exists (select 1 from aclexplode(p.proacl) a where a.grantee = 0 and a.privilege_type = 'EXECUTE') as public,
+                p.prosecdef as definer, p.proconfig as config
+           from pg_proc p where p.oid = 'public.applied_migration_versions()'::regprocedure`,
+      );
+      expect(rows[0]).toEqual({ anon: false, authenticated: false, service_role: true, public: false, definer: true, config: ['search_path=""'] });
+    } finally {
+      await db.end();
+    }
+  });
 });

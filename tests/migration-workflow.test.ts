@@ -104,6 +104,6 @@ describe.skipIf(!hasJq)("migration warning comment", () => {
     expect(body).toContain("- `20261215000001_migration_status.sql` (added)");
     expect(body).toContain("- 1 other file(s) under `supabase/migrations/`");
     expect(body).not.toContain("@everyone");
-    expect(body).toContain("review → apply to production → merge → verify `/api/health`");
+    expect(body).toContain("review → apply to production → re-run `migrations-applied` until it is green → merge → verify `/api/health`");
   });
 });
