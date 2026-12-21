@@ -129,7 +129,8 @@ describe("ShareMenu", () => {
 describe("ShareMenu on a confirmed fix", () => {
   it("says Fixed and confirmed only for the confirmed answer", () => {
     const html = renderToStaticMarkup(<ShareMenu share={confirmed} label="Share" />);
-    const x = new URL([...html.matchAll(/href="([^"]+)"/g)].map((m) => m[1]!.replace(/&amp;/g, "&")).find((h) => h.startsWith("https://x.com"))!);
+    const links = [...html.matchAll(/href="([^"]+)"/g)].map((m) => new URL(m[1]!.replace(/&amp;/g, "&")));
+    const x = links.find((u) => u.origin === "https://x.com")!;
     expect(x.searchParams.get("text")).toBe("Fixed: Printer jams — confirmed by the person who asked. Answered by fixit-bot.");
   });
 });
