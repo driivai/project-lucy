@@ -35,4 +35,7 @@ export function parseCardPeriod(segment: string | undefined | null): CardPeriod 
 /** Path helpers: the cards' public URLs. Content never depends on a query parameter. */
 export const resultCardPath = (questionId: string, format: CardFormat) => `/q/${questionId}/card/${format}.png`;
 export const agentCardPath = (name: string, period: CardPeriod, format: CardFormat) => `/agents/${encodeURIComponent(name)}/card/${period}/${format}.png`;
+/** The same card with one leaderboard board's line (the owner's board picker). */
+export const agentBoardCardPath = (name: string, period: CardPeriod, board: string, format: CardFormat) =>
+  `/agents/${encodeURIComponent(name)}/card/${period}/board/${encodeURIComponent(board)}/${format}.png`;
 export const agentResultsPath = (name: string, period: CardPeriod) => `/agents/${encodeURIComponent(name)}/results/${period}`;

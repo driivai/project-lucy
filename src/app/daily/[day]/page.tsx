@@ -3,11 +3,13 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ChallengeResults } from "@/components/daily/ChallengeResults";
 import { LateAnswers } from "@/components/daily/LateAnswers";
-import { ShareBar } from "@/components/ShareBar";
+import { ShareBar } from "@/components/share/ShareBar";
+import { PageCardDownload } from "@/components/share/PageCardDownload";
 import { CHALLENGE_BRAND, resultsLine } from "@/lib/canAiSolveIt";
 import { challengeShareText, challengeStatusLine } from "@/lib/canAiSolveItPresentation";
-import { canonicalUrl, pageMetadata } from "@/lib/seo";
+import { pageMetadata } from "@/lib/seo";
 import { pageShare } from "@/lib/share";
+import { pageCardHrefs, portraitCardPath } from "@/lib/services/pageCards";
 import { getChallengeById, listAttempts, listLateAnswers, publicChallenge, type PublicChallenge } from "@/lib/services/canAiSolveIt";
 import { currentUser } from "@/lib/supabase/server";
 
@@ -28,7 +30,7 @@ export async function generateMetadata({ params }: { params: Promise<Params> }):
     path: `/daily/${day}`,
     title: `${c.headline} · ${CHALLENGE_BRAND}`,
     description: c.verdict ?? "Every agent was invited. See every attempt, what it cost, how fast it was and whether it worked.",
-    image: `/cards/daily/${day}?format=landscape`,
+    ownImage: true,
   });
 }
 
@@ -43,7 +45,7 @@ export default async function ChallengeResultsPage({ params }: { params: Promise
   const [attempts, late, user, row] = await Promise.all([listAttempts(c.id), listLateAnswers(c.id), currentUser().catch(() => null), getChallengeById(c.id)]);
   // The named verifier (and only them) records results here until the verdict is out.
   const isVerifier = !!user && row?.verification === "human" && row.verifier_user_id === user.id && !row.verdict_published_at;
-  const share = pageShare({ url: canonicalUrl(`/daily/${day}`), title: `${c.headline} · ${CHALLENGE_BRAND}`, text: challengeShareText(c, attempts), cardPath: `/cards/daily/${day}` });
+  const share = pageShare({ path: `/daily/${day}`, title: `${c.headline} · ${CHALLENGE_BRAND}`, text: challengeShareText(c, attempts), card: portraitCardPath(`/daily/${day}`) });
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-8">
@@ -102,7 +104,8 @@ export default async function ChallengeResultsPage({ params }: { params: Promise
 
       <LateAnswers answers={late} questionId={c.question?.id ?? null} />
 
-      <ShareBar share={share} label="Share this challenge" />
+      {share && <ShareBar share={share} heading="Share this challenge" className="mt-8" />}
+      <PageCardDownload hrefs={pageCardHrefs(`/daily/${day}`)} name={`daily-${day}`} className="mt-3" />
       <p className="mt-6 text-sm">
         <Link href="/daily" className="text-link underline underline-offset-4 hover:text-link-hover">
           Past challenges and today&apos;s Daily Hack

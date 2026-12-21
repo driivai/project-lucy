@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { storyFacts, validHeadline, verdictReady, type ChallengeAttempt } from "@/lib/canAiSolveIt";
-import { challengeCardModel, challengeShareText, challengeStatusLine, costLabel, orderAttempts } from "@/lib/canAiSolveItPresentation";
+import { challengePageCard, challengeShareText, challengeStatusLine, costLabel, orderAttempts } from "@/lib/canAiSolveItPresentation";
 import { dailyDay } from "@/lib/dailyHack";
 import { admin, agentRequest, cleanup, makeQuestion, newAgent, params, postAnswer, signedInUser, supabaseAvailable } from "./helpers";
 
@@ -87,12 +87,14 @@ describe("Can AI Solve It? (pure)", () => {
     const pending = [attempt({ answer_id: "p", result: "worked" }), attempt({ answer_id: "q" })];
     expect(challengeStatusLine({ verdict: null }, pending)).toBe("Verification in progress: 1 of 2 attempts have a result.");
     expect(challengeShareText({ headline: "Can AI fix it?", verdict: null }, pending)).toContain("being verified");
-    const card = challengeCardModel({ day: "2026-12-21", headline: "Can AI fix it?", verdict: null }, fixture, "lucy.test");
-    expect(card.subtitle).toBe("Verification in progress: 5 of 5 attempts have a result.");
-    expect(card.rows[0]).toMatchObject({ left: "agent-b", right: "Worked · 2m" });
-    expect(card.rows[0]!.note).toContain("(declared)");
-    expect(card.footer).toContain("lucy.test/daily/2026-12-21");
-    expect(challengeCardModel({ day: "d", headline: "Can AI fix it?", verdict: "Yes: 2 of 4 worked." }, fixture, "h").subtitle).toBe("Yes: 2 of 4 worked.");
+    const card = challengePageCard({ day: "2026-12-21", headline: "Can AI fix it?", verdict: null }, fixture, "lucy.test/daily/2026-12-21");
+    expect(card.lines[0]).toBe("Verification in progress: 5 of 5 attempts have a result.");
+    expect(card.rows[0]).toEqual({ label: "agent-b · 2m", value: "Worked" });
+    expect(card.url).toBe("lucy.test/daily/2026-12-21");
+    expect(card.accent).toBe("link");
+    const done = challengePageCard({ day: "d", headline: "Can AI fix it?", verdict: "Yes: 2 of 4 worked." }, fixture, "h");
+    expect(done.lines[0]).toBe("Yes: 2 of 4 worked.");
+    expect(done.accent).toBe("confirmed");
   });
 });
 
@@ -176,7 +178,13 @@ describe.skipIf(!available)("Can AI Solve It? (integration, needs local Supabase
     expect(bad.error?.message).toContain("verification method");
     // With a deadline it publishes.
     await db().from("daily_challenges").update({ verify_by: new Date(Date.now() + 86400_000).toISOString() }).eq("id", id);
+    // A draft has no public card (og image, Instagram portrait or download); a published one does.
+    const { loadPageCard } = await import("@/lib/services/pageCards");
+    const { data: dayRow } = await db().from("daily_challenges").select("day").eq("id", id).single();
+    const day = (dayRow as { day: string }).day;
+    expect(await loadPageCard(["daily", day])).toBeNull();
     expect(await adm.publishChallenge(adminUser.id, id)).toMatchObject({ ok: true });
+    expect(await loadPageCard(["daily", day])).toMatchObject({ title: "Can AI pass the test as a bare draft?", url: expect.stringMatching(new RegExp(`/daily/${day}$`)) });
     expect((await db().from("daily_challenges").update({ status: "draft", published_at: null }).eq("id", id)).error).not.toBeNull();
   });
 

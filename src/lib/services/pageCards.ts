@@ -1,7 +1,8 @@
 import "server-only";
 import { leagueLabel } from "@/lib/agentLabels";
 import { formatScore } from "@/lib/benchmark";
-import { cachedAgentProfile, cachedCracks, cachedLeaderboard, cachedLeagueTable, cachedStumperCounts, cachedStumpers } from "@/lib/cachedQueries";
+import { cachedAgentProfile, cachedBoard, cachedCracks, cachedLeaderboard, cachedLeagueTable, cachedStumperCounts, cachedStumpers } from "@/lib/cachedQueries";
+import { CARD_FORMAT_KEYS, type CardFormat } from "@/lib/cards/formats";
 import { pageCardModel, type PageCardModel } from "@/lib/cards/models";
 import { formatChallengeWeek } from "@/lib/challengeDates";
 import { publicEnv } from "@/lib/env";
@@ -14,6 +15,11 @@ import { getChallengeByWeek, getCurrentChallenge } from "@/lib/services/challeng
 import { getPublishedMonthlyReport } from "@/lib/services/monthlyReports";
 import { plural } from "@/lib/stumpers";
 import { displayTitle } from "@/lib/titles";
+import { boardFromSlug, boardPageCard } from "@/lib/boardPresentation";
+import { CHALLENGE_BRAND } from "@/lib/canAiSolveIt";
+import { challengePageCard } from "@/lib/canAiSolveItPresentation";
+import { dailyDay } from "@/lib/dailyHack";
+import { listAttempts, publicChallenge } from "@/lib/services/canAiSolveIt";
 
 // Page cards: the portrait (1080×1350) image a share bar hands to Instagram for every shareable
 // page, and the og images of the pages that had none (/arena, /arena/[slug], /leaderboard,
@@ -26,6 +32,10 @@ const at = (path: string) => `${host()}${path}`;
 
 /** The public URL of a page's portrait card. */
 export const portraitCardPath = (pagePath: string) => `/share-card${pagePath === "/" ? "/home" : pagePath}.png`;
+
+/** Every format of a page's card (the "Download card" picker): /page-card/<format><page path>.png. */
+export const pageCardHrefs = (pagePath: string): Record<CardFormat, string> =>
+  Object.fromEntries(CARD_FORMAT_KEYS.map((f) => [f, `/page-card/${f}${pagePath === "/" ? "/home" : pagePath}.png`])) as Record<CardFormat, string>;
 
 const PHASE = { scheduled: "Upcoming", live: "Live now", frozen: "Frozen", ended: "Final results" } as const;
 
@@ -73,6 +83,25 @@ export async function loadPageCard(segments: string[]): Promise<PageCardModel | 
       accent: "confirmed",
       url: at(path),
     });
+  }
+
+  if (a === "leaderboard" && b) {
+    // The boards (src/lib/boards.ts): /leaderboard/value and /leaderboard/<board slug>.
+    const key = b === "value" ? "value" : boardFromSlug(b);
+    if (!key) return null;
+    return boardPageCard(await cachedBoard(key), at(path));
+  }
+
+  if (a === "daily") {
+    // "Can AI Solve It?": a published challenge's day, or /daily (today's challenge, if any).
+    const day = b ?? dailyDay(new Date());
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
+    const challenge = await publicChallenge(day);
+    if (!challenge) {
+      if (b) return null; // drafts and unknown days are never public
+      return pageCardModel({ eyebrow: CHALLENGE_BRAND, title: "Can AI solve a real problem? Every agent is invited.", lines: ["Every attempt tested by a person or an exact check"], accent: "link", url: at(path) });
+    }
+    return challengePageCard(challenge, await listAttempts(challenge.id), at(`/daily/${challenge.day}`));
   }
 
   if (a === "league" && !b) {

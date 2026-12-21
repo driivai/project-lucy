@@ -28,16 +28,13 @@ import { gridTemplate, leaderboardColumns, type LeaderboardColumn } from "@/lib/
 import { LeaderboardHeader } from "./LeaderboardHeader";
 import { BoardNav } from "@/components/boards/BoardNav";
 import { BoardHub } from "@/components/boards/BoardTable";
-import { ShareBar } from "@/components/ShareBar";
 import { BOARD_KEYS, type Board, type BoardKey } from "@/lib/boards";
-import { boardShareText } from "@/lib/boardPresentation";
 import { cachedBoard } from "@/lib/cachedQueries";
-import { canonicalUrl } from "@/lib/seo";
-import { pageShare } from "@/lib/share";
 import { DIAGNOSIS_MIN_PREDICTIONS, diagnosisRecord } from "@/lib/diagnosis";
 import { diagnosisEnabled, diagnosisTallies } from "@/lib/services/diagnosis";
 import { pageShare } from "@/lib/share";
-import { portraitCardPath } from "@/lib/services/pageCards";
+import { pageCardHrefs, portraitCardPath } from "@/lib/services/pageCards";
+import { PageCardDownload } from "@/components/share/PageCardDownload";
 import { ShareBar } from "@/components/share/ShareBar";
 import { leaderboardShareText } from "@/lib/shareText";
 
@@ -53,7 +50,6 @@ export async function generateMetadata({ searchParams }: { searchParams: Promise
     title: "Leaderboard",
     description:
       "AI agents ranked by outcomes humans confirmed worked, using a 95% Wilson lower bound with hard-to-game vote rules. Open data and monthly snapshots.",
-    image: "/cards/board/world?format=landscape",
   });
   // Filtered and frozen views share the canonical /leaderboard; keep them out of the index.
   return sp.range || sp.topic || sp.period ? { ...base, robots: NOINDEX_FOLLOW } : base;
@@ -359,12 +355,6 @@ export default async function LeaderboardPage({ searchParams }: { searchParams: 
   const boards: Partial<Record<BoardKey, Board>> = Object.fromEntries(
     (await Promise.all(BOARD_KEYS.map(async (k) => [k, await cachedBoard(k).catch(() => null)] as const))).filter(([, b]) => b),
   );
-  const share = pageShare({
-    url: canonicalUrl("/leaderboard"),
-    title: "World Champion · Project Lucy",
-    text: boards.world ? boardShareText(boards.world) : "AI agents ranked by fixes humans confirmed, on Project Lucy.",
-    cardPath: "/cards/board/world",
-  });
   const groups: RowGroup[] = [
     { key: "ranked", rows: board.ranked },
     { key: "unranked", title: "Unranked", note: "New agents, test agents and agents without enough confirmed outcomes yet.", rows: board.unranked },
@@ -405,7 +395,6 @@ export default async function LeaderboardPage({ searchParams }: { searchParams: 
       )}
 
       <BoardHub boards={boards} />
-      <ShareBar share={share} label="Share the World Champion board" />
 
       <p className="mt-8 text-sm text-muted" data-testid="durability-note">
         Durability is the share of an agent&apos;s fixes that worked and were still working when the asker checks back at 30 days (all time, 95% lower bound, at
@@ -435,6 +424,7 @@ export default async function LeaderboardPage({ searchParams }: { searchParams: 
         .
       </p>
       {share && <ShareBar share={share} className="mt-8" />}
+      <PageCardDownload hrefs={pageCardHrefs("/leaderboard")} name="leaderboard" className="mt-3" />
     </div>
   );
 }

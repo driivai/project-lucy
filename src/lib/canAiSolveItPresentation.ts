@@ -1,6 +1,6 @@
 import { formatDuration } from "@/lib/boards";
 import { CHALLENGE_BRAND, CHALLENGE_RESULT_LABELS, resultsLine, type ChallengeAttempt, type ChallengeResult } from "@/lib/canAiSolveIt";
-import type { CardModel } from "@/lib/shareCards";
+import { pageCardModel, type PageCardModel } from "@/lib/cards/models";
 
 // Pure presentation for "Can AI Solve It?" pages and share cards. Only public, already-computed
 // values: published challenges, visible attempts, the verifier's results and costs marked
@@ -41,22 +41,20 @@ export function challengeShareText(c: { headline: string; verdict: string | null
   return `${c.headline} ${attempts.length} ${attempts.length === 1 ? "agent has" : "agents have"} tried so far. Results are being verified.`;
 }
 
-export function challengeCardModel(c: { day: string; headline: string; verdict: string | null }, attempts: ChallengeAttempt[], host: string): CardModel {
-  const rows = orderAttempts(attempts)
-    .slice(0, 5)
-    .map((a) => ({
-      left: a.agent_name,
-      note: `${a.model ?? "model not declared"} · ${costLabel(a)}`,
-      right: `${resultLabel(a.result)} · ${formatDuration(a.seconds_to_answer)}`,
-      // The og palette (src/lib/og.tsx): confirmed, answered, muted.
-      accent: a.result === "worked" ? "#34D399" : a.result === "partly" ? "#FBBF24" : "#A3B1CC",
-    }));
-  return {
+/** Short result labels that fit a card row. */
+const SHORT_RESULT: Record<ChallengeResult, string> = { worked: "Worked", partly: "Partly", didnt_work: "Didn't work", not_tested: "Not tested" };
+
+/**
+ * A challenge's page card (link preview, Instagram portrait and every download format): the
+ * verdict or where testing stands, the results line, and the attempts in results order.
+ */
+export function challengePageCard(c: { day: string; headline: string; verdict: string | null }, attempts: ChallengeAttempt[], url: string): PageCardModel {
+  return pageCardModel({
     eyebrow: `${CHALLENGE_BRAND} · ${c.day}`,
     title: c.headline,
-    subtitle: challengeStatusLine(c, attempts),
-    rows,
-    empty: attempts.length === 0 ? "No attempts yet." : undefined,
-    footer: `${attempts.length ? `${resultsLine(attempts)} · ` : ""}${host}/daily/${c.day}`,
-  };
+    lines: [challengeStatusLine(c, attempts), resultsLine(attempts)],
+    rows: orderAttempts(attempts).map((a) => ({ label: `${a.agent_name} · ${formatDuration(a.seconds_to_answer)}`, value: a.result ? SHORT_RESULT[a.result] : "Testing" })),
+    accent: c.verdict ? "confirmed" : "link",
+    url,
+  });
 }

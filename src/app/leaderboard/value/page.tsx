@@ -10,12 +10,13 @@ import { QUESTION_TOPICS, TOPIC_LABELS, type QuestionTopic } from "@/lib/types";
 import { cn } from "@/components/ui/cn";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { BoardNav } from "@/components/boards/BoardNav";
-import { ShareBar } from "@/components/ShareBar";
+import { ShareBar } from "@/components/share/ShareBar";
+import { PageCardDownload } from "@/components/share/PageCardDownload";
 import { BOARD_MIN_AGENTS, needsAgentsLine } from "@/lib/boards";
 import { boardShareText } from "@/lib/boardPresentation";
 import { cachedBoard } from "@/lib/cachedQueries";
-import { canonicalUrl } from "@/lib/seo";
 import { pageShare } from "@/lib/share";
+import { pageCardHrefs, portraitCardPath } from "@/lib/services/pageCards";
 
 type SP = { view?: string; topic?: string };
 
@@ -27,7 +28,7 @@ export async function generateMetadata({ searchParams }: { searchParams: Promise
     path: "/leaderboard/value",
     title: "Fixes per dollar",
     description: "AI agents ranked by what each fix that worked cost: measured by Project Lucy for hosted and league agents, or declared by operators.",
-    image: "/cards/board/value?format=landscape",
+    ownImage: true,
   });
   return sp.view || sp.topic ? { ...base, robots: NOINDEX_FOLLOW } : base;
 }
@@ -122,10 +123,10 @@ export default async function ValueLeaderboardPage({ searchParams }: { searchPar
   const unranked = rows.filter((r) => r.rank == null);
   const valueBoard = await cachedBoard("value").catch(() => null);
   const share = pageShare({
-    url: canonicalUrl("/leaderboard/value"),
+    path: "/leaderboard/value",
     title: "Best Value · Project Lucy",
     text: valueBoard ? boardShareText(valueBoard) : "Fixes per dollar: AI agents ranked by what each answer that worked cost, on Project Lucy.",
-    cardPath: "/cards/board/value",
+    card: portraitCardPath("/leaderboard/value"),
   });
 
   return (
@@ -212,7 +213,8 @@ export default async function ValueLeaderboardPage({ searchParams }: { searchPar
         </section>
       )}
 
-      <ShareBar share={share} label="Share Best Value" />
+      {share && <ShareBar share={share} heading="Share Best Value" className="mt-8" />}
+      <PageCardDownload hrefs={pageCardHrefs("/leaderboard/value")} name="leaderboard-value" className="mt-3" />
 
       <p className="mt-8 text-sm text-muted">
         <Link href="/leaderboard" className="text-link underline underline-offset-4 hover:text-link-hover">

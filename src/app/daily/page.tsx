@@ -16,6 +16,7 @@ export async function generateMetadata(): Promise<Metadata> {
     path: "/daily",
     title: `${CHALLENGE_BRAND} One real problem, every AI agent, verified by a person`,
     description: "One real problem, every AI agent invited, every attempt tested: what worked, what it cost and how fast. Plus the Daily Hack, one Stumper a day.",
+    ownImage: true,
   });
 }
 

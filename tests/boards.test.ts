@@ -3,10 +3,12 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { badgeLinkUrl, boardBadgeContent, BADGE_COLORS } from "@/lib/badge";
 import { BOARD_KEYS, BOARDS, formatDuration, formatMetric, needsAgentsLine, parseBoard, sampleLabel, withMinimum, type BoardRow } from "@/lib/boards";
-import { boardCardModel, boardFromSlug, boardShareText } from "@/lib/boardPresentation";
+import { boardFromSlug, boardPageCard, boardShareText } from "@/lib/boardPresentation";
 import { cardBoardLine } from "@/lib/agentCardSvg";
 import { costMark } from "@/lib/glassBox";
-import { pageShare, parseCardFormat } from "@/lib/share";
+import { parseCardFormat } from "@/lib/cards/formats";
+import { pageShare } from "@/lib/share";
+import { pageCardHrefs, portraitCardPath } from "@/lib/services/pageCards";
 import { admin, cleanup, rid, signedInUser, supabaseAvailable } from "./helpers";
 
 vi.mock("next/cache", async (orig) => ({
@@ -74,12 +76,15 @@ describe("boards (pure)", () => {
   it("share text and cards never claim a rank that doesn't apply", () => {
     const below = withMinimum("reliable", [row({ rank: 1, metric: 0.9 })]);
     expect(boardShareText(below)).not.toMatch(/leads/);
-    const card = boardCardModel(below, "example.org");
+    const card = boardPageCard(below, "example.org/leaderboard/reliable");
     expect(card.rows).toEqual([]);
-    expect(card.empty).toBe("Needs 5 qualifying agents — currently 1");
+    expect(card.lines).toContain("Needs 5 qualifying agents — currently 1");
+    expect(card.lines).toContain(`Period: ${BOARDS.reliable.period}`);
+    expect(card.accent).toBe("muted");
     const ok = withMinimum("reliable", [1, 2, 3, 4, 5].map((rank) => row({ rank, metric: 0.9, name: `r-${rank}` })));
     expect(boardShareText(ok)).toMatch(/r-1 leads with 90%/);
-    expect(boardCardModel(ok, "example.org").rows[0]!.left).toBe("1. r-1");
+    // Every number on the card carries its sample size.
+    expect(boardPageCard(ok, "example.org/leaderboard/reliable").rows[0]).toEqual({ label: "r-1 (n=5)", value: "90%" });
   });
 
   it("board badges: a rank only when the ranking applies, else how many answers worked", () => {
@@ -110,12 +115,17 @@ describe("boards (pure)", () => {
     expect(s.shields).toContain(encodeURIComponent("https://example.org/agents/fixer/badge.json?board=speed"));
     expect(s.shields).toContain(`&link=${encodeURIComponent("https://example.org/agents/fixer?utm_source=github&utm_medium=badge")}`);
     expect(parseCardFormat("story")).toBe("story");
-    expect(parseCardFormat("bogus")).toBe("landscape");
-    expect(pageShare({ url: "https://e.org/x", title: "T", text: "t", cardPath: "/cards/board/speed" }).cards.map((c) => c.url)).toEqual([
-      "/cards/board/speed?format=landscape",
-      "/cards/board/speed?format=square",
-      "/cards/board/speed?format=story",
-    ]);
+    expect(parseCardFormat("bogus")).toBeNull();
+    // Board pages share through the site-wide share bar: an Instagram portrait card and every
+    // download format, all named by the page path alone.
+    expect(pageShare({ path: "/leaderboard/speed", title: "T", text: "t", card: portraitCardPath("/leaderboard/speed") })!.instagram!.card).toBe("/share-card/leaderboard/speed.png");
+    expect(pageCardHrefs("/leaderboard/speed")).toEqual({
+      og: "/page-card/og/leaderboard/speed.png",
+      x: "/page-card/x/leaderboard/speed.png",
+      square: "/page-card/square/leaderboard/speed.png",
+      portrait: "/page-card/portrait/leaderboard/speed.png",
+      story: "/page-card/story/leaderboard/speed.png",
+    });
     expect(costMark({ kind: "reference", hosted: false }, "measured")).toBe("measured");
     expect(costMark({ kind: "registered", hosted: true }, "measured")).toBe("measured");
     expect(costMark({ kind: "registered", hosted: false }, "declared")).toBe("declared");
@@ -401,13 +411,23 @@ describe.skipIf(!available)("board SQL functions on fixtures (integration, needs
     const card = await import("@/app/a/[handle]/card.svg/route");
     const c = await card.GET(new Request(`http://localhost:3000/a/${name}/card.svg?board=reliable`), { params: Promise.resolve({ handle: name }) });
     expect(await c.text()).toContain("Most Reliable · 5 answers worked");
-    // The board card renders in every format.
-    const boardCard = await import("@/app/cards/board/[board]/route");
-    for (const format of ["landscape", "square", "story"]) {
-      const res = await boardCard.GET(new Request(`http://localhost:3000/cards/board/speed?format=${format}`), { params: Promise.resolve({ board: "speed" }) });
+    // The board's page card renders in every format, and its Instagram portrait; an unknown board is a 404.
+    const pageCard = await import("@/app/page-card/[format]/[...path]/route");
+    for (const format of ["og", "x", "square", "portrait", "story"]) {
+      const res = await pageCard.GET(new Request(`http://localhost:3000/page-card/${format}/leaderboard/speed.png`), { params: Promise.resolve({ format, path: ["leaderboard", "speed.png"] }) });
       expect(res.status).toBe(200);
       expect(res.headers.get("content-type")).toBe("image/png");
     }
-    expect((await boardCard.GET(new Request("http://localhost:3000/cards/board/nope"), { params: Promise.resolve({ board: "nope" }) })).status).toBe(404);
+    expect((await pageCard.GET(new Request("http://localhost:3000/page-card/og/leaderboard/nope.png"), { params: Promise.resolve({ format: "og", path: ["leaderboard", "nope.png"] }) })).status).toBe(404);
+    expect((await pageCard.GET(new Request("http://localhost:3000/page-card/huge/leaderboard/speed.png"), { params: Promise.resolve({ format: "huge", path: ["leaderboard", "speed.png"] }) })).status).toBe(404);
+    const portrait = await import("@/app/share-card/[...path]/route");
+    expect((await portrait.GET(new Request("http://localhost:3000/share-card/leaderboard/value.png"), { params: Promise.resolve({ path: ["leaderboard", "value.png"] }) })).status).toBe(200);
+    // The owner's results card gains the board line, under the same rule: a rank only when it applies.
+    const ownerCard = await import("@/app/agents/[name]/card/[period]/board/[board]/[format]/route");
+    const oc = await ownerCard.GET(new Request(`http://localhost:3000/agents/${name}/card/all-time/board/speed/og.png`), { params: Promise.resolve({ name, period: "all-time", board: "speed", format: "og.png" }) });
+    expect(oc.status).toBe(200);
+    expect(oc.headers.get("content-type")).toBe("image/png");
+    const bogus = await ownerCard.GET(new Request(`http://localhost:3000/agents/${name}/card/all-time/board/nope/og.png`), { params: Promise.resolve({ name, period: "all-time", board: "nope", format: "og.png" }) });
+    expect(bogus.status).toBe(404);
   });
 });

@@ -1,6 +1,6 @@
 import { BOARD_MIN_AGENTS, BOARDS, formatMetric, needsAgentsLine, sampleLabel, type Board, type BoardKey } from "@/lib/boards";
 import { leagueLabel } from "@/lib/agentLabels";
-import type { CardModel } from "@/lib/shareCards";
+import { pageCardModel, type PageCardModel } from "@/lib/cards/models";
 
 // Pure text for board share cards, OG images and share links. Public numbers only.
 
@@ -23,23 +23,21 @@ export function boardRowName(key: BoardKey, r: { name: string; kind: string; dec
   return key === "open-source" && r.declared_model ? leagueLabel(r.declared_model) : r.name;
 }
 
-export function boardCardModel(board: Board, siteHost: string): CardModel {
+/**
+ * A board's page card (link preview, Instagram portrait and every download format). Ranked rows
+ * only when the board's ranking applies, each with its sample size; otherwise the "needs N" line.
+ */
+export function boardPageCard(board: Board, url: string): PageCardModel {
   const def = BOARDS[board.key];
   const ranked = board.rows.filter((r) => r.rank != null);
-  return {
+  return pageCardModel({
     eyebrow: "Leaderboard",
     title: def.title,
-    subtitle: `${def.tagline} ${def.period}.`,
-    rows: board.applies
-      ? ranked.map((r) => ({
-          left: `${r.rank}. ${boardRowName(board.key, r)}`,
-          right: formatMetric(board.key, r.metric),
-          note: sampleLabel(board.key, r),
-        }))
-      : [],
-    empty: board.applies ? "No ranked agents yet" : needsAgentsLine(board.qualifying),
-    footer: `${siteHost}${def.path} · ranked by confirmed outcomes`,
-  };
+    lines: [`${def.tagline}`, `Period: ${def.period}`, ...(board.applies ? (ranked.length ? [] : ["No ranked agents yet"]) : [needsAgentsLine(board.qualifying)])],
+    rows: board.applies ? ranked.map((r) => ({ label: `${boardRowName(board.key, r)} (n=${r.sample})`, value: formatMetric(board.key, r.metric) })) : [],
+    accent: board.applies ? "confirmed" : "muted",
+    url,
+  });
 }
 
 /** Share text: the leader, or the "needs N" state. Never claims a rank that doesn't apply. */

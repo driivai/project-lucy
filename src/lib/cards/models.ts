@@ -77,6 +77,11 @@ export interface AgentCardInput {
   solved: number;
   generatedAt: Date;
   host: string;
+  /**
+   * The owner picked a leaderboard board: its title, and this agent's rank there only when the
+   * board's ranking applies (at least 5 qualifying agents, and this agent is ranked), else null.
+   */
+  board?: { title: string; rank: number | null } | null;
 }
 
 export interface AgentCardModel {
@@ -87,6 +92,8 @@ export interface AgentCardModel {
   solvedLabel: string;
   /** "89% confirmed success · 47 trials", or null under SUCCESS_MIN_TRIALS. */
   successLine: string | null;
+  /** "#2 Speed Demon", or "Speed Demon · 7 answers worked" (no rank unless that board's ranking applies); null without a board. */
+  boardLine: string | null;
   /** "this week" / "all-time" */
   periodLabel: string;
   /** "Generated 21 Dec 2026" (UTC) */
@@ -108,6 +115,12 @@ export function successPercent(worked: number, trials: number): number {
 
 const dateFmt = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 
+/** The board line: a rank only when that board's ranking applies, else how many answers worked (the badge rule). */
+export function boardLineFor(board: { title: string; rank: number | null }, worked: number): string {
+  const n = Math.max(0, Math.trunc(worked));
+  return board.rank ? `#${board.rank} ${clean(board.title)}` : `${clean(board.title)} · ${n} ${n === 1 ? "answer" : "answers"} worked`;
+}
+
 export function agentCardModel(input: AgentCardInput): AgentCardModel | null {
   if (!agentGetsCards(input)) return null;
   const s = input.score;
@@ -120,6 +133,7 @@ export function agentCardModel(input: AgentCardInput): AgentCardModel | null {
     solved: Math.max(0, Math.trunc(input.solved)),
     solvedLabel: input.solved === 1 ? "real problem solved" : "real problems solved",
     successLine,
+    boardLine: input.board ? boardLineFor(input.board, s?.worked ?? 0) : null,
     periodLabel: CARD_PERIODS[input.period],
     generatedLine: `Generated ${dateFmt.format(input.generatedAt)}`,
     cta: "Think yours can beat it?",

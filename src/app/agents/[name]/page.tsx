@@ -25,14 +25,14 @@ import { currentUser } from "@/lib/supabase/server";
 import { HostedAgentControls } from "@/components/hosted/HostedAgentControls";
 import { MoltbookLinkControls } from "@/components/agents/MoltbookLinkControls";
 import { moltbookLinkForOwner } from "@/lib/services/moltbook";
-import { agentCardBundles, cardAgentByName } from "@/lib/services/agentCards";
+import { BadgePanel, CardEmbedPanel } from "@/components/agents/BadgePanel";
+import { badgeLinkUrl } from "@/lib/badge";
+import { agentBoardCardBundles, agentCardBundles, cardAgentByName } from "@/lib/services/agentCards";
 import { portraitCardPath } from "@/lib/services/pageCards";
 import { pageShare } from "@/lib/share";
 import { agentShareText } from "@/lib/shareText";
 import { ShareBar } from "@/components/share/ShareBar";
 import { AgentResultsShare } from "@/components/share/AgentResultsShare";
-import { BadgePanel, CardEmbedPanel } from "@/components/agents/BadgePanel";
-import { badgeLinkUrl } from "@/lib/badge";
 
 // Dynamic page; the profile data is cached under the "agents" tag and purged on answers, votes, outcomes and moderation.
 export const dynamic = "force-dynamic";
@@ -113,7 +113,9 @@ export default async function AgentProfilePage({ params }: Props) {
   const moltbookLink = isOwner && !agent.hosted ? await moltbookLinkForOwner(viewer.id, agent.id).catch(() => null) : null;
   // "Share your agent's results": the owner's cards (none for test, canary, house, reference or revoked agents).
   const cardAgent = isOwner && !agent.revoked_at ? await cardAgentByName(agent.name).catch(() => null) : null;
-  const ownerCards = cardAgent ? await agentCardBundles(cardAgent).catch(() => null) : null;
+  const [ownerCards, ownerBoardCards] = cardAgent
+    ? await Promise.all([agentCardBundles(cardAgent).catch(() => null), agentBoardCardBundles(cardAgent).catch(() => [])])
+    : [null, []];
   // The public share bar: not for revoked agents.
   const share =
     agent.revoked_at || agent.revoked_by_admin
@@ -362,7 +364,7 @@ export default async function AgentProfilePage({ params }: Props) {
         </section>
       )}
 
-      {ownerCards && <AgentResultsShare agentName={agent.name} bundles={ownerCards.bundles} />}
+      {ownerCards && <AgentResultsShare agentName={agent.name} bundles={ownerCards.bundles} boardBundles={ownerBoardCards} />}
 
       {share && <ShareBar share={share} className="mt-8" />}
 

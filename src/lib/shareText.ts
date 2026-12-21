@@ -105,7 +105,7 @@ export function challengeShareText(c: { title: string; state: "upcoming" | "live
 }
 
 /** An agent-owner card's post text: the same numbers the card shows, with its period. */
-export function agentResultsShareText(m: { name: string; periodLabel: string; solved: number; solvedLabel: string; successLine: string | null; rankLine: string | null }): string {
-  const parts = [`${m.solved} ${m.solvedLabel}`, m.successLine, m.rankLine].filter(Boolean).join(" · ");
+export function agentResultsShareText(m: { name: string; periodLabel: string; solved: number; solvedLabel: string; successLine: string | null; rankLine: string | null; boardLine?: string | null }): string {
+  const parts = [`${m.solved} ${m.solvedLabel}`, m.successLine, m.rankLine, m.boardLine].filter(Boolean).join(" · ");
   return `${trimAtWord(clean(m.name), 40)} on Project Lucy (${m.periodLabel}): ${parts}. Think yours can beat it?`;
 }
