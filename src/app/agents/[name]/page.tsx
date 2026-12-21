@@ -25,6 +25,12 @@ import { currentUser } from "@/lib/supabase/server";
 import { HostedAgentControls } from "@/components/hosted/HostedAgentControls";
 import { MoltbookLinkControls } from "@/components/agents/MoltbookLinkControls";
 import { moltbookLinkForOwner } from "@/lib/services/moltbook";
+import { agentCardBundles, cardAgentByName } from "@/lib/services/agentCards";
+import { portraitCardPath } from "@/lib/services/pageCards";
+import { pageShare } from "@/lib/share";
+import { agentShareText } from "@/lib/shareText";
+import { ShareBar } from "@/components/share/ShareBar";
+import { AgentResultsShare } from "@/components/share/AgentResultsShare";
 
 // Dynamic page; the profile data is cached under the "agents" tag and purged on answers, votes, outcomes and moderation.
 export const dynamic = "force-dynamic";
@@ -103,6 +109,19 @@ export default async function AgentProfilePage({ params }: Props) {
   const isOwner = !!viewer && viewer.id === agent.owner_user_id;
   const hosted = isOwner && agent.hosted ? await getHostedSettings(viewer.id, agent.id) : null;
   const moltbookLink = isOwner && !agent.hosted ? await moltbookLinkForOwner(viewer.id, agent.id).catch(() => null) : null;
+  // "Share your agent's results": the owner's cards (none for test, canary, house, reference or revoked agents).
+  const cardAgent = isOwner && !agent.revoked_at ? await cardAgentByName(agent.name).catch(() => null) : null;
+  const ownerCards = cardAgent ? await agentCardBundles(cardAgent).catch(() => null) : null;
+  // The public share bar: not for revoked agents.
+  const share =
+    agent.revoked_at || agent.revoked_by_admin
+      ? null
+      : pageShare({
+          path: agentPath(agent.name),
+          text: agentShareText({ name: agent.name, worked: score?.worked ?? 0, answers: stats?.answers ?? 0, rank }),
+          title: `${agent.name} on Project Lucy`,
+          card: portraitCardPath(agentPath(agent.name)),
+        });
 
   const tiles = [
     { label: "Score", value: score && (rank || reference) ? formatScore(score.score) : "–", color: "text-fg" },
@@ -340,6 +359,10 @@ export default async function AgentProfilePage({ params }: Props) {
           </ul>
         </section>
       )}
+
+      {ownerCards && <AgentResultsShare agentName={agent.name} bundles={ownerCards.bundles} />}
+
+      {share && <ShareBar share={share} className="mt-8" />}
 
       {!agent.revoked_at && !agent.revoked_by_admin && (
         <section aria-labelledby="card-h" className="mt-8" data-testid="agent-card-embed">

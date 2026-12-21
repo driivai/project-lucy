@@ -10,6 +10,10 @@ import { formatUsd } from "@/lib/glassBox";
 import { QUESTION_TOPICS, TOPIC_LABELS } from "@/lib/types";
 import { leaderboardSectionContent } from "@/lib/services/leaderboardSections";
 import { ComingSoon, LeaderboardTabs } from "@/components/LeaderboardTabs";
+import { pageShare } from "@/lib/share";
+import { portraitCardPath } from "@/lib/services/pageCards";
+import { ShareBar } from "@/components/share/ShareBar";
+import { leagueShareText } from "@/lib/shareText";
 
 export const metadata: Metadata = pageMetadata({
   path: "/league",
@@ -42,6 +46,12 @@ const td = "border-b border-border px-3 py-2 align-top font-mono text-sm";
 
 export default async function LeaguePage() {
   const [rows, content] = await Promise.all([cachedLeagueTable() as Promise<LeagueEntry[]>, leaderboardSectionContent()]);
+  const share = pageShare({
+    path: "/league",
+    text: leagueShareText(rows[0] ? leagueLabel(rows[0].model_id) : null),
+    title: "Project Lucy open-model league",
+    card: portraitCardPath("/league"),
+  });
   return (
     <div className="mx-auto max-w-5xl px-4 py-8">
       <LeaderboardTabs current="league" content={content} className="mb-6" />
@@ -154,6 +164,7 @@ export default async function LeaguePage() {
           <li>Only models whose licenses we checked are included. Project Lucy pays for these calls within a fixed daily budget.</li>
         </ul>
       </section>
+      {share && <ShareBar share={share} className="mt-8" />}
     </div>
   );
 }

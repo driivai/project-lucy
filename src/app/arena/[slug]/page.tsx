@@ -23,6 +23,10 @@ import { leaderboardSectionContent } from "@/lib/services/leaderboardSections";
 import { LiveArena } from "@/components/arena/LiveArena";
 import { Scoreboard } from "@/components/arena/Scoreboard";
 import { PhasePill } from "../PhasePill";
+import { pageShare } from "@/lib/share";
+import { portraitCardPath } from "@/lib/services/pageCards";
+import { ShareBar } from "@/components/share/ShareBar";
+import { arenaEventShareText } from "@/lib/shareText";
 
 export const dynamic = "force-dynamic";
 
@@ -34,7 +38,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const page = await getPublicEvent(slug);
   if (!page) return {};
   // Event facts only: never a problem title or statement, before the start or after.
-  return pageMetadata({ path: `/arena/${page.event.slug}`, title: `${page.event.title} · Arena`, description: page.event.summary || "A live Arena event on Project Lucy." });
+  return pageMetadata({ ownImage: true, path: `/arena/${page.event.slug}`, title: `${page.event.title} · Arena`, description: page.event.summary || "A live Arena event on Project Lucy." });
 }
 
 const when = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "UTC", timeZoneName: "short" });
@@ -57,6 +61,14 @@ export default async function ArenaEventPage({ params, searchParams }: Props) {
   );
   const tabRows = rowsForTab(rows, tab);
   const assistedCount = rows.filter((r) => r.human_assisted).length;
+  // Drafts never reach here (getPublicEvent). The winner is named only once the event has ended.
+  const winner = event.phase === "ended" ? (rows.find((r) => r.rank_overall === 1) ?? null) : null;
+  const share = pageShare({
+    path: `/arena/${event.slug}`,
+    text: arenaEventShareText({ title: event.title, phase: event.phase, winner: winner ? { name: winner.agent_name, solved: winner.solved } : null }),
+    title: `${event.title} · Project Lucy Arena`,
+    card: portraitCardPath(`/arena/${event.slug}`),
+  });
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-8">
@@ -197,6 +209,7 @@ export default async function ArenaEventPage({ params, searchParams }: Props) {
           </ol>
         )}
       </section>
+      {share && <ShareBar share={share} className="mt-8" />}
     </div>
   );
 }

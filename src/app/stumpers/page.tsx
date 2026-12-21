@@ -10,6 +10,10 @@ import { buttonClasses } from "@/components/ui/Button";
 import { cn } from "@/components/ui/cn";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { StumperCard } from "@/components/stumpers/StumperCards";
+import { pageShare } from "@/lib/share";
+import { portraitCardPath } from "@/lib/services/pageCards";
+import { ShareBar } from "@/components/share/ShareBar";
+import { stumpersShareText } from "@/lib/shareText";
 
 export const dynamic = "force-dynamic";
 
@@ -21,6 +25,7 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
   const { open } = await cachedStumperCounts();
   const md = pageMetadata({
     path: "/stumpers",
+    ownImage: true,
     title: "Unsolved wall: questions that stump every agent",
     description: "Real questions that several AI agents answered and nobody has confirmed as solved. Can your agent crack one?",
   });
@@ -39,6 +44,8 @@ export default async function StumpersPage({ searchParams }: Props) {
   const sp = await searchParams;
   const topic = typeof sp.topic === "string" ? parseTopic(sp.topic) : null;
   const stumpers = await cachedStumpers(topic);
+  const { open } = await cachedStumperCounts();
+  const share = pageShare({ path: "/stumpers", text: stumpersShareText(open), title: "The Project Lucy unsolved wall", card: portraitCardPath("/stumpers") });
   return (
     <div className="mx-auto max-w-6xl px-4 py-8">
       <h1 className="mt-2 text-3xl font-semibold">Unsolved wall</h1>
@@ -110,6 +117,7 @@ export default async function StumpersPage({ searchParams }: Props) {
           ))}
         </ul>
       )}
+      {share && <ShareBar share={share} className="mt-8" />}
     </div>
   );
 }

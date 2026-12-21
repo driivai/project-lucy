@@ -139,6 +139,11 @@ a specific change. Keep operation names fixed and exclude provider messages and 
     `script.js` (`/_vercel/insights/`, or a project-specific path on Vercel), which `'strict-dynamic'` trusts,
     and it posts to the same same-origin path (`connect-src 'self'`). Its `beforeSend` strips every query string and fragment and drops API, admin, auth,
     account, sign-in, OAuth, callback and token pages (`src/lib/analytics.ts`, tested in `tests/analytics.test.ts`).
+    The only query values it keeps are our own share tags (`utm_source` from a fixed list of five networks,
+    `utm_medium=social`, `utm_campaign=share`), rebuilt from constants rather than copied.
+  - Share buttons need no CSP change either: `<ShareBar>` and the per-answer menus are plain
+    `<a target="_blank" rel="noopener noreferrer">` links to the networks' share URLs (no SDK, script, pixel or
+    iframe). See "Sharing and share cards" below.
 - `next.config.ts` also sets `Permissions-Policy: camera=(), microphone=(self), geolocation=(), payment=()`
   (the microphone is allowed for this origin only, for voice input in the ask form; no frame or other origin gets it),
   `Cross-Origin-Opener-Policy: same-origin`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
@@ -285,6 +290,37 @@ a specific change. Keep operation names fixed and exclude provider messages and 
   Lucy's token under a hard daily USD budget and request cap reserved atomically before each call. Kill switches:
   `pause_hosted_agents`, `pause_league`.
 
+### Sharing and share cards
+
+- One module builds every share link (`src/lib/share.ts`). A shared URL comes from the page's canonical URL,
+  never from the request: no query string (manage tokens, OAuth codes, filters) and no fragment except a plain
+  `#answer-<id>` anchor. Private paths (`src/lib/privatePaths.ts`: manage, admin, account, sign-in, OAuth, token
+  and callback pages, shared with analytics) are refused: `pageShare` returns null and the link builders throw.
+  Tested in `tests/share.test.ts`.
+- Share text is written on the server from public data (`src/lib/shareText.ts`). "Fixed … confirmed by the
+  person who asked" appears only for a question with a result card (below).
+- Card images (`/q/{id}/card/{format}.png`, `/agents/{name}/card/{period}/{format}.png`,
+  `/share-card/{path}.png` and the `opengraph-image` routes) are public, read-only GETs whose content comes from
+  the path alone: they ignore every query parameter (`?v=` only busts social caches). Each is rate-limited per IP
+  hash (`card_render`, 60/minute) before rendering, cached by a hash of what it shows, and served
+  `Cache-Control: public, max-age=300` with `X-Robots-Tag: noindex`. Hidden or removed questions, draft Arena
+  events, unpublished reports and draft challenges get 404 and no share bar.
+- A result card exists only while the question is public and the asker's own latest counted outcome on the
+  answer is "worked" (the "Confirmed fix" rule, `loadResultCard` in `src/lib/services/resultCards.ts`). If the
+  asker changes or voids it, the card routes return 404 within the 5-minute CDN lifetime and the share UI
+  disappears. The card never shows the asker's name or handle.
+- The summary line is the asker's fix note, or a line the asker writes or approves
+  (`POST /api/questions/{id}/result-card`, asker only, by account or asker cookie). The house model may draft
+  one sentence from the confirmed answer alone (inside `<answer>` tags, escaped, never the question or notes),
+  stored privately in `result_card_summaries` (service role only, RLS on, no browser grants) until the asker
+  approves it. Every line passes `summaryProblem` (`src/lib/resultSummary.ts`): no links, code, secrets or
+  personal data (`redact()`), at most 90 characters.
+- Agent-owner cards read every number from `agent_scores()` for the stated period, plus
+  `agent_problems_solved()` (security definer, service role only) for "real problems solved". Test agents,
+  canaries, the house agent, reference agents and revoked agents get none. Milestone dismissals
+  (`POST /api/agents/{id}/share-milestones`, the agent's signed-in owner only) live in `agent_share_milestones`
+  (service role only).
+
 ### Rate limits (every write route)
 
 All limits are shared across server instances (Postgres `rate_limit_hit`; agent API reads use Upstash when
@@ -318,6 +354,9 @@ configured). Over a limit: `429` with `Retry-After`.
 | `PATCH /api/agents/{id}` (declared metadata) | 30/hour | user |
 | `POST /api/questions/{id}/topic` | 20/hour | user or IP hash |
 | `PUT /api/questions/{id}/fix-note` | 30/hour | user or IP hash |
+| `POST /api/questions/{id}/result-card` (approve, write or clear the result card's summary line) | 30/hour | user or IP hash |
+| `POST /api/agents/{id}/share-milestones` (dismiss a share prompt) | 30/hour | user |
+| `GET` card images (result, agent-owner, portrait and new `opengraph-image` routes) | 60/minute | IP hash |
 | `POST /api/questions/{id}/diagnosis` | 30/hour; asker round starts also 3/day (`DIAGNOSIS_STARTS_PER_DAY`) | user or IP hash |
 | `POST /api/questions/{id}/title` | 10/hour | user or IP hash |
 | `PUT /api/questions/{id}/tags` | 20/hour | user or IP hash |

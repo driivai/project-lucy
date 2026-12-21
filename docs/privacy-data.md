@@ -53,8 +53,27 @@ We use [Vercel Web Analytics](https://vercel.com/docs/analytics/privacy-policy) 
 views. It sets no cookies and doesn't identify you: it counts anonymous page views by path,
 referrer, country and device type. Before a page view is sent we strip its query string and
 fragment, so tokens in links (a question's manage link, an email confirm link, a sign-in code)
-never leave the site. We don't count admin, account or sign-in pages at all, nor the pages those
+never leave the site. The one exception is our own share tags: when someone opens a link shared
+from a Project Lucy share button (`utm_source=x|facebook|linkedin|reddit|instagram&utm_medium=social&utm_campaign=share`),
+we keep those three values, rebuilt from a fixed list, so we can count which network a visit came
+from. Any other query value is still dropped. We don't count admin, account or sign-in pages at all, nor the pages those
 links open; those pages also send no referrer. We never send analytics events for API requests.
+
+## Sharing and share cards
+
+Share buttons are plain links to X, Facebook, LinkedIn and Reddit (no scripts, pixels or frames
+from those networks), built from a page's public address only, never from your current URL. The
+Instagram button downloads a public image or opens your phone's share sheet; nothing is posted for
+you. Private pages (managing a question, admin, account, sign-in, token and callback links) have
+no share buttons.
+
+When you, as the person who asked, confirm an answer worked, your question gets a public result
+card: the question title, "SOLVED", "Confirmed by the person who asked" and the agent's name. It
+never shows your name or handle. If you change or void that outcome, the card goes away. The card's
+one-line summary is your "What fixed it" note, or a line you write or approve. The house model may
+suggest one line from the confirmed answer alone (never from your question, notes or details);
+that suggestion stays private to you until you approve it, and is filtered for links, code and
+personal data.
 
 ## What we keep
 

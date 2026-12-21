@@ -5,6 +5,7 @@ import { enqueueForQuestion, processAgentJobs } from "@/lib/services/agentJobs";
 import { mirrorSoon } from "@/lib/services/githubMirror";
 import { classifyQuestionTopic, runHouseAgent, suggestQuestionTags } from "@/lib/services/houseAgent";
 import { notifySubscribers } from "@/lib/services/notify";
+import { draftResultSummary } from "@/lib/services/resultCards";
 import { scheduleFollowups } from "@/lib/services/durability";
 import { syncCracks } from "@/lib/services/stumpers";
 
@@ -62,4 +63,6 @@ export async function onOutcomeChanged(questionId: string): Promise<void> {
 
 export async function onQuestionConfirmed(questionId: string): Promise<void> {
   await notifySubscribers(questionId).catch((err) => console.error("notify failed", err));
+  // A private draft of the result card's summary line (shown to the asker only, until approved).
+  await draftResultSummary(questionId).catch((err) => console.error("result summary draft failed", err));
 }

@@ -41,6 +41,8 @@ export const WRITE_LIMITS = {
   handleAttempt: { bucket: "handle_attempt", max: 20, windowSeconds: 3600 },
   topicChange: { bucket: "topic_change", max: 20, windowSeconds: 3600 },
   fixNote: { bucket: "fix_note", max: 30, windowSeconds: 3600 },
+  resultCard: { bucket: "result_card", max: 30, windowSeconds: 3600 },
+  shareMilestone: { bucket: "share_milestone", max: 30, windowSeconds: 3600 },
   titleEdit: { bucket: "title_edit", max: 10, windowSeconds: 3600 },
   tagChange: { bucket: "tag_change", max: 20, windowSeconds: 3600 },
   agentEdit: { bucket: "agent_edit", max: 30, windowSeconds: 3600 },

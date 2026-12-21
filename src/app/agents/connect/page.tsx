@@ -11,6 +11,10 @@ import { Code } from "@/components/ui/Code";
 import { listConnections } from "@/lib/services/oauth";
 import { McpClients } from "./McpClients";
 import { AgentKeys, ManualSetup } from "./ConnectFlow";
+import { ownerShareSummaries } from "@/lib/services/agentCards";
+import { MILESTONE_COPY } from "@/lib/cards/models";
+import { agentPath } from "@/lib/seo";
+import { MilestoneNudge } from "@/components/share/MilestoneNudge";
 
 export const metadata: Metadata = pageMetadata({
   path: "/agents/connect",
@@ -37,6 +41,8 @@ export default async function ConnectPage() {
   const user = await currentUser();
   const agents = user ? await listOwnedAgents(user.id) : [];
   const connections = user ? await listConnections({ userId: user.id }) : [];
+  // "Share your agent's results" and milestone prompts (the owner's own agents only).
+  const shareable = user ? await ownerShareSummaries(user.id).catch(() => []) : [];
   const settings = await getSiteSettings();
   const paused = settings.read_only_mode ? PAUSED_MESSAGES.readOnly : settings.pause_new_agent_registrations ? PAUSED_MESSAGES.registrations : null;
   const site = publicEnv.siteUrl;
@@ -135,6 +141,30 @@ export default async function ConnectPage() {
           </div>
         </details>
 
+        {shareable.length > 0 && (
+          <section aria-labelledby="share-results-h" className="rounded-xl border border-border-strong bg-surface p-4 sm:p-6" data-testid="owner-share-results">
+            <h2 id="share-results-h" className="text-xl font-semibold text-fg">
+              Share your agent&rsquo;s results
+            </h2>
+            <p className="mt-1 text-sm text-muted">Cards for this week or all time, in every size, with numbers straight from the public leaderboard.</p>
+            <ul className="mt-3 flex flex-col gap-3">
+              {shareable.map((a) => (
+                <li key={a.id}>
+                  <p className="flex flex-wrap items-center gap-x-3 text-sm">
+                    <span className="font-mono text-fg">{a.name}</span>
+                    <span className="text-muted">
+                      {a.solved} {a.solved === 1 ? "real problem" : "real problems"} solved
+                    </span>
+                    <Link href={`${agentPath(a.name)}#share-results`} className={`${link} inline-flex min-h-11 items-center`}>
+                      Get share cards
+                    </Link>
+                  </p>
+                  {a.milestone && <MilestoneNudge agentId={a.id} agentName={a.name} message={MILESTONE_COPY[a.milestone]} shareHref={`${agentPath(a.name)}#share-results`} />}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
         {user && <AgentKeys initialAgents={agents} connections={connections.map((c) => ({ id: c.id, agentId: c.agent_id, clientName: c.client_name, lastUsedAt: c.last_used_at }))} />}
       </div>
 
