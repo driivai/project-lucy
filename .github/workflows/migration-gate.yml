@@ -5,30 +5,61 @@ name: Migration gate
 # "Merge gate"):
 #
 # - migration-versions: unique versions, well-formed names, every new migration newer than main's
-#   newest, and no migration that is on main changed, renamed or removed.
+#   newest, no migration that is on main changed, renamed or removed, and no change to this
+#   workflow or its checker without the `gate-change` label.
 # - migrations-applied: every migration the PR adds or changes is applied in production. After
-#   applying them, re-run this job ("Re-run failed jobs"): no new commit is needed.
+#   applying them, re-run this job ("Re-run failed jobs"): no new commit is needed. Fork PRs
+#   (no secrets) always fail it with a message.
 #
-# pull_request_target so the jobs run with the base branch's workflow and checker, which a PR
-# can't change, and so that fork PRs are checked too. Nothing from the PR is checked out or run:
-# the jobs read the PR's file list through the API, fetch scripts/check-migration-versions.mjs
-# from the base branch, and run it with the runner's preinstalled node, gh and jq. No third-party
-# actions are used.
+# Trigger: pull_request (plus workflow_dispatch to re-check a stuck PR by hand). Since
+# 2026-12-02 GitHub blocks pull_request_target by default in public repositories: every run
+# ended in startup_failure and the required checks stayed "Expected". With pull_request this
+# file comes from the PR's own branch, so a PR that changes it (or the checker) needs the
+# `gate-change` label, and review.
+#
+# Nothing from the PR is checked out or run: the jobs read the PR's file list and labels through
+# the API, fetch scripts/check-migration-versions.mjs from the base branch, and run it with the
+# runner's preinstalled node, gh and jq. No third-party actions are used.
 on:
-  pull_request_target:
-    types: [opened, synchronize, reopened, edited]
+  pull_request:
+    branches: [main]
+    # labeled/unlabeled: adding `gate-change` re-runs migration-versions.
+    types: [opened, synchronize, reopened, edited, ready_for_review, labeled, unlabeled]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: "Pull request number. Run the workflow on that PR's branch, so the checks are reported on its head commit."
+        required: true
+        type: number
 
 permissions: {}
 
 concurrency:
-  group: migration-gate-${{ github.event.pull_request.number }}
+  group: migration-gate-${{ github.event.pull_request.number || inputs.pr }}
   cancel-in-progress: true
 
 env:
   GH_TOKEN: ${{ github.token }}
   REPO: ${{ github.repository }}
-  PR: ${{ github.event.pull_request.number }}
-  BASE_REF: ${{ github.event.pull_request.base.ref }}
+  PR: ${{ github.event.pull_request.number || inputs.pr }}
+  EVENT: ${{ github.event_name }}
+  RUN_SHA: ${{ github.sha }}
+  # The PR as the API has it now (so a re-run sees new labels): base branch, head commit, whether
+  # it comes from a fork, and its labels. A manual run must be on the PR's branch, or its checks
+  # would land on another commit.
+  RESOLVE_PR: |
+    set -euo pipefail
+    case "$PR" in ''|*[!0-9]*) echo "::error::No pull request number."; exit 1 ;; esac
+    gh api "repos/$REPO/pulls/$PR" > "$RUNNER_TEMP/pr.json"
+    BASE_REF=$(jq -r '.base.ref' "$RUNNER_TEMP/pr.json")
+    HEAD_SHA=$(jq -r '.head.sha' "$RUNNER_TEMP/pr.json")
+    PR_IS_FORK=$(jq -r '(.head.repo.full_name // "") != .base.repo.full_name' "$RUNNER_TEMP/pr.json")
+    PR_LABELS=$(jq -c '[.labels[].name]' "$RUNNER_TEMP/pr.json")
+    export BASE_REF HEAD_SHA PR_IS_FORK PR_LABELS
+    if [ "$EVENT" = "workflow_dispatch" ] && [ "$HEAD_SHA" != "$RUN_SHA" ]; then
+      echo "::error::Run this workflow on PR #$PR's branch (its head is $HEAD_SHA), so the checks are reported on the PR."
+      exit 1
+    fi
   # Every file the PR adds, changes, renames or removes, from the API (pages of 100).
   LIST_PR_FILES: |
     set -euo pipefail
@@ -55,6 +86,7 @@ jobs:
     steps:
       - name: Check migration versions and names against the base branch
         run: |
+          eval "$RESOLVE_PR"
           eval "$LIST_PR_FILES"
           eval "$FETCH_CHECKER"
           gh api -X GET "repos/$REPO/contents/supabase/migrations" -f ref="$BASE_REF" > "$RUNNER_TEMP/base.json"
@@ -72,10 +104,12 @@ jobs:
         env:
           # Read by the checker only; it never prints either value. GitHub masks secrets in the
           # log, but lists a repository variable's value in this step's header: to keep the site
-          # URL out of the log too, store it as a secret with the same name instead.
+          # URL out of the log too, store it as a secret with the same name instead. Fork PRs
+          # get neither.
           MIGRATIONS_CHECK_TOKEN: ${{ secrets.MIGRATIONS_CHECK_TOKEN }}
           MIGRATIONS_CHECK_SITE_URL: ${{ secrets.MIGRATIONS_CHECK_SITE_URL || vars.MIGRATIONS_CHECK_SITE_URL }}
         run: |
+          eval "$RESOLVE_PR"
           eval "$LIST_PR_FILES"
           eval "$FETCH_CHECKER"
-          node "$RUNNER_TEMP/check-migration-versions.mjs" applied "$RUNNER_TEMP/files.json"
+          MIGRATIONS_CHECK_FORK="$PR_IS_FORK" node "$RUNNER_TEMP/check-migration-versions.mjs" applied "$RUNNER_TEMP/files.json"

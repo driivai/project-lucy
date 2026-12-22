@@ -3,6 +3,9 @@ import { describe, expect, it, vi } from "vitest";
 import {
   checkMigrationVersions,
   endpointFor,
+  GATE_FILES,
+  GATE_LABEL,
+  parseLabels,
   missingVersions,
   parseAppliedResponse,
   prMigrationVersions,
@@ -96,6 +99,43 @@ describe("migration-versions", () => {
   });
 });
 
+describe("migration-versions: changes to the gate itself", () => {
+  const gate = (path: string, status = "modified", previous?: string): PrFile => ({ filename: path, status, sha: "x", ...(previous ? { previous_filename: previous } : {}) });
+
+  it("fails a PR that changes the gate workflow or the checker without the gate-change label", () => {
+    expect(GATE_FILES).toEqual([".github/workflows/migration-gate.yml", "scripts/check-migration-versions.mjs"]);
+    for (const path of GATE_FILES) {
+      for (const status of ["modified", "removed", "added", "changed"]) {
+        const errors = checkMigrationVersions(base, [gate(path, status)]);
+        expect(errors, `${path} ${status}`).toHaveLength(1);
+        expect(errors[0]).toContain(`This PR changes the migration gate (${path}). Add the \`gate-change\` label`);
+      }
+    }
+    // Renaming the gate away also counts.
+    expect(checkMigrationVersions(base, [gate("scripts/old-checker.mjs", "renamed", "scripts/check-migration-versions.mjs")])).toHaveLength(1);
+    // Other labels don't count; a label that merely contains the word doesn't either.
+    expect(checkMigrationVersions(base, [gate(GATE_FILES[0]!)], { labels: ["bug", "gate-change-later"] })).toHaveLength(1);
+  });
+
+  it("passes with the label, and never needs it for other files (other workflows included)", () => {
+    expect(GATE_LABEL).toBe("gate-change");
+    expect(checkMigrationVersions(base, GATE_FILES.map((p) => gate(p)), { labels: ["gate-change"] })).toEqual([]);
+    expect(checkMigrationVersions(base, [gate(".github/workflows/ci.yml"), gate("scripts/gen-migration-version.mjs")])).toEqual([]);
+  });
+
+  it("still applies the migration rules when the label is there", () => {
+    const errors = checkMigrationVersions(base, [gate(GATE_FILES[1]!), file("20261221000001_clash.sql")], { labels: ["gate-change"] });
+    expect(errors.join("\n")).toContain("Version 20261221000001 is used by more than one migration");
+    expect(errors.join("\n")).not.toContain("changes the migration gate");
+  });
+
+  it("reads PR_LABELS as a JSON array of names, and anything else as no labels", () => {
+    expect(parseLabels('["gate-change","bug"]')).toEqual(["gate-change", "bug"]);
+    expect(parseLabels('["gate-change", 3, null]')).toEqual(["gate-change"]);
+    for (const raw of [undefined, "", "gate-change", "{}", '"gate-change"', "[oops"]) expect(parseLabels(raw), String(raw)).toEqual([]);
+  });
+});
+
 describe("migrations-applied: which versions a PR needs", () => {
   it("takes the versions of migrations the PR adds or changes, not removed or unrelated files", () => {
     const { versions, unreadable } = prMigrationVersions([
@@ -146,6 +186,19 @@ describe("migrations-applied: the run", () => {
     const r = await runApplied([file("src/x.ts", "modified")], { env: {}, fetchImpl });
     expect(r.ok).toBe(true);
     expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it("always fails a fork PR, with or without migrations, and calls nothing", async () => {
+    for (const files of [pr, [file("src/x.ts", "modified")], []]) {
+      const fetchImpl = vi.fn();
+      const r = await runApplied(files, { env: { ...env, MIGRATIONS_CHECK_FORK: "true" }, fetchImpl });
+      expect(r.ok).toBe(false);
+      expect(r.lines[0]).toContain("::error::This PR comes from a fork: fork PRs can't be checked automatically");
+      expect(fetchImpl).not.toHaveBeenCalled();
+      noSecrets(r.lines);
+    }
+    // Only the exact "true" marks a fork (the workflow sets true or false).
+    expect((await runApplied([file("src/x.ts", "modified")], { env: { MIGRATIONS_CHECK_FORK: "false" }, fetchImpl: vi.fn() })).ok).toBe(true);
   });
 
   it("fails with a clear message when the secret is missing, rather than passing", async () => {
@@ -224,11 +277,28 @@ describe("migration gate workflow", () => {
     expect(workflow).toMatch(/^ {2}migrations-applied:\n {4}name: migrations-applied$/m);
   });
 
+  it("runs on pull_request to main and by hand, never on the blocked pull_request_target", () => {
+    expect(workflow).toMatch(/^on:\n {2}pull_request:\n {4}branches: \[main\]\n/m);
+    expect(workflow).toContain("types: [opened, synchronize, reopened, edited, ready_for_review, labeled, unlabeled]");
+    expect(workflow).toMatch(/^ {2}workflow_dispatch:\n {4}inputs:\n {6}pr:\n/m);
+    expect(workflow).toMatch(/ {8}required: true\n {8}type: number\n/);
+    // pull_request_target is blocked by default in public repositories (startup_failure).
+    expect(workflow).not.toMatch(/^\s+pull_request_target:/m);
+    // The PR number comes from the event or the typed input, and is checked to be digits.
+    expect(workflow).toContain("PR: ${{ github.event.pull_request.number || inputs.pr }}");
+    expect(workflow).toContain(`case "$PR" in ''|*[!0-9]*)`);
+    // A manual run must be on the PR's head, so its checks are reported on the PR.
+    expect(workflow).toContain('[ "$EVENT" = "workflow_dispatch" ] && [ "$HEAD_SHA" != "$RUN_SHA" ]');
+  });
+
   it("runs the base branch's checker, never anything from the PR, with least-privilege tokens", () => {
-    expect(workflow).toMatch(/^on:\n {2}pull_request_target:/m);
     expect(workflow).toMatch(/^permissions: \{\}$/m);
     expect(workflow).not.toMatch(/^\s*-?\s*uses:/m);
-    expect(workflow).not.toMatch(/checkout|head\.sha|head\.ref|github\.event\.pull_request\.(title|body)/);
+    expect(workflow).not.toMatch(/checkout|github\.head_ref|\$\{\{\s*github\.event\.pull_request\.(title|body|head)/);
+    // Untrusted PR text never reaches a script through an expression.
+    for (const expr of workflow.match(/\$\{\{[^}]*\}\}/g) ?? []) {
+      expect(expr).toMatch(/^\$\{\{ (github\.(token|repository|sha|event_name|event\.pull_request\.number \|\| inputs\.pr)|secrets\.MIGRATIONS_CHECK_\w+( \|\| vars\.MIGRATIONS_CHECK_SITE_URL)?) \}\}$/);
+    }
     expect(workflow).toContain('contents/scripts/check-migration-versions.mjs" -f ref="$BASE_REF"');
     expect(workflow).toContain('contents/supabase/migrations" -f ref="$BASE_REF"');
     const jobs = workflow.split(/^ {2}(?=[a-z-]+:\n {4}name:)/m).slice(1);
@@ -236,7 +306,16 @@ describe("migration gate workflow", () => {
     for (const job of jobs) {
       expect(job).toMatch(/permissions:\n {6}contents: read\n {6}pull-requests: read\n/);
       expect(job).not.toMatch(/write/);
+      expect(job).toContain('eval "$RESOLVE_PR"');
     }
+  });
+
+  it("passes labels and the fork flag to the checker through the environment (an older base copy ignores them)", () => {
+    expect(workflow).toContain("PR_LABELS=$(jq -c '[.labels[].name]'");
+    expect(workflow).toContain("PR_IS_FORK=$(jq -r '(.head.repo.full_name // \"\") != .base.repo.full_name'");
+    expect(workflow).toContain('MIGRATIONS_CHECK_FORK="$PR_IS_FORK" node');
+    expect(workflow).toContain('node "$RUNNER_TEMP/check-migration-versions.mjs" versions "$RUNNER_TEMP/base.json" "$RUNNER_TEMP/files.json"');
+    expect(workflow).toContain('node "$RUNNER_TEMP/check-migration-versions.mjs" applied "$RUNNER_TEMP/files.json"');
   });
 
   it("gives the secret only to migrations-applied, through env, and never echoes it", () => {
