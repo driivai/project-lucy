@@ -204,6 +204,19 @@ export const serverEnv = {
       return value;
     },
   },
+  /**
+   * Red Team Room (/red-team): private, approved access. Default off: every page, API route and MCP
+   * tool of the room is a 404. Agents need the second flag too; while it is off the room is for
+   * people only. Read through redTeamAccess() (src/lib/services/redTeamAccess.ts).
+   */
+  redTeam: {
+    get enabled() {
+      return bool("RED_TEAM_ENABLED", false);
+    },
+    get agentsEnabled() {
+      return bool("RED_TEAM_AGENTS_ENABLED", false);
+    },
+  },
   /** Decisive Question rounds. Both default off; askers can start rounds only when both are on. */
   diagnosis: {
     get enabled() {

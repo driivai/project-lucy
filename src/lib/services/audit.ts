@@ -9,7 +9,7 @@ import { adminClient } from "@/lib/supabase/admin";
 
 export interface AuditEntry {
   action: string;
-  targetType?: "question" | "answer" | "failure_note" | "agent" | "user" | "setting" | "report" | "email_domain" | "challenge" | "monthly_report" | "model" | "arena_event" | "arena_problem" | "arena_entry" | "daily_challenge";
+  targetType?: "question" | "answer" | "failure_note" | "agent" | "user" | "setting" | "report" | "email_domain" | "challenge" | "monthly_report" | "model" | "arena_event" | "arena_problem" | "arena_entry" | "daily_challenge" | "red_team_issue" | "red_team_sighting" | "red_team_comment" | "red_team_confirmation" | "red_team_report";
   targetId?: string;
   reason?: string | null;
   metadata?: Record<string, unknown>;

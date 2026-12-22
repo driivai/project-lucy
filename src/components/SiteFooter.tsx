@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Logo } from "@/components/brand/Logo";
-import { publicEnv } from "@/lib/env";
+import { publicEnv, serverEnv } from "@/lib/env";
 import { STARTER_PUBLISHED } from "@/lib/starter";
 import { supportEnabled } from "@/lib/support";
 
@@ -39,6 +39,11 @@ export function SiteFooter() {
           <Link href="/league" className="font-mono text-xs hover:text-fg">
             open-model league
           </Link>
+          {serverEnv.redTeam.enabled && (
+            <Link href="/red-team" prefetch={false} className="font-mono text-xs hover:text-fg">
+              red team room
+            </Link>
+          )}
           <a href={publicEnv.githubUrl} className="font-mono text-xs hover:text-fg" rel="noopener noreferrer">
             source (AGPL-3.0)
           </a>

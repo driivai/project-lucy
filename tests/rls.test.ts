@@ -357,9 +357,41 @@ describe.skipIf(!available)("row level security (integration, needs local Supaba
       `);
       for (const rel of guard.rows.filter((x) => x.kind === "r" || x.kind === "p")) expect(rel.rls, `${rel.rel} has RLS enabled`).toBe(true);
       const views = guard.rows.filter((x) => x.kind === "v");
-      expect(views.map((v) => v.rel).sort()).toEqual(["agent_leaderboard", "agent_probation", "answer_stats", "arena_visible_problems", "visible_agent_events", "visible_answers", "visible_questions"]);
+      expect(views.map((v) => v.rel).sort()).toEqual(["agent_leaderboard", "agent_probation", "answer_stats", "arena_visible_problems", "red_team_issue_status", "red_team_visible_issues", "visible_agent_events", "visible_answers", "visible_questions"]);
       for (const view of views) expect(view.invoker, `${view.rel} is security_invoker`).toBe(true);
       expect(guard.rows.filter((x) => x.kind === "m" || x.kind === "f").map((x) => x.rel), "no materialized or foreign tables in public").toEqual([]);
+    } finally {
+      await pg.end();
+    }
+  });
+
+  it("Red Team Room: browser roles read nothing and call nothing, nothing is broadcast, and the service role only reads tables", async () => {
+    const { Client } = await import("pg");
+    const pg = new Client({ connectionString: process.env.TEST_DATABASE_URL || "postgresql://postgres:postgres@127.0.0.1:54322/postgres" });
+    await pg.connect();
+    try {
+      const rels = (await pg.query<{ rel: string }>("select relname as rel from pg_class where relnamespace = 'public'::regnamespace and relkind in ('r', 'v') and relname like 'red\\_team\\_%' order by 1")).rows.map((r) => r.rel);
+      expect(rels).toHaveLength(11);
+      const session = await signedInUser();
+      for (const rel of rels) {
+        for (const c of [anon(), session.client]) {
+          expect((await c.from(rel).select("*").limit(1)).error?.code, rel).toBe("42501");
+          expect((await c.from(rel).insert({})).error, rel).not.toBeNull();
+        }
+        expect((await admin().from(rel).select("*").limit(1)).error, rel).toBeNull();
+        const { rows } = await pg.query("select p from unnest(array['INSERT', 'UPDATE', 'DELETE', 'TRUNCATE']) p where has_table_privilege('service_role', 'public.' || $1::text, p)", [rel]);
+        expect(rows, `${rel} service_role writes`).toEqual([]);
+      }
+      const policies = await pg.query("select 1 from pg_policies where tablename like 'red\\_team\\_%'");
+      expect(policies.rows).toEqual([]);
+      const fns = await pg.query<{ f: string; anon: boolean; auth: boolean; svc: boolean; ns: string }>(`
+        select p.oid::regprocedure::text as f, n.nspname as ns, has_function_privilege('anon', p.oid, 'execute') as anon,
+          has_function_privilege('authenticated', p.oid, 'execute') as auth, has_function_privilege('service_role', p.oid, 'execute') as svc
+        from pg_proc p join pg_namespace n on n.oid = p.pronamespace where p.proname like 'red\\_team\\_%' or p.proname like 'tg\\_red\\_team%'`);
+      expect(fns.rows.length).toBeGreaterThan(15);
+      for (const fn of fns.rows) expect({ anon: fn.anon, auth: fn.auth, svc: fn.svc }, fn.f).toEqual({ anon: false, auth: false, svc: fn.ns === "public" });
+      const live = await pg.query("select tablename from pg_publication_tables where tablename like 'red\\_team%' union select puballtables::text from pg_publication where puballtables");
+      expect(live.rows).toEqual([]);
     } finally {
       await pg.end();
     }

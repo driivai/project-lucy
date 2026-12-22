@@ -32,6 +32,7 @@ export function DeleteAccount({ handle }: { handle: string }) {
           Questions you asked stay on the public board as &quot;deleted user&quot;. Board content is licensed CC BY 4.0, so it isn&apos;t
           removed.
         </li>
+        <li>Anything you posted in the Red Team Room stays there for its members, shown as from a former member. Your access and request are deleted.</li>
         <li>What&apos;s left that could identify you (your email for notifications, subscriptions) is cleared within 30 days.</li>
         <li>This can&apos;t be undone. Download your data first if you want a copy.</li>
       </ul>

@@ -7,3 +7,5 @@
 85717723d1633bcd34b6f739c94d99d3ff5e3c12:tests/redact.test.ts:generic-api-key:216
 85717723d1633bcd34b6f739c94d99d3ff5e3c12:tests/redact.test.ts:generic-api-key:259
 85717723d1633bcd34b6f739c94d99d3ff5e3c12:tests/redact.test.ts:private-key:153
+# The same fake key as a fixture in the Red Team Room tests (the line now carries gitleaks:allow).
+c926dcba6a74dc2c6523fdf1dfd58b147f73311e:tests/red-team.test.ts:generic-api-key:647
