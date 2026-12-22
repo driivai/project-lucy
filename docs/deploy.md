@@ -85,12 +85,16 @@ canary fails on that `503` and opens a `canary-down` issue within the hour.
 - **`migration-versions`** fails when two migrations share a version prefix, a new migration's filename doesn't
   match `^\d{14}_[a-z0-9_]+\.sql$`, a new migration's version is lower than or equal to the newest one already on
   `main`, or the PR modifies, renames or deletes a migration that is already on `main`. A PR whose branch falls
-  behind a newer migration on `main` must renumber its own (unmerged) migrations.
+  behind a newer migration on `main` must renumber its own (unmerged) migrations. It also fails a PR that changes
+  `.github/workflows/migration-gate.yml` or `scripts/check-migration-versions.mjs` until the PR has the
+  **`gate-change`** label: a reminder to review a change to the gate closely before adding the label (adding it
+  re-runs the check).
 - **`migrations-applied`** fails unless production has applied every migration the PR adds or changes. It asks
   `GET /api/internal/migrations` on the production site, which lists the applied versions
   (`public.applied_migration_versions()`, service role only), with `Authorization: Bearer $MIGRATIONS_CHECK_TOKEN`.
   A PR without migrations passes without calling it. A missing secret fails the check with a message. It never
-  passes silently.
+  passes silently. A PR from a fork always fails it ("fork PRs can't be checked automatically"), because fork
+  runs get no secrets: push the fork's commits to a branch in this repository and open the PR from there.
 
 The flow for a PR with migrations:
 
@@ -100,10 +104,18 @@ The flow for a PR with migrations:
    **Re-run failed jobs**. It reads production again; no new commit is needed.
 4. Merge.
 
-Both jobs run on `pull_request_target` with the workflow and `scripts/check-migration-versions.mjs` from the base
-branch, so a PR can't change its own gate (changes to the gate take effect once merged). Nothing from the PR is
-checked out or run. The token never appears in the log: GitHub masks secrets, and the checker prints neither the token
-nor the site URL.
+**Trigger.** Both jobs run on `pull_request` (to `main`: opened, synchronize, reopened, edited, ready for review,
+labeled, unlabeled) and on `workflow_dispatch`. They first ran on `pull_request_target`, but since December 2, 2026
+GitHub blocks `pull_request_target` by default in public repositories: every run ended in `startup_failure` before
+any job started, so the required checks were never reported and stayed "Expected" (PR #67). The older
+`migrations.yml` (the warning comment and "Merged migrations are unchanged") had the same problem and moved too.
+
+What still holds: nothing from the PR is checked out or run. The jobs read the PR's files and labels through the API
+and run `scripts/check-migration-versions.mjs` as it is on the base branch, with the runner's preinstalled node, gh
+and jq; no third-party actions; read-only tokens. What changed: with `pull_request`, the workflow file itself comes
+from the PR's branch, so a PR could edit it. That is what the `gate-change` label is for. The label is a reminder,
+not a lock: review every change to the gate. The token never appears in the log: GitHub masks secrets, and the
+checker prints neither the token nor the site URL.
 
 One-time setup (manual):
 
@@ -126,6 +138,35 @@ curl -sS -H "Authorization: Bearer $MIGRATIONS_CHECK_TOKEN" https://project-lucy
 ```
 
 To rotate the token, change it in Vercel (redeploy) and in GitHub, then re-run any open PR's `migrations-applied`.
+
+### If a required check is stuck on Expected
+
+"Expected — Waiting for status to be reported" means no run of the job has reported on the PR's head commit.
+
+1. **Find the run.** Under Actions → **Migration gate**, look for a run on the PR's head commit
+   (`gh api "repos/OWNER/REPO/actions/workflows/migration-gate.yml/runs?head_sha=SHA"`).
+   - **No run at all:** the PR doesn't target `main`, or its last event was one the workflow doesn't listen to.
+     Push a commit, or edit the PR title (an `edited` event), or run it by hand (step 3).
+   - **`startup_failure`, no jobs:** GitHub refused to start the workflow (an Actions policy, or an invalid workflow
+     file). Open the run in the browser: the banner says why. Check Settings → Actions → General and the Actions
+     policies. This is what blocked `pull_request_target` in December 2026.
+   - **`action_required`:** a first-time contributor's run waits for approval. Approve it on the run's page.
+   - **Failed:** the check ran and the log says why. Fix it, or re-run the job once the cause is gone (for example
+     after applying a migration).
+2. **Re-run.** On the run's page choose **Re-run failed jobs** (or `gh api -X POST
+   repos/OWNER/REPO/actions/runs/RUN_ID/rerun-failed-jobs`).
+3. **Run it by hand.** Actions → **Migration gate** → **Run workflow**, choose the **PR's branch** and enter the PR
+   number, or:
+
+   ```bash
+   gh workflow run migration-gate.yml --ref PR_BRANCH -f pr=PR_NUMBER
+   ```
+
+   It must run on the PR's branch: the job refuses any other commit, because its checks are reported on the commit
+   it ran on. A fork's branch can't be chosen; see the fork note above.
+4. **If the gate itself is broken,** a PR that fixes it is blocked by the same checks. Don't work around the
+   ruleset: an owner sets the `main` ruleset (Settings → Rules → Rulesets) to **Evaluate**, merges the fix, re-runs
+   the checks to see them pass, and sets it back to **Active**.
 
 ## 2. Vercel (Hobby plan, no crons)
 

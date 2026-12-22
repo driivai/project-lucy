@@ -42,10 +42,21 @@ const file = (filename: string, status: string, sha: string, previous_filename?:
   ({ filename, status, sha, ...(previous_filename ? { previous_filename } : {}) });
 
 describe("migration workflow configuration", () => {
+  it("runs on pull_request to main and by hand, never on the blocked pull_request_target", () => {
+    expect(workflow).toMatch(/^on:\n {2}pull_request:\n {4}branches: \[main\]\n {4}types: \[opened, synchronize, reopened, edited, ready_for_review\]\n/m);
+    expect(workflow).toMatch(/^ {2}workflow_dispatch:\n {4}inputs:\n {6}pr:\n/m);
+    expect(workflow).not.toMatch(/^\s+pull_request_target:/m);
+    expect(workflow).toContain(`case "$PR" in ''|*[!0-9]*)`);
+    // A fork PR's read-only token can't comment: the warning job says so and stops.
+    expect(workflow).toContain('if [ "$PR_IS_FORK" = "true" ]; then');
+  });
+
   it("runs no third-party actions and nothing from the PR, with least-privilege tokens", () => {
-    expect(workflow).toMatch(/^on:\n {2}pull_request_target:/m);
     expect(workflow).not.toMatch(/^\s*-?\s*uses:/m); // nothing to pin; nothing checked out
-    expect(workflow).not.toMatch(/checkout|head\.sha|head\.ref|github\.event\.pull_request\.(title|body)/);
+    expect(workflow).not.toMatch(/checkout|github\.head_ref|\$\{\{\s*github\.event\.pull_request\.(title|body|head)/);
+    for (const expr of workflow.match(/\$\{\{[^}]*\}\}/g) ?? []) {
+      expect(expr).toMatch(/^\$\{\{ github\.(token|repository|event\.pull_request\.number \|\| inputs\.pr) \}\}$/);
+    }
     expect(workflow).toMatch(/^permissions: \{\}$/m);
     const jobs = workflow.split(/^ {2}(?=[a-z-]+:\n {4}name:)/m).slice(1);
     expect(jobs).toHaveLength(2);

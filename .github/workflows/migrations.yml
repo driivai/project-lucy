@@ -5,23 +5,41 @@ name: Database migrations
 # migrations immutable. The release order is in docs/deploy.md ("Releasing a PR with
 # migrations").
 #
-# pull_request_target so that fork PRs get the comment too. That is safe here because
-# nothing from the PR is checked out or run: both jobs only read the PR's file list through
-# the API with the runner's preinstalled gh and jq. No third-party actions are used.
+# Trigger: pull_request (plus workflow_dispatch to re-run it for a PR by hand). Since
+# 2026-12-02 GitHub blocks pull_request_target by default in public repositories, and every run
+# of this workflow ended in startup_failure (docs/deploy.md, "Merge gate"). Nothing from the PR
+# is checked out or run: both jobs only read the PR through the API with the runner's
+# preinstalled gh and jq. No third-party actions are used. A fork PR's token is read-only, so
+# its warning comment is skipped (the migration-gate checks still fail it).
 on:
-  pull_request_target:
-    types: [opened, synchronize, reopened, edited]
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: "Pull request number"
+        required: true
+        type: number
 
 permissions: {}
 
 concurrency:
-  group: migrations-${{ github.event.pull_request.number }}
+  group: migrations-${{ github.event.pull_request.number || inputs.pr }}
   cancel-in-progress: true
 
 env:
   GH_TOKEN: ${{ github.token }}
   REPO: ${{ github.repository }}
-  PR: ${{ github.event.pull_request.number }}
+  PR: ${{ github.event.pull_request.number || inputs.pr }}
+  # The PR as the API has it now: its base branch and whether it comes from a fork.
+  RESOLVE_PR: |
+    set -euo pipefail
+    case "$PR" in ''|*[!0-9]*) echo "::error::No pull request number."; exit 1 ;; esac
+    gh api "repos/$REPO/pulls/$PR" > "$RUNNER_TEMP/pr.json"
+    BASE_REF=$(jq -r '.base.ref' "$RUNNER_TEMP/pr.json")
+    PR_IS_FORK=$(jq -r '(.head.repo.full_name // "") != .base.repo.full_name' "$RUNNER_TEMP/pr.json")
+    export BASE_REF PR_IS_FORK
   # Every file the PR adds, changes, renames or removes, from the API (pages of 100).
   LIST_PR_FILES: |
     set -euo pipefail
@@ -42,7 +60,6 @@ jobs:
       contents: read
       pull-requests: read
     env:
-      BASE_REF: ${{ github.event.pull_request.base.ref }}
       # Input: the PR's files. $merged: the base branch's supabase/migrations listing.
       # Output: each migration that exists on the base branch and that the PR modifies,
       # renames or removes. Re-adding a file with identical content is allowed.
@@ -56,6 +73,7 @@ jobs:
     steps:
       - name: Fail if a migration that exists on the base branch is modified, renamed or removed
         run: |
+          eval "$RESOLVE_PR"
           eval "$LIST_PR_FILES"
           gh api -X GET "repos/$REPO/contents/supabase/migrations" -f ref="$BASE_REF" > "$RUNNER_TEMP/merged.json"
           jq -r --slurpfile merged "$RUNNER_TEMP/merged.json" "$VIOLATIONS" "$RUNNER_TEMP/files.json" > "$RUNNER_TEMP/violations.txt"
@@ -97,8 +115,14 @@ jobs:
     steps:
       - name: Post or update the migration warning
         run: |
+          eval "$RESOLVE_PR"
           eval "$LIST_PR_FILES"
           jq -r --arg marker "$MARKER" "$COMMENT" "$RUNNER_TEMP/files.json" > "$RUNNER_TEMP/body.md"
+          if [ "$PR_IS_FORK" = "true" ]; then
+            # A fork PR's token can't comment. The migration-gate checks still fail the PR.
+            if [ -s "$RUNNER_TEMP/body.md" ]; then echo "::warning::This fork PR has database migrations. Apply them to production before merging."; fi
+            exit 0
+          fi
           existing=""
           for page in $(seq 1 30); do
             gh api "repos/$REPO/issues/$PR/comments?per_page=100&page=$page" > "$RUNNER_TEMP/comments.json"
