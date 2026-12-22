@@ -422,3 +422,101 @@ html.hs-vt .animate-land h1,
   backdrop-filter: blur(14px) saturate(1.3);
   -webkit-backdrop-filter: blur(14px) saturate(1.3);
 }
+
+/* ---------------------------------------------------------------------------
+   Space scene around the globe (components/hero/SpaceScene.tsx). Decorative and aria-hidden.
+   Nothing here animates in CSS: one JS loop (30 fps cap, paused off-screen) writes transform and
+   opacity. Far layer sits with the stars behind the globe; near layer over it, under the copy.
+   --------------------------------------------------------------------------- */
+.hs-scene {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.hs-scene-far,
+.hs-scene-near {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: visible;
+}
+.hs-scene-far {
+  z-index: -1;
+}
+.hs-scene-near {
+  z-index: 1;
+}
+.hs-scene g,
+.hs-scene circle {
+  transform-origin: 0 0;
+}
+.hs-hit {
+  pointer-events: auto;
+  cursor: default;
+}
+.hs-twinkle {
+  fill: #e0e7ff;
+}
+.hs-puff {
+  fill: rgb(254 215 170);
+}
+.hs-rocket-label {
+  font: 500 7px var(--font-mono);
+  fill: #cbd5e1;
+  letter-spacing: 0.02em;
+}
+.hs-iss-light {
+  fill: #fca5a5;
+}
+.hs-const-star {
+  fill: #f8fafc;
+  opacity: calc(0.4 + 0.6 * var(--glow, 0));
+}
+.hs-const-line {
+  stroke: #bfdbfe;
+  stroke-width: 0.6;
+  opacity: calc(0.4 * var(--glow, 0));
+}
+.hs-scene-tip {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 20;
+  width: 230px;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--hs-border-strong);
+  border-radius: 0.5rem;
+  background: rgb(15 24 46 / 0.96);
+  color: var(--hs-fg);
+  font-size: 0.75rem;
+  line-height: 1.4;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.hs-scene-tip[data-open] {
+  opacity: 1;
+  visibility: visible;
+}
+/* The copy's clear zone: nothing in the scene passes behind it. The column itself lets taps
+   through to the scene's gutters; its children take them back. A soft scrim keeps contrast. */
+[data-hero-content] {
+  pointer-events: none;
+}
+[data-hero-content] > * {
+  pointer-events: auto;
+}
+[data-hero-content]::before {
+  content: "";
+  position: absolute;
+  inset: 0 -12%;
+  z-index: -1;
+  pointer-events: none;
+  background: radial-gradient(ellipse 60% 55% at 50% 42%, rgb(7 13 28 / 0.55), transparent 72%);
+}
+/* Phones: no room beside the object, so a compact strip along the top of the hero, above the copy. */
+.hs-scene-tip[data-compact="true"] {
+  padding: 0.2rem 0.5rem;
+  font-size: 0.6875rem;
+  line-height: 1.3;
+}

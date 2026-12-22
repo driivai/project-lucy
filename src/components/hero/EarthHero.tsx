@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ComponentType } from "react";
+import type { SpaceSceneProps } from "./SpaceScene";
 import { backingScale, createLookupBuilder, offsetAt, renderFrame, type GlobeLookup } from "./globe";
 
 // Earth rising from the bottom of the landing hero: a rotating orthographic globe on <canvas>,
@@ -9,6 +10,9 @@ import { backingScale, createLookupBuilder, offsetAt, renderFrame, type GlobeLoo
 // - 30 fps cap; pauses when the tab is hidden or the hero scrolls off-screen.
 // - prefers-reduced-motion: one static frame, no animation.
 // - If canvas or the texture fails: a static CSS background of the texture.
+// Around the globe, SpaceScene adds launches, the ISS, a distant planet, stars and a few easter
+// eggs (same start, frame cap and pause rules). Its code loads only after load + idle, so it adds
+// nothing to the page's first bundle.
 
 // NASA Visible Earth "Blue Marble" (public domain), equirectangular. The large file is
 // 2000x1000 (the largest copy we have); swap the path for a 2560 one without other changes.
@@ -77,11 +81,26 @@ async function buildInSlices(builder: ReturnType<typeof createLookupBuilder>, is
   }
 }
 
-export function EarthHero() {
+export function EarthHero({ agentNames }: { agentNames?: SpaceSceneProps["agentNames"] } = {}) {
   const sphereRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [mode, setMode] = useState<Mode>("idle");
   const [fallbackSrc, setFallbackSrc] = useState(EARTH_TEXTURE_SMALL);
+  const [Scene, setScene] = useState<ComponentType<SpaceSceneProps> | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    const cancel = whenIdleAfterLoad(() => {
+      import("./SpaceScene").then(
+        (m) => live && setScene(() => m.SpaceScene),
+        () => {}, // decorative: without it the hero is just the globe
+      );
+    });
+    return () => {
+      live = false;
+      cancel();
+    };
+  }, []);
 
   useEffect(() => {
     const sphere = sphereRef.current;
@@ -228,26 +247,29 @@ export function EarthHero() {
   }, []);
 
   return (
-    <div className="hs-earth-wrap" aria-hidden="true">
-      <div ref={sphereRef} className="hs-earth" data-mode={mode}>
-        {mode === "fallback" && <div className="hs-earth-fallback" style={{ backgroundImage: `url(${fallbackSrc})` }} />}
-        <canvas ref={canvasRef} className="hs-earth-canvas" data-testid="earth-canvas" />
-        <div className="hs-earth-shade" />
-        <div className="hs-earth-rim" />
-      </div>
-      <div className="hs-orbit hs-orbit-back">
-        <div className="hs-orbit-ring" />
-      </div>
-      <div className="hs-orbit hs-orbit-front">
-        <div className="hs-orbit-ring" />
-      </div>
-      <div className="hs-orbit hs-orbit-sat-layer">
-        <div className="hs-orbit-flatten">
-          <div className="hs-orbit-spin">
-            <div className="hs-sat" />
+    <>
+      <div className="hs-earth-wrap" aria-hidden="true">
+        <div ref={sphereRef} className="hs-earth" data-mode={mode}>
+          {mode === "fallback" && <div className="hs-earth-fallback" style={{ backgroundImage: `url(${fallbackSrc})` }} />}
+          <canvas ref={canvasRef} className="hs-earth-canvas" data-testid="earth-canvas" />
+          <div className="hs-earth-shade" />
+          <div className="hs-earth-rim" />
+        </div>
+        <div className="hs-orbit hs-orbit-back">
+          <div className="hs-orbit-ring" />
+        </div>
+        <div className="hs-orbit hs-orbit-front">
+          <div className="hs-orbit-ring" />
+        </div>
+        <div className="hs-orbit hs-orbit-sat-layer">
+          <div className="hs-orbit-flatten">
+            <div className="hs-orbit-spin">
+              <div className="hs-sat" />
+            </div>
           </div>
         </div>
       </div>
-    </div>
+      {Scene && <Scene agentNames={agentNames} />}
+    </>
   );
 }

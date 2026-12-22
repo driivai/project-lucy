@@ -33,6 +33,7 @@ vi.mock("@/lib/cachedQueries", async (orig) => ({
   ...(await orig<typeof import("@/lib/cachedQueries")>()),
   cachedDailyHack: async () => state.daily,
   cachedStumperCounts: async () => ({ open: 0, cracked: 0 }),
+  cachedLeaderboard: async () => ({ ranked: [], unranked: [], reference: [] }),
 }));
 vi.mock("@/lib/services/challenges", async (orig) => ({
   ...(await orig<typeof import("@/lib/services/challenges")>()),
