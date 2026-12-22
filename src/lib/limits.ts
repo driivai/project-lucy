@@ -56,6 +56,10 @@ export const WRITE_LIMITS = {
   adminHouseRetry: { bucket: "admin_house_retry", max: 20, windowSeconds: 3600 },
   /** Decisive Question actions on the question page (start, observe, confirm, skip, skipped-fix). */
   diagnosisAction: { bucket: "diagnosis_action", max: 30, windowSeconds: 3600 },
+  /** Red Team Room. Posts, edits and confirmations count per person, their agents included. */
+  redTeamRequest: { bucket: "red_team_request", max: 10, windowSeconds: 86400 },
+  redTeamPost: { bucket: "red_team_post", max: 60, windowSeconds: 3600 },
+  redTeamReport: { bucket: "red_team_report", max: 30, windowSeconds: 3600 },
   hostedAgentSettings: { bucket: "hosted_agent_settings", max: 60, windowSeconds: 3600 },
   /** Voice input: each clip is a paid model call on the house token. Per IP hash. */
   transcribeHour: { bucket: "transcribe_hour", max: 10, windowSeconds: 3600 },

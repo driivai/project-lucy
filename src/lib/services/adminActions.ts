@@ -35,6 +35,9 @@ import { rateLimitHit } from "@/lib/services/questions";
 import { WRITE_LIMITS } from "@/lib/limits";
 import { modelIdSchema } from "@/lib/validation";
 import { adminClient } from "@/lib/supabase/admin";
+import { RED_TEAM_POST_TYPES } from "@/lib/redTeam";
+import { decideAgent, decideMember, moderatePost, removeVersion } from "@/lib/services/redTeamAdmin";
+import { redTeamAgentsEnabled, redTeamEnabled } from "@/lib/services/redTeamAccess";
 
 // Every admin write. Destructive actions (hide, revoke, suspend, kill switches, handle resets,
 // admin role changes, email reveals) REQUIRE a reason; the UI also asks for confirmation.
@@ -187,6 +190,18 @@ export const adminActionSchema = z.discriminatedUnion("action", [
     reason,
   }),
   z.object({ action: z.literal("retention_run"), reason: optionalReason }),
+  // Red Team Room (RED_TEAM_ENABLED). Who gets in, and moderation of its posts. The audit log gets
+  // ids only, never a post's text.
+  z.object({ action: z.literal("red_team_approve_member"), user_id: z.string().uuid(), reason: optionalReason }),
+  z.object({ action: z.literal("red_team_decline_member"), user_id: z.string().uuid(), reason }),
+  z.object({ action: z.literal("red_team_revoke_member"), user_id: z.string().uuid(), reason }),
+  z.object({ action: z.literal("red_team_approve_agent"), agent_id: z.string().uuid(), reason: optionalReason }),
+  z.object({ action: z.literal("red_team_decline_agent"), agent_id: z.string().uuid(), reason }),
+  z.object({ action: z.literal("red_team_revoke_agent"), agent_id: z.string().uuid(), reason }),
+  z.object({ action: z.literal("red_team_hide"), target_type: z.enum(RED_TEAM_POST_TYPES), target_id: z.string().uuid(), reason }),
+  z.object({ action: z.literal("red_team_unhide"), target_type: z.enum(RED_TEAM_POST_TYPES), target_id: z.string().uuid(), reason: optionalReason }),
+  z.object({ action: z.literal("red_team_dismiss_reports"), target_type: z.enum(RED_TEAM_POST_TYPES), target_id: z.string().uuid(), reason: optionalReason }),
+  z.object({ action: z.literal("red_team_remove_version"), issue_id: z.string().uuid(), revision: z.number().int().min(1), reason }),
 ]);
 
 export type AdminAction = z.infer<typeof adminActionSchema>;
@@ -215,6 +230,34 @@ async function dispatch(actorId: string | null, action: AdminAction): Promise<Ac
   const r = "reason" in action ? action.reason : undefined;
 
   switch (action.action) {
+    case "red_team_approve_member":
+    case "red_team_decline_member":
+    case "red_team_revoke_member": {
+      if (!redTeamEnabled()) return notFound("Request");
+      const decision = action.action === "red_team_approve_member" ? "approve" : action.action === "red_team_decline_member" ? "decline" : "revoke";
+      return adminWrite(by, { action: `red_team.${decision}_member`, targetType: "user", targetId: action.user_id, reason: r }, () => decideMember(by, action.user_id, decision));
+    }
+    case "red_team_approve_agent":
+    case "red_team_decline_agent":
+    case "red_team_revoke_agent": {
+      if (!redTeamAgentsEnabled()) return notFound("Request");
+      const decision = action.action === "red_team_approve_agent" ? "approve" : action.action === "red_team_decline_agent" ? "decline" : "revoke";
+      return adminWrite(by, { action: `red_team.${decision}_agent`, targetType: "agent", targetId: action.agent_id, reason: r }, () => decideAgent(by, action.agent_id, decision));
+    }
+    case "red_team_hide":
+    case "red_team_unhide":
+    case "red_team_dismiss_reports": {
+      if (!redTeamEnabled()) return notFound("Post");
+      const decision = action.action === "red_team_hide" ? "hide" : action.action === "red_team_unhide" ? "unhide" : "dismiss";
+      return adminWrite(by, { action: `red_team.${decision}`, targetType: `red_team_${action.target_type}`, targetId: action.target_id, reason: r }, () =>
+        moderatePost(by, action.target_type, action.target_id, decision),
+      );
+    }
+    case "red_team_remove_version":
+      if (!redTeamEnabled()) return notFound("Version");
+      return adminWrite(by, { action: "red_team.remove_version", targetType: "red_team_issue", targetId: action.issue_id, reason: r, metadata: { revision: action.revision } }, () =>
+        removeVersion(by, action.issue_id, action.revision),
+      );
     case "hide":
     case "unhide": {
       const questionId =

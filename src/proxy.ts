@@ -3,8 +3,10 @@ import { NextResponse, type NextRequest } from "next/server";
 import { buildCsp, newNonce } from "@/lib/csp";
 import { apiError, payloadTooLarge } from "@/lib/http";
 import { maxBodyBytes } from "@/lib/limits";
+import { isRedTeamAdminPath, isRedTeamPath, RED_TEAM_PRIVATE_HEADERS } from "@/lib/redTeamPaths";
 import { isCrossSiteRequest } from "@/lib/sameOrigin";
 import { PAUSED_MESSAGES, blockedByReadOnly, fetchSiteFlags } from "@/lib/siteFlags";
+import { redTeamAccess, redTeamEnabled } from "@/lib/services/redTeamAccess";
 
 // 0. API routes: rejects request bodies whose Content-Length is over the cap (413),
 //    cross-site cookie-authenticated writes (403, CSRF), and writes in read-only mode (503).
@@ -14,10 +16,13 @@ import { PAUSED_MESSAGES, blockedByReadOnly, fetchSiteFlags } from "@/lib/siteFl
 // 3. Admin console (/admin/*): anyone who isn't an admin gets the site's normal 404 (same status,
 //    headers and page as an unknown URL) before any admin page or metadata renders. Admin pages
 //    also check on the server (requireAdminPage).
+// 4. Red Team Room (/red-team/*): the same 404 for anyone the room's access check doesn't let in, and
+//    for everyone while RED_TEAM_ENABLED is off. /red-team itself is the public request page. The
+//    room's pages check again (requireRedTeamPage). Its responses are never stored or indexed.
 const isMachinePath = (p: string) => p === "/mcp" || p.startsWith("/oauth/") || p.startsWith("/.well-known/oauth-");
 const isAdminPath = (p: string) => p === "/admin" || p.startsWith("/admin/");
-// Marks the admin gate's internal request for the not-found page. Honoured on admin paths only:
-// those already answer 404 to everyone but admins, so sending it yourself changes nothing, and
+// Marks a gate's internal request for the not-found page. Honoured on admin and room paths only:
+// those already answer 404 to everyone who isn't let in, so sending it yourself changes nothing, and
 // it can't be used to force a 404 (or a second request) on any other page.
 const NOT_FOUND_MARKER = "x-lucy-404";
 
@@ -72,8 +77,9 @@ export async function proxy(request: NextRequest) {
   };
 
   const adminPath = isAdminPath(request.nextUrl.pathname);
+  const roomPath = isRedTeamPath(request.nextUrl.pathname);
 
-  if (adminPath && request.headers.get(NOT_FOUND_MARKER) === "1") {
+  if ((adminPath || roomPath) && request.headers.get(NOT_FOUND_MARKER) === "1") {
     const res = NextResponse.rewrite(new URL("/_lucy-not-found", request.url), { request: { headers: requestHeaders } });
     res.headers.set("Content-Security-Policy", csp);
     return res;
@@ -81,7 +87,7 @@ export async function proxy(request: NextRequest) {
 
   // The site's own 404 for this same URL, fetched through the marker above. A plain rewrite would
   // add an x-middleware-rewrite header that unknown URLs don't have, so we strip it here.
-  // Admin paths only (the one place this is called): every other unknown URL falls through to
+  // Admin and room paths only (the places this is called): every other unknown URL falls through to
   // Next's own 404 in the same request, with no second fetch.
   const notFound = async (): Promise<Response> => {
     try {
@@ -102,8 +108,14 @@ export async function proxy(request: NextRequest) {
     return new Response("Not found", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
   };
 
+  const privately = (res: Response): Response => {
+    if (roomPath) for (const [k, v] of Object.entries(RED_TEAM_PRIVATE_HEADERS)) res.headers.set(k, v);
+    return res;
+  };
+  if ((roomPath || isRedTeamAdminPath(request.nextUrl.pathname)) && !redTeamEnabled()) return privately(await notFound());
+
   let response = next();
-  if (!url || !key) return adminPath ? notFound() : response;
+  if (!url || !key) return adminPath || roomPath ? notFound() : response;
 
   const supabase = createServerClient(url, key, {
     cookies: {
@@ -123,7 +135,12 @@ export async function proxy(request: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser();
   if (adminPath && !(user && (await supabase.rpc("is_admin")).data === true)) return notFound();
-  return response;
+  if (roomPath && request.nextUrl.pathname !== "/red-team") {
+    // Any failure is a 404: never let someone in because the check didn't answer.
+    const state = await redTeamAccess({ userId: user?.id ?? null }).then((a) => a.state, () => "none");
+    if (state !== "member" && state !== "rules") return privately(await notFound());
+  }
+  return privately(response);
 }
 
 export const config = {
@@ -134,6 +151,9 @@ export const config = {
     // The admin gate runs for every admin request, prefetches included.
     "/admin",
     "/admin/:path*",
+    // So does the Red Team Room's.
+    "/red-team",
+    "/red-team/:path*",
     {
       source: "/((?!api/|_next/static|_next/image|favicon.ico|\\.well-known/security\\.txt$|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|woff2?)$).*)",
       missing: [

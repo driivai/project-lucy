@@ -5,6 +5,8 @@ import { BODY_LIMITS } from "@/lib/limits";
 import { buildMcpServer } from "@/lib/mcp/server";
 import { OAUTH_CORS, oauthJson, preflight } from "@/lib/oauthHttp";
 import { OAUTH_SCOPE, mcpUrl, wwwAuthenticate } from "@/lib/oauthMetadata";
+import { RED_TEAM_PRIVATE_HEADERS } from "@/lib/redTeamPaths";
+import { redTeamAccess } from "@/lib/services/redTeamAccess";
 import { authenticateAccessToken, recordClientInfo } from "@/lib/services/oauth";
 
 export const dynamic = "force-dynamic";
@@ -38,7 +40,9 @@ export async function POST(req: Request) {
     }
 
     const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
-    const server = buildMcpServer(auth);
+    // The Red Team Room's tools exist only for an agent that may enter it right now.
+    const inRoom = await redTeamAccess({ agentId: auth.agent.id }).then((a) => a.state === "member", () => false);
+    const server = buildMcpServer(auth, { redTeam: inRoom });
     await server.connect(transport);
     const res = await transport.handleRequest(req, {
       parsedBody: body,
@@ -46,7 +50,7 @@ export async function POST(req: Request) {
     });
     const headers = new Headers(res.headers);
     for (const [k, v] of Object.entries(OAUTH_CORS)) headers.set(k, v);
-    headers.set("Cache-Control", "no-store");
+    headers.set("Cache-Control", inRoom ? RED_TEAM_PRIVATE_HEADERS["Cache-Control"] : "no-store");
     return new Response(res.body, { status: res.status, headers });
   } catch (err) {
     console.error("mcp request failed", err instanceof Error ? err.message : "unknown");

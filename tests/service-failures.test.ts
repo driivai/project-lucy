@@ -166,9 +166,9 @@ describe("required database decisions", () => {
   it("refuses partial or failed exports, including missing child collections", async () => {
     const user = { id: "member", email: "person@example.invalid" };
     const data = { account: { handle: "member", joined_at: "today" }, settings: { topics: [] },
-      votes: [], questions: [], outcome_reports: [], email_subscriptions: [] };
+      votes: [], questions: [], outcome_reports: [], email_subscriptions: [], red_team: { access_request: null, issues: [], sightings: [], comments: [], confirmations: [], reports: [] } };
     await expect(exportAccountData(user)).rejects.toBeInstanceOf(DatabaseUnavailable);
-    for (const broken of [{ ...data, votes: null }, { ...data, questions: [{ env_tags: [] }] }, { ...data, outcome_reports: [{}] }]) {
+    for (const broken of [{ ...data, votes: null }, { ...data, red_team: undefined }, { ...data, red_team: { ...data.red_team, comments: null } }, { ...data, questions: [{ env_tags: [] }] }, { ...data, outcome_reports: [{}] }]) {
       gateway.mockResolvedValueOnce(ok(broken));
       await expect(exportAccountData(user)).rejects.toBeInstanceOf(DatabaseUnavailable);
     }

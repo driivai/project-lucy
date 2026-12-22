@@ -1,6 +1,7 @@
 import type { NextConfig } from "next";
 import { API_CSP } from "./src/lib/csp";
 import { TOKEN_PAGE_SOURCES } from "./src/lib/analytics";
+import { RED_TEAM_PRIVATE_HEADERS, RED_TEAM_SOURCES } from "./src/lib/redTeamPaths";
 
 const nextConfig: NextConfig = {
   // Don't advertise the framework in an X-Powered-By header.
@@ -67,6 +68,12 @@ const nextConfig: NextConfig = {
       // all, so a page loaded from one never sees the token (and analytics never reports it).
       // Listed after the site-wide rule, so this Referrer-Policy wins on these paths.
       ...TOKEN_PAGE_SOURCES.map((source) => ({ source, headers: [{ key: "Referrer-Policy", value: "no-referrer" }] })),
+      // Red Team Room: never stored or indexed, and no referrer, so analytics on the next page
+      // can't report which room page someone came from.
+      ...RED_TEAM_SOURCES.map((source) => ({
+        source,
+        headers: [...Object.entries(RED_TEAM_PRIVATE_HEADERS).map(([key, value]) => ({ key, value })), { key: "Referrer-Policy", value: "no-referrer" }],
+      })),
       {
         // JSON/API responses never render anything: lock them down completely.
         source: "/api/:path*",

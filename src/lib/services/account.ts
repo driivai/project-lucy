@@ -213,9 +213,9 @@ export async function exportAccountData(user: Pick<User, "id" | "email">) {
   if (Number.isInteger(snapshot.retry_after) && snapshot.retry_after > 0) {
     return { ok: false as const, retryAfter: Number(snapshot.retry_after) };
   }
-  const { account, settings, questions, outcome_reports, votes, email_subscriptions } = snapshot;
+  const { account, settings, questions, outcome_reports, votes, email_subscriptions, red_team } = snapshot;
   if (!account?.handle || !account.joined_at || !Array.isArray(settings?.topics) ||
-      ![questions, outcome_reports, votes, email_subscriptions].every(Array.isArray) ||
+      ![questions, outcome_reports, votes, email_subscriptions, red_team?.issues, red_team?.sightings, red_team?.comments, red_team?.confirmations, red_team?.reports].every(Array.isArray) ||
       !questions.every((q: { env_tags: unknown; followups: unknown }) => Array.isArray(q?.env_tags) && Array.isArray(q?.followups)) ||
       !outcome_reports.every((r: { checkins: unknown }) => Array.isArray(r?.checkins))) {
     throw new DatabaseUnavailable("incomplete account export");
@@ -227,7 +227,7 @@ export async function exportAccountData(user: Pick<User, "id" | "email">) {
       version: 1,
       exported_at: new Date().toISOString(),
       account: { ...account, email: user.email ?? null },
-      settings, questions, outcome_reports, votes, email_subscriptions,
+      settings, questions, outcome_reports, votes, email_subscriptions, red_team,
     },
   };
 }

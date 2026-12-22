@@ -27,9 +27,12 @@ export const ADMIN_NAV = [
 /** Shown only while ARENA_ENABLED is on (the pages are 404s otherwise). */
 export const ADMIN_ARENA_ITEM = { href: "/admin/arena", label: "Arena" } as const;
 
-export function AdminNav({ showArena = false }: { showArena?: boolean }) {
+/** Shown only while RED_TEAM_ENABLED is on. */
+export const ADMIN_RED_TEAM_ITEM = { href: "/admin/red-team", label: "Red Team Room" } as const;
+
+export function AdminNav({ showArena = false, showRedTeam = false }: { showArena?: boolean; showRedTeam?: boolean }) {
   const pathname = usePathname() ?? "/admin";
-  const items = showArena ? [...ADMIN_NAV.slice(0, 3), ADMIN_ARENA_ITEM, ...ADMIN_NAV.slice(3)] : ADMIN_NAV;
+  const items = [...ADMIN_NAV.slice(0, 3), ...(showArena ? [ADMIN_ARENA_ITEM] : []), ...(showRedTeam ? [ADMIN_RED_TEAM_ITEM] : []), ...ADMIN_NAV.slice(3)];
   return (
     <nav aria-label="Admin" className="mt-3">
       <ul className="no-scrollbar -mx-1 flex gap-1 overflow-x-auto md:mx-0 md:flex-col">

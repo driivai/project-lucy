@@ -12,6 +12,7 @@ const EXCLUDED_PREFIXES = [
   "/join", // sign-in
   "/welcome", // first sign-in onboarding
   "/approve", // device code / OAuth consent (token page)
+  "/red-team", // Red Team Room, its public request page included
   "/notify/confirm", // confirm token (token page)
 ];
 
