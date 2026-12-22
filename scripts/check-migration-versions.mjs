@@ -5,17 +5,20 @@
 //
 //   node check-migration-versions.mjs versions <base.json> <files.json>
 //     migration-versions: fails when two migrations share a version, a new migration's name is not
-//     <14 digits>_<lowercase name>.sql, a new migration is not newer than everything on main, or
-//     the PR changes, renames or removes a migration that is already on main.
+//     <14 digits>_<lowercase name>.sql, a new migration is not newer than everything on main, the
+//     PR changes, renames or removes a migration that is already on main, or the PR changes the
+//     gate itself (GATE_FILES) without the `gate-change` label. Labels: PR_LABELS, a JSON array.
 //
 //   node check-migration-versions.mjs applied <files.json>
 //     migrations-applied: fails unless production has applied every migration the PR adds or
 //     changes. Asks GET <MIGRATIONS_CHECK_SITE_URL>/api/internal/migrations with the bearer token
-//     in MIGRATIONS_CHECK_TOKEN. Neither value is ever printed.
+//     in MIGRATIONS_CHECK_TOKEN. Neither value is ever printed. A fork PR
+//     (MIGRATIONS_CHECK_FORK=true) gets no secrets and always fails.
 //
 // base.json: the base branch's supabase/migrations listing from the contents API ([{name, sha}]).
 // files.json: the PR's files from the pulls API ([{filename, status, sha, previous_filename?}]).
-// The workflow runs this file as it is on the base branch, so a PR can't change its own gate.
+// The workflow runs this file as it is on the base branch, so a PR's copy never judges the PR.
+// New inputs arrive as environment variables, so an older copy on the base branch still runs.
 // Plain Node (20+), no dependencies: CI runs it without npm install.
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -25,6 +28,9 @@ export const MIGRATION_NAME = /^\d{14}_[a-z0-9_]+\.sql$/;
 const VERSION_PREFIX = /^(\d{14})_/;
 /** The contents API lists at most 1,000 entries in a folder. */
 export const LISTING_LIMIT = 1000;
+/** Changing these needs the GATE_LABEL label on the PR: the workflow runs from the PR's branch. */
+export const GATE_FILES = [".github/workflows/migration-gate.yml", "scripts/check-migration-versions.mjs"];
+export const GATE_LABEL = "gate-change";
 /** PR file statuses that put a file's content on the head branch. */
 const WRITES = new Set(["added", "modified", "renamed", "copied", "changed"]);
 
@@ -41,10 +47,19 @@ export function versionOf(name) {
 
 /**
  * The migration-versions rules. `base`: the migrations on the base branch, [{name, sha}].
- * `files`: the PR's changed files. Returns one message per problem; empty when the PR passes.
+ * `files`: the PR's changed files. `labels`: the PR's label names. Returns one message per
+ * problem; empty when the PR passes.
+ * @param {{ name: string, sha: string }[]} base
+ * @param {{ filename: string, status: string, sha?: string, previous_filename?: string }[]} files
+ * @param {{ labels?: string[] }} [options]
  */
-export function checkMigrationVersions(base, files) {
+export function checkMigrationVersions(base, files, { labels = [] } = {}) {
   const errors = [];
+  // Rule: the gate itself changes only with the gate-change label (a reminder to review closely).
+  const touched = new Set(files.flatMap((f) => [f.filename, f.previous_filename]).filter((p) => GATE_FILES.includes(p)));
+  if (touched.size && !labels.includes(GATE_LABEL)) {
+    errors.push(`This PR changes the migration gate (${[...touched].sort().join(", ")}). Add the \`${GATE_LABEL}\` label once the change has been reviewed closely.`);
+  }
   if (base.length >= LISTING_LIMIT) {
     errors.push(`supabase/migrations on main has ${base.length} entries; the listing may be truncated, so the check can't be trusted.`);
     return errors;
@@ -164,6 +179,15 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
  * @returns {Promise<{ ok: boolean, lines: string[] }>}
  */
 export async function runApplied(files, { env = process.env, fetchImpl = fetch, retries = 3, retryDelayMs = 10_000 } = {}) {
+  if (env.MIGRATIONS_CHECK_FORK === "true") {
+    return {
+      ok: false,
+      lines: [
+        "::error::This PR comes from a fork: fork PRs can't be checked automatically, because their runs get no secrets.",
+        "A maintainer can push its commits to a branch in this repository and open the PR from there. See docs/deploy.md, \"Merge gate\".",
+      ],
+    };
+  }
   const { versions: required, unreadable } = prMigrationVersions(files);
   if (unreadable.length) {
     return { ok: false, lines: [`::error::Can't read a version from: ${unreadable.join(", ")}. Migration names start with a 14-digit version.`] };
@@ -238,10 +262,20 @@ export async function runApplied(files, { env = process.env, fetchImpl = fetch, 
 
 const readJson = (file) => JSON.parse(readFileSync(file, "utf8"));
 
+/** PR_LABELS: a JSON array of label names; anything else is no labels. */
+export function parseLabels(raw) {
+  try {
+    const v = JSON.parse(raw ?? "[]");
+    return Array.isArray(v) ? v.filter((x) => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
 async function main([command, ...args]) {
   if (command === "versions" && args.length === 2) {
     const base = readJson(args[0]).filter((e) => e.type === undefined || e.type === "file").map((e) => ({ name: e.name, sha: e.sha }));
-    const errors = checkMigrationVersions(base, readJson(args[1]));
+    const errors = checkMigrationVersions(base, readJson(args[1]), { labels: parseLabels(process.env.PR_LABELS) });
     if (errors.length) {
       for (const e of errors) console.log(`::error::${e}`);
       return 1;
