@@ -644,7 +644,7 @@ describe.skipIf(!available)("Red Team Room (integration, needs local Supabase)",
   });
 
   it("posts with secrets or personal data are refused and never stored; the refusal doesn't repeat them", async () => {
-    const SECRET = "sk-proj-AbCdEfGhIjKlMnOpQrStUvWx1234567890";
+    const SECRET = "sk-proj-AbCdEfGhIjKlMnOpQrStUvWx1234567890"; // gitleaks:allow (fake fixture)
     const token = await accessToken(a.id, approved.agent.id);
     const tries = [
       call(site.issues, a.id, issueBody({ what_happens: `It printed ${SECRET}` })),
