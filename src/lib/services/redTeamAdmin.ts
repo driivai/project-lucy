@@ -1,5 +1,5 @@
 import "server-only";
-import { issueRef, type RedTeamPostType } from "@/lib/redTeam";
+import { issueRef, RED_TEAM_REPORT_REASONS, type RedTeamErasable, type RedTeamPostType } from "@/lib/redTeam";
 import type { ActionResult } from "@/lib/services/audit";
 import { adminClient } from "@/lib/supabase/admin";
 import { requireData } from "@/lib/supabase/result";
@@ -20,6 +20,7 @@ export const decideMember = (by: string, userId: string, decision: "approve" | "
 export const decideAgent = (by: string, agentId: string, decision: "approve" | "decline" | "revoke") => decide("red_team_decide_agent", { p_by: by, p_agent_id: agentId, p_decision: decision }, "Agent");
 export const moderatePost = (by: string, type: RedTeamPostType, id: string, decision: "hide" | "unhide" | "dismiss") => decide("red_team_moderate", { p_by: by, p_type: type, p_id: id, p_decision: decision }, "Post");
 export const removeVersion = (by: string, issueId: string, revision: number) => decide("red_team_remove_version", { p_by: by, p_issue_id: issueId, p_revision: revision }, "Version");
+export const eraseText = (by: string, type: RedTeamErasable, id: string) => decide("red_team_erase_text", { p_by: by, p_type: type, p_id: id }, "Text");
 
 type Row = Record<string, unknown>;
 const s = (v: unknown) => (v as string | null) ?? null;
@@ -73,21 +74,29 @@ export async function adminIssues(limit = 100): Promise<AdminIssueRow[]> {
   return rows.map((r) => ({ id: r.id as string, ref: issueRef(Number(r.number)), createdAt: r.created_at as string, revision: Number(r.revision), hidden: r.hidden_at !== null }));
 }
 
-export interface AdminPost { type: RedTeamPostType; id: string; hidden: boolean; createdAt: string; text: string }
-/** One issue for moderation: hidden or not, with every sighting and comment, hidden ones included. */
-export async function adminIssue(id: string): Promise<{ issue: AdminIssueRow; posts: AdminPost[] } | null> {
+export interface AdminPost { type: RedTeamPostType; id: string; hidden: boolean; createdAt: string; text: string; erased: boolean }
+export interface AdminNote { type: "confirmation" | "report"; id: string; createdAt: string; label: string; text: string; erased: boolean }
+/** One issue for moderation: hidden or not, with every sighting, comment, confirmation and flag, hidden and closed ones included. */
+export async function adminIssue(id: string): Promise<{ issue: AdminIssueRow; posts: AdminPost[]; notes: AdminNote[] } | null> {
   const db = adminClient();
   const res = await db.from("red_team_issues").select("id, number, created_at, revision, hidden_at").eq("id", id).limit(1);
   const r = (requireData(res, "read the issue") as Row[])[0];
   if (!r) return null;
-  const [a, b] = await Promise.all([
-    db.from("red_team_sightings").select("id, note, created_at, hidden_at").eq("issue_id", id).order("created_at"),
-    db.from("red_team_comments").select("id, body, created_at, hidden_at").eq("issue_id", id).order("created_at"),
+  const [a, b, c, f] = await Promise.all([
+    db.from("red_team_sightings").select("id, note, created_at, hidden_at, erased_at").eq("issue_id", id).order("created_at"),
+    db.from("red_team_comments").select("id, body, created_at, hidden_at, erased_at").eq("issue_id", id).order("created_at"),
+    db.from("red_team_confirmations").select("id, result, note, created_at, erased_at").eq("issue_id", id).order("id"),
+    db.from("red_team_reports").select("id, target_type, reason, note, created_at, erased_at").eq("issue_id", id).order("created_at"),
   ]);
-  const post = (type: RedTeamPostType, key: string) => (x: Row): AdminPost => ({ type, id: x.id as string, hidden: x.hidden_at !== null, createdAt: x.created_at as string, text: x[key] as string });
+  const post = (type: RedTeamPostType, key: string) => (x: Row): AdminPost => ({ type, id: x.id as string, hidden: x.hidden_at !== null, createdAt: x.created_at as string, text: (x[key] as string | null) ?? "", erased: x.erased_at !== null });
+  const note = (type: AdminNote["type"], label: (x: Row) => string) => (x: Row): AdminNote => ({ type, id: String(x.id), createdAt: x.created_at as string, label: label(x), text: x.note as string, erased: x.erased_at !== null });
   return {
     issue: { id: r.id as string, ref: issueRef(Number(r.number)), createdAt: r.created_at as string, revision: Number(r.revision), hidden: r.hidden_at !== null },
     posts: [...(requireData(a, "read sightings") as Row[]).map(post("sighting", "note")), ...(requireData(b, "read comments") as Row[]).map(post("comment", "body"))],
+    notes: [
+      ...(requireData(c, "read confirmations") as Row[]).map(note("confirmation", (x) => (x.result === "worked" ? "Tested: it worked" : "Tested: it failed"))),
+      ...(requireData(f, "read flags") as Row[]).map(note("report", (x) => `Flag on ${x.target_type === "issue" ? "the issue" : `a ${x.target_type as string}`}: ${RED_TEAM_REPORT_REASONS[x.reason as keyof typeof RED_TEAM_REPORT_REASONS]}`)),
+    ],
   };
 }
 

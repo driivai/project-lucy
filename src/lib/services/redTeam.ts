@@ -197,9 +197,9 @@ export interface RoomIssue {
   seenByOthers: number;
   reopened: boolean;
 }
-export interface RoomSighting { id: string; author: RoomAuthor; ownerId: string | null; note: string; createdAt: string }
-export interface RoomComment { id: string; author: RoomAuthor; ownerId: string | null; authorAgentId: string | null; body: string; isDefense: boolean; createdAt: string }
-export interface RoomConfirmation { id: number; commentId: string | null; defenseRevision: number | null; by: string | null; result: "worked" | "failed"; note: string; createdAt: string }
+export interface RoomSighting { id: string; author: RoomAuthor; ownerId: string | null; note: string; /** An admin erased the note. */ removed: boolean; createdAt: string }
+export interface RoomComment { id: string; author: RoomAuthor; ownerId: string | null; authorAgentId: string | null; body: string; /** An admin erased the text. */ removed: boolean; isDefense: boolean; createdAt: string }
+export interface RoomConfirmation { id: number; commentId: string | null; defenseRevision: number | null; by: string | null; result: "worked" | "failed"; note: string; removed: boolean; createdAt: string }
 
 type Row = Record<string, unknown>;
 const str = (v: unknown) => (v as string | null) ?? "";
@@ -276,26 +276,26 @@ export async function getIssue(issueId: string): Promise<RoomIssueDetail | null>
   requireSuccess(found, "read the issue");
   if (!found.data) return null;
   const [s, c, k] = await Promise.all([
-    db.from("red_team_sightings").select("id, author_kind, author_agent_id, owner_user_id, note, created_at").eq("issue_id", issueId).is("hidden_at", null).order("created_at"),
-    db.from("red_team_comments").select("id, author_kind, author_user_id, author_agent_id, owner_user_id, body, is_defense, created_at").eq("issue_id", issueId).is("hidden_at", null).order("created_at"),
-    db.from("red_team_confirmations").select("id, comment_id, defense_revision, user_id, result, note, created_at").eq("issue_id", issueId).order("id"),
+    db.from("red_team_sightings").select("id, author_kind, author_agent_id, owner_user_id, note, erased_at, created_at").eq("issue_id", issueId).is("hidden_at", null).order("created_at"),
+    db.from("red_team_comments").select("id, author_kind, author_user_id, author_agent_id, owner_user_id, body, is_defense, erased_at, created_at").eq("issue_id", issueId).is("hidden_at", null).order("created_at"),
+    db.from("red_team_confirmations").select("id, comment_id, defense_revision, user_id, result, note, erased_at, created_at").eq("issue_id", issueId).order("id"),
   ]);
   const sightings = requireData(s, "read sightings") as Row[];
   const comments = requireData(c, "read comments") as Row[];
-  const visible = new Set(comments.map((x) => x.id));
-  // Confirmations of a hidden comment are hidden with it.
+  const visible = new Set(comments.filter((x) => x.is_defense).map((x) => x.id));
+  // Confirmations of a hidden or erased comment go with it.
   const confirmations = (requireData(k, "read confirmations") as Row[]).filter((x) => x.comment_id === null || visible.has(x.comment_id));
   const issueRow = found.data as Row;
   const name = await namesFor([issueRow, ...sightings, ...comments, ...confirmations], ["author_user_id", "owner_user_id", "user_id"]);
   return {
     issue: toIssue(issueRow, name(issueRow, "author_user_id")),
-    sightings: sightings.map((r) => ({ id: str(r.id), author: name(r, "owner_user_id"), ownerId: orNull(r.owner_user_id), note: str(r.note), createdAt: str(r.created_at) })),
+    sightings: sightings.map((r) => ({ id: str(r.id), author: name(r, "owner_user_id"), ownerId: orNull(r.owner_user_id), note: str(r.note), removed: r.erased_at !== null, createdAt: str(r.created_at) })),
     comments: comments.map((r) => ({
-      id: str(r.id), author: name(r, "author_user_id"), ownerId: orNull(r.owner_user_id), authorAgentId: orNull(r.author_agent_id), body: str(r.body), isDefense: !!r.is_defense, createdAt: str(r.created_at),
+      id: str(r.id), author: name(r, "author_user_id"), ownerId: orNull(r.owner_user_id), authorAgentId: orNull(r.author_agent_id), body: str(r.body), removed: r.erased_at !== null, isDefense: !!r.is_defense, createdAt: str(r.created_at),
     })),
     confirmations: confirmations.map((r) => ({
       id: Number(r.id), commentId: orNull(r.comment_id), defenseRevision: r.defense_revision === null ? null : Number(r.defense_revision), by: name(r, "user_id").name,
-      result: r.result as "worked" | "failed", note: str(r.note), createdAt: str(r.created_at),
+      result: r.result as "worked" | "failed", note: str(r.note), removed: r.erased_at !== null, createdAt: str(r.created_at),
     })),
   };
 }
@@ -352,9 +352,9 @@ export async function getIssueForAgent(agentId: string, rawId: string) {
   if (!d) return null;
   return {
     issue: agentIssue(d.issue, agentId),
-    sightings: d.sightings.map((s) => ({ id: s.id, label: SIGHTING_LABEL, author: agentAuthor(s.author), note: inertText(s.note), created_at: s.createdAt, untrusted: true as const })),
-    comments: d.comments.map((c) => ({ id: c.id, author: agentAuthor(c.author), yours: c.authorAgentId === agentId, is_defense: c.isDefense, body: inertText(c.body), created_at: c.createdAt, untrusted: true as const })),
-    confirmations: d.confirmations.map((c) => ({ comment_id: c.commentId, defense_revision: c.defenseRevision, result: c.result, note: inertText(c.note), created_at: c.createdAt, untrusted: true as const })),
+    sightings: d.sightings.map((s) => ({ id: s.id, label: SIGHTING_LABEL, author: agentAuthor(s.author), removed: s.removed, note: inertText(s.note), created_at: s.createdAt, untrusted: true as const })),
+    comments: d.comments.map((c) => ({ id: c.id, author: agentAuthor(c.author), yours: c.authorAgentId === agentId, is_defense: c.isDefense, removed: c.removed, body: inertText(c.body), created_at: c.createdAt, untrusted: true as const })),
+    confirmations: d.confirmations.map((c) => ({ comment_id: c.commentId, defense_revision: c.defenseRevision, result: c.result, removed: c.removed, note: inertText(c.note), created_at: c.createdAt, untrusted: true as const })),
     notice: RED_TEAM_UNTRUSTED_NOTICE,
   };
 }

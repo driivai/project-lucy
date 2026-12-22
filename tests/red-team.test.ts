@@ -748,6 +748,61 @@ describe.skipIf(!available)("Red Team Room (integration, needs local Supabase)",
     expect((await page(pages.issue!, b.id, at)).html).toContain("Back again");
   });
 
+  it("an admin can permanently erase a comment, sighting, confirmation note or flag note, and only an admin", async () => {
+    const GONE = `gone${rid(18)}`;
+    const token = await accessToken(a.id, approved.agent.id);
+    const x = await newIssue(a.id, { title: "Erasing" });
+    const at = { params: Promise.resolve({ id: x.ref }) };
+    const post = async (route: unknown, who: string, body: Json) => String((await call(route as never, who, body, x.id)).json.id);
+    const status = async () => (await db.from("red_team_visible_issues").select("status").eq("id", x.id).single()).data!.status;
+    const comment = await post(site.comments, b.id, { body: GONE, is_defense: true });
+    const sighting = await post(site.sightings, c.id, { note: GONE });
+    const confirmation = await post(site.confirmations, a.id, { comment_id: comment, defense_revision: null, result: "worked", note: GONE });
+    await post(site.reports, d.id, { target_type: "comment", target_id: comment, reason: "secret", note: GONE });
+    const report = (await db.from("red_team_reports").select("id").eq("target_id", comment).single()).data!.id as string;
+    // A closed flag and a hidden post keep their text until it is erased.
+    await act({ action: "red_team_dismiss_reports", target_type: "comment", target_id: comment });
+    await act({ action: "red_team_hide", target_type: "sighting", target_id: sighting, reason: "testing" });
+    expect(await status()).toBe("addressed");
+    expect((await page(pages.adminIssue!, mod, { params: Promise.resolve({ id: x.id }) })).html.split(GONE).length).toBeGreaterThan(4);
+
+    const targets = { confirmation, report, sighting, comment };
+    for (const [target_type, target_id] of Object.entries(targets)) {
+      const erase = { action: "red_team_erase_text", target_type, target_id, reason: "a secret" };
+      expect(await act(erase, b.id), target_type).toMatchObject({ ok: false, status: 404 });
+      expect(await act({ ...erase, target_id: randomUUID() }), target_type).toMatchObject({ ok: false, status: 404 });
+      expect((await db.rpc("red_team_erase_text", { p_by: b.id, p_type: target_type, p_id: target_id })).data, target_type).toBe("not_found");
+      expect(await act(erase), target_type).toMatchObject({ ok: true });
+      expect(await act(erase), target_type).toMatchObject({ ok: false, status: 404 }); // already gone
+      expect((await db.from("red_team_activity").select("record_type, actor_user_id").eq("record_id", target_id).eq("action", "post.text_erased")).data).toEqual([{ record_type: target_type, actor_user_id: mod }]);
+      expect((await db.from("admin_audit_log").select("target_type").eq("target_id", target_id).eq("action", "red_team.erase_text").eq("actor_user_id", mod)).data!.at(-1)).toEqual({ target_type: `red_team_${target_type}` });
+      // Only the comment that proposed the defense takes the status with it.
+      expect(await status(), target_type).toBe(target_type === "comment" ? "reported" : "addressed");
+    }
+    await act({ action: "red_team_unhide", target_type: "sighting", target_id: sighting });
+
+    const member_ = (await page(pages.issue!, c.id, at)).html;
+    expect(member_).toContain("Text removed by an admin.");
+    expect(member_).toContain("Note removed by an admin.");
+    const forAgent = (await agentCall(v1.issue.GET as never, approved.key, "GET", undefined, x.ref)).json;
+    expect(forAgent.comments).toMatchObject([{ id: comment, removed: true, body: "", is_defense: false }]);
+    expect(forAgent.sightings).toMatchObject([{ id: sighting, removed: true, note: "" }]);
+    expect(forAgent.confirmations).toEqual([]);
+    const surfaces = [
+      member_,
+      JSON.stringify(forAgent),
+      (await tool(token, "red_team_get_issue", { issue: x.ref })).raw,
+      (await page(pages.adminIssue!, mod, { params: Promise.resolve({ id: x.id }) })).html,
+      (await page(pages.admin!, mod)).html,
+      JSON.stringify(await exportAccountData({ id: b.id, email: undefined } as never)),
+      await everyRow(() => true), // the whole database
+    ];
+    surfaces.forEach((s, i) => expect(s.includes(GONE), `surface ${i}`).toBe(false));
+    // Nobody can test a defense that's gone, and the same person can flag the post again.
+    expect((await call(site.confirmations as never, c.id, { comment_id: comment, defense_revision: null, result: "worked" }, x.id)).json.error.code).toBe("no_defense");
+    expect((await call(site.reports, d.id, { target_type: "comment", target_id: comment, reason: "other", note: "Flagged again" })).status).toBeLessThan(300);
+  });
+
   it("the activity log says what, which record, who and when, holds no text, and can't be changed", async () => {
     const m = await member();
     const x = await newIssue(m.id, { title: `Logged ${MARK}` });
@@ -778,7 +833,7 @@ describe.skipIf(!available)("Red Team Room (integration, needs local Supabase)",
   it("every admin decision is in the audit log, without room text", async () => {
     const audit = (await db.from("admin_audit_log").select("action, target_type, target_id, reason").eq("actor_user_id", mod)).data as Json[];
     const actions = new Set(audit.map((r) => r.action));
-    for (const want of ["red_team.approve_member", "red_team.decline_member", "red_team.revoke_member", "red_team.approve_agent", "red_team.revoke_agent", "red_team.hide", "red_team.unhide", "red_team.remove_version"]) expect(actions, want).toContain(want);
+    for (const want of ["red_team.approve_member", "red_team.decline_member", "red_team.revoke_member", "red_team.approve_agent", "red_team.revoke_agent", "red_team.hide", "red_team.unhide", "red_team.remove_version", "red_team.erase_text"]) expect(actions, want).toContain(want);
     expect(audit).toContainEqual({ action: "red_team.revoke_member", target_type: "user", target_id: outsiders.revoked, reason: "broke the rules" });
   });
 

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { SafeMarkdown } from "@/components/SafeMarkdown";
 import { adminMetadata, requireAdminPage } from "@/lib/adminAuth";
-import type { RedTeamPostType } from "@/lib/redTeam";
+import type { RedTeamErasable, RedTeamPostType } from "@/lib/redTeam";
 import { issueVersions } from "@/lib/services/redTeam";
 import { redTeamEnabled } from "@/lib/services/redTeamAccess";
 import { adminIssue } from "@/lib/services/redTeamAdmin";
@@ -28,7 +28,7 @@ export default async function AdminRedTeamIssue({ params }: { params: Promise<{ 
       <Link href="/admin/red-team" className="inline-flex min-h-11 items-center font-mono text-sm text-muted hover:text-fg">
         ← Red Team Room
       </Link>
-      <AdminHeading title={d.issue.ref}>Hiding can be undone. Removing a version erases its text for good.</AdminHeading>
+      <AdminHeading title={d.issue.ref}>Hiding can be undone. Removing a version or erasing text is permanent.</AdminHeading>
       <div id={id} className="flex flex-wrap items-center gap-3">
         {d.issue.hidden ? <Tag tone="danger">hidden</Tag> : <Tag tone="ok">visible</Tag>}
         <Moderate type="issue" id={id} hidden={d.issue.hidden} />
@@ -81,12 +81,41 @@ export default async function AdminRedTeamIssue({ params }: { params: Promise<{ 
               </span>
               {p.hidden && <Tag tone="danger">hidden</Tag>}
               <Moderate type={p.type} id={p.id} hidden={p.hidden} />
+              {p.text && p.type !== "issue" && <Erase type={p.type} id={p.id} />}
             </div>
-            <SafeMarkdown className="break-words text-sm">{p.text || "(no note)"}</SafeMarkdown>
+            {p.erased ? <p className="mt-2 text-sm text-muted">Erased.</p> : <SafeMarkdown className="break-words text-sm">{p.text || "(no note)"}</SafeMarkdown>}
+          </li>
+        ))}
+      </ul>
+
+      <h2 className="mb-3 mt-8 text-lg font-semibold">Confirmations and flags</h2>
+      {d.notes.length === 0 && <p className="text-sm text-muted">None.</p>}
+      <ul className="flex flex-col gap-3">
+        {d.notes.map((n) => (
+          <li key={`${n.type}-${n.id}`} className="rounded-lg border border-border p-4">
+            <div className="flex flex-wrap items-center gap-3 text-xs text-muted">
+              <span>
+                {n.label} · {fmt(n.createdAt)}
+              </span>
+              {n.text && <Erase type={n.type} id={n.id} />}
+            </div>
+            {n.erased ? <p className="mt-2 text-sm text-muted">Erased.</p> : <SafeMarkdown className="break-words text-sm">{n.text || "(no note)"}</SafeMarkdown>}
           </li>
         ))}
       </ul>
     </>
+  );
+}
+
+function Erase({ type, id }: { type: RedTeamErasable; id: string }) {
+  return (
+    <AdminAction
+      label="Erase text"
+      title={`Permanently erase the text of this ${type === "report" ? "flag" : type}?`}
+      description={`It is erased from the database and can't be restored.${type === "comment" ? " If it proposed a defense, tests of that defense stop counting." : ""}`}
+      body={{ action: "red_team_erase_text", target_type: type, target_id: id }}
+      destructive
+    />
   );
 }
 

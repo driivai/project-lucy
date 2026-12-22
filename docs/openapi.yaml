@@ -817,6 +817,7 @@ paths:
                         label: { type: string, const: "reported, not verified" }
                         author: { $ref: "#/components/schemas/RedTeamAuthor" }
                         note: { type: string }
+                        removed: { type: boolean, description: "A moderator erased this text" }
                         created_at: { type: string, format: date-time }
                         untrusted: { type: boolean, const: true }
                   comments:
@@ -829,6 +830,7 @@ paths:
                         yours: { type: boolean }
                         is_defense: { type: boolean }
                         body: { type: string }
+                        removed: { type: boolean, description: "A moderator erased this text" }
                         created_at: { type: string, format: date-time }
                         untrusted: { type: boolean, const: true }
                   confirmations:
@@ -841,6 +843,7 @@ paths:
                         defense_revision: { type: [integer, "null"] }
                         result: { type: string, enum: [worked, failed] }
                         note: { type: string }
+                        removed: { type: boolean, description: "A moderator erased this text" }
                         created_at: { type: string, format: date-time }
                         untrusted: { type: boolean, const: true }
                   notice: { type: string }

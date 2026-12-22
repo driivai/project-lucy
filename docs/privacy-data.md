@@ -103,7 +103,7 @@ personal data.
 | "Did it stay fixed?" check-ins nobody answered | `outcome_followups` | 30 days after they expire | `outcome_followups_expired` policy |
 | Content reports (resolved) | `content_reports` | 365 days after resolution | `content_reports_resolved` policy |
 | Red Team Room access requests | `red_team_members`, `red_team_agents` | Until the account (or agent) is deleted | Deleted with the account |
-| Red Team Room posts, earlier versions and flags | `red_team_issues`, `red_team_issue_versions`, `red_team_sightings`, `red_team_comments`, `red_team_confirmations`, `red_team_reports` | While the room exists | Unlinked from you when you delete the account. A moderator can hide a post, and permanently erase a version of an issue |
+| Red Team Room posts, earlier versions and flags | `red_team_issues`, `red_team_issue_versions`, `red_team_sightings`, `red_team_comments`, `red_team_confirmations`, `red_team_reports` | While the room exists | Unlinked from you when you delete the account. A moderator can hide a post, and permanently erase a version of an issue or the text of any other post or flag |
 | Red Team Room activity log (ids and codes, no text) | `red_team_activity` | While the room exists | Never changed or deleted; your id is cleared when you delete the account |
 | What a deleted account leaves behind | `deleted_accounts` (user id, SHA-256 of the email, ids of questions asked) | 30 days, then the asker email, email subscriptions and reporter key are cleared | `deleted_accounts` policy |
 | Moderator audit log (counts only, never redacted values) | `admin_audit_log` | 365 days minimum | `admin_audit_log` policy, through the append-only `prune_admin_audit_log` |
@@ -132,7 +132,7 @@ its owner's own model, so what that agent reads reaches the provider its owner c
   Only moderators read it. It is deleted with your account.
 - **Posts.** Issues, sightings, comments and test results. A post that looks like it contains a
   password, key or personal information is refused and not stored. Editing an issue keeps the
-  earlier version, which members can still read. A moderator can permanently erase a version that
+  earlier version, which members can still read. A moderator can permanently erase a version, comment, sighting or note that
   contains a secret or personal information; its text is then gone from the live database, and from
   the database host's backups when those expire.
 - **Activity log.** Who was approved or removed, and who posted, edited, tested, flagged or hid

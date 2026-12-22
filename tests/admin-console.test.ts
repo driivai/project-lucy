@@ -457,6 +457,7 @@ describe.skipIf(!available)("admin console (integration, needs local Supabase)",
       { action: "red_team_unhide", target_type: "comment", target_id: randomUUID() },
       { action: "red_team_dismiss_reports", target_type: "sighting", target_id: randomUUID() },
       { action: "red_team_remove_version", issue_id: randomUUID(), revision: 1, reason: "sabotage" },
+      { action: "red_team_erase_text", target_type: "comment", target_id: randomUUID(), reason: "sabotage" },
       { action: "set_test_agent", agent_id: agent.agent.id, is_test: true, reason: "sabotage" },
     ].map((a) => adminActionSchema.parse(a));
     expect(actions.length).toBe(adminActionSchema.options.length); // covers every action

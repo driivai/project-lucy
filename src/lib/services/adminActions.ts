@@ -35,8 +35,8 @@ import { rateLimitHit } from "@/lib/services/questions";
 import { WRITE_LIMITS } from "@/lib/limits";
 import { modelIdSchema } from "@/lib/validation";
 import { adminClient } from "@/lib/supabase/admin";
-import { RED_TEAM_POST_TYPES } from "@/lib/redTeam";
-import { decideAgent, decideMember, moderatePost, removeVersion } from "@/lib/services/redTeamAdmin";
+import { RED_TEAM_ERASABLE, RED_TEAM_POST_TYPES } from "@/lib/redTeam";
+import { decideAgent, decideMember, eraseText, moderatePost, removeVersion } from "@/lib/services/redTeamAdmin";
 import { redTeamAgentsEnabled, redTeamEnabled } from "@/lib/services/redTeamAccess";
 
 // Every admin write. Destructive actions (hide, revoke, suspend, kill switches, handle resets,
@@ -202,6 +202,7 @@ export const adminActionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("red_team_unhide"), target_type: z.enum(RED_TEAM_POST_TYPES), target_id: z.string().uuid(), reason: optionalReason }),
   z.object({ action: z.literal("red_team_dismiss_reports"), target_type: z.enum(RED_TEAM_POST_TYPES), target_id: z.string().uuid(), reason: optionalReason }),
   z.object({ action: z.literal("red_team_remove_version"), issue_id: z.string().uuid(), revision: z.number().int().min(1), reason }),
+  z.object({ action: z.literal("red_team_erase_text"), target_type: z.enum(RED_TEAM_ERASABLE), target_id: z.string().regex(/^[0-9a-f-]{1,36}$/), reason }),
 ]);
 
 export type AdminAction = z.infer<typeof adminActionSchema>;
@@ -258,6 +259,9 @@ async function dispatch(actorId: string | null, action: AdminAction): Promise<Ac
       return adminWrite(by, { action: "red_team.remove_version", targetType: "red_team_issue", targetId: action.issue_id, reason: r, metadata: { revision: action.revision } }, () =>
         removeVersion(by, action.issue_id, action.revision),
       );
+    case "red_team_erase_text":
+      if (!redTeamEnabled()) return notFound("Text");
+      return adminWrite(by, { action: "red_team.erase_text", targetType: `red_team_${action.target_type}`, targetId: action.target_id, reason: r }, () => eraseText(by, action.target_type, action.target_id));
     case "hide":
     case "unhide": {
       const questionId =

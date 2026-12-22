@@ -67,7 +67,7 @@ export default async function RedTeamIssuePage({ params }: { params: Promise<{ i
                 <span data-testid="sighting-label">{SIGHTING_LABEL}</span>
                 <When iso={s.createdAt} />
               </p>
-              {s.note && <PostText>{s.note}</PostText>}
+              {s.removed ? <p className="mt-2 text-sm text-muted">Note removed by an admin.</p> : s.note && <PostText>{s.note}</PostText>}
               <FlagPost type="sighting" id={s.id} />
             </li>
           ))}
@@ -87,7 +87,7 @@ export default async function RedTeamIssuePage({ params }: { params: Promise<{ i
                 {c.isDefense && <span className="text-link">proposed defense</span>}
                 <When iso={c.createdAt} />
               </p>
-              <PostText>{c.body}</PostText>
+              {c.removed ? <p className="mt-2 text-sm text-muted">Text removed by an admin.</p> : <PostText>{c.body}</PostText>}
               {c.isDefense && (
                 <>
                   <Confirmations items={confirmations.filter((x) => x.commentId === c.id)} />
@@ -115,7 +115,7 @@ function Confirmations({ items }: { items: RoomConfirmation[] }) {
             <span>{c.by ? `@${c.by}` : "former member"}</span>
             <When iso={c.createdAt} />
           </p>
-          {c.note && <PostText>{c.note}</PostText>}
+          {c.removed ? <p className="mt-2 text-sm text-muted">Note removed by an admin.</p> : c.note && <PostText>{c.note}</PostText>}
         </li>
       ))}
     </ul>

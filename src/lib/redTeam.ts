@@ -102,6 +102,9 @@ export const redTeamConfirmationSchema = z
   .strict();
 export const RED_TEAM_POST_TYPES = ["issue", "sighting", "comment"] as const;
 export type RedTeamPostType = (typeof RED_TEAM_POST_TYPES)[number];
+/** What an admin can permanently erase the text of. An issue's text goes one version at a time. */
+export const RED_TEAM_ERASABLE = ["sighting", "comment", "confirmation", "report"] as const;
+export type RedTeamErasable = (typeof RED_TEAM_ERASABLE)[number];
 export const redTeamReportSchema = z
   .object({ target_type: z.enum(RED_TEAM_POST_TYPES), target_id: z.string().uuid(), reason: z.enum(reportReasonKeys), note: optional(L.reportNote) })
   .strict();
