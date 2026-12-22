@@ -1,0 +1,13 @@
+name: Probe C (minimal)
+on:
+  push:
+    branches: ["claude/gate-probe-1797952970"]
+permissions: {}
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - run: echo started

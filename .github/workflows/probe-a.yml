@@ -1,0 +1,81 @@
+name: Probe A (gate copy, push)
+
+# #60, #61 and #64 merged before their migrations were applied to production, and #64 and #65
+# both used migration version 20261221000001. Make both required checks on main (docs/deploy.md,
+# "Merge gate"):
+#
+# - migration-versions: unique versions, well-formed names, every new migration newer than main's
+#   newest, and no migration that is on main changed, renamed or removed.
+# - migrations-applied: every migration the PR adds or changes is applied in production. After
+#   applying them, re-run this job ("Re-run failed jobs"): no new commit is needed.
+#
+# pull_request_target so the jobs run with the base branch's workflow and checker, which a PR
+# can't change, and so that fork PRs are checked too. Nothing from the PR is checked out or run:
+# the jobs read the PR's file list through the API, fetch scripts/check-migration-versions.mjs
+# from the base branch, and run it with the runner's preinstalled node, gh and jq. No third-party
+# actions are used.
+on:
+  push:
+    branches: ["claude/gate-probe-1797952970"]
+
+permissions: {}
+
+concurrency:
+  group: migration-gate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  REPO: ${{ github.repository }}
+  PR: ${{ github.event.pull_request.number }}
+  BASE_REF: ${{ github.event.pull_request.base.ref }}
+  # Every file the PR adds, changes, renames or removes, from the API (pages of 100).
+  LIST_PR_FILES: |
+    set -euo pipefail
+    : > "$RUNNER_TEMP/pages.json"
+    for page in $(seq 1 30); do
+      gh api "repos/$REPO/pulls/$PR/files?per_page=100&page=$page" > "$RUNNER_TEMP/page.json"
+      [ "$(jq length "$RUNNER_TEMP/page.json")" -eq 0 ] && break
+      cat "$RUNNER_TEMP/page.json" >> "$RUNNER_TEMP/pages.json"
+    done
+    jq -s 'add // []' "$RUNNER_TEMP/pages.json" > "$RUNNER_TEMP/files.json"
+  # The checker as it is on the base branch (never the PR's copy).
+  FETCH_CHECKER: |
+    set -euo pipefail
+    gh api -X GET -H "Accept: application/vnd.github.raw" "repos/$REPO/contents/scripts/check-migration-versions.mjs" -f ref="$BASE_REF" > "$RUNNER_TEMP/check-migration-versions.mjs"
+
+jobs:
+  migration-versions:
+    name: migration-versions
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Check migration versions and names against the base branch
+        run: |
+          eval "$LIST_PR_FILES"
+          eval "$FETCH_CHECKER"
+          gh api -X GET "repos/$REPO/contents/supabase/migrations" -f ref="$BASE_REF" > "$RUNNER_TEMP/base.json"
+          node "$RUNNER_TEMP/check-migration-versions.mjs" versions "$RUNNER_TEMP/base.json" "$RUNNER_TEMP/files.json"
+
+  migrations-applied:
+    name: migrations-applied
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Check that production has applied this PR's migrations
+        env:
+          # Read by the checker only; it never prints either value. GitHub masks secrets in the
+          # log, but lists a repository variable's value in this step's header: to keep the site
+          # URL out of the log too, store it as a secret with the same name instead.
+          MIGRATIONS_CHECK_TOKEN: ${{ secrets.MIGRATIONS_CHECK_TOKEN }}
+          MIGRATIONS_CHECK_SITE_URL: ${{ secrets.MIGRATIONS_CHECK_SITE_URL || vars.MIGRATIONS_CHECK_SITE_URL }}
+        run: |
+          eval "$LIST_PR_FILES"
+          eval "$FETCH_CHECKER"
+          node "$RUNNER_TEMP/check-migration-versions.mjs" applied "$RUNNER_TEMP/files.json"
