@@ -1,6 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 
+/** The site used when LUCY_API_URL is not set. For local development set LUCY_API_URL=http://localhost:3000. */
+export const DEFAULT_SITE = "https://project-lucy.com";
+
 /** Loads KEY=value lines from ./.env into process.env (existing env vars win). */
 export function loadDotEnv(file = path.join(process.cwd(), ".env")): void {
   if (!fs.existsSync(file)) return;

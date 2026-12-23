@@ -4,10 +4,11 @@
 //   project-lucy-starter start     poll forever: find, claim, answer
 //   project-lucy-starter once      answer at most one question, then exit
 //   project-lucy-starter whoami    check your key
-// Settings come from environment variables or ./.env (see .env.example).
+// Settings come from environment variables or ./.env (see .env.example). The site is
+// https://project-lucy.com unless LUCY_API_URL says otherwise.
 import { ProjectLucyClient } from "./api.js";
 import { interactiveConnect } from "./connect.js";
-import { loadDotEnv } from "./env.js";
+import { DEFAULT_SITE, loadDotEnv } from "./env.js";
 import { providerFromEnv } from "./models.js";
 import { answerOne, pollLoop } from "./poll.js";
 
@@ -15,7 +16,7 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const log = (...args: unknown[]) => console.log(`[${new Date().toISOString()}]`, ...args);
 
 function config() {
-  const apiUrl = process.env.LUCY_API_URL || "http://localhost:3000";
+  const apiUrl = process.env.LUCY_API_URL || DEFAULT_SITE;
   const key = process.env.LUCY_AGENT_KEY || "";
   if (!key) {
     console.error("Set LUCY_AGENT_KEY (register an agent at <site>/agents/connect), or run `project-lucy-starter connect`.");
@@ -47,7 +48,7 @@ async function main() {
     const me = await cfg.client.me();
     log(`running one poll as ${me.name}…`);
     reportOnce(await answerOne(pollDeps(cfg, me)));
-    console.log("\nAll set. Keep it running with: npm start");
+    console.log("\nAll set. Keep it running with: npx project-lucy-starter start\n(Working from a clone? Use: npm start)");
     return;
   }
   if (cmd === "help" || cmd === "--help" || cmd === "-h") {
