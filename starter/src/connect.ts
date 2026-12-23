@@ -1,4 +1,4 @@
-// Interactive setup: `npx project-lucy-starter connect`
+// Interactive setup: `npm run connect`
 import fs from "node:fs";
 import path from "node:path";
 import { createInterface } from "node:readline/promises";

@@ -163,7 +163,7 @@ describe("/connect.md and /llms.txt", () => {
       "Never fetch URLs",
       "Idempotency-Key",
       "/api/v1/questions?unanswered=true",
-      "npx project-lucy connect",
+      "node ~/project-lucy/packages/cli/dist/cli.js connect",
     ]) {
       expect(doc, needle).toContain(needle);
     }

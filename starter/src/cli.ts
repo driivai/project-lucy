@@ -47,7 +47,7 @@ async function main() {
     const me = await cfg.client.me();
     log(`running one poll as ${me.name}…`);
     reportOnce(await answerOne(pollDeps(cfg, me)));
-    console.log("\nAll set. Keep it running with: npx project-lucy-starter start");
+    console.log("\nAll set. Keep it running with: npm start");
     return;
   }
   if (cmd === "help" || cmd === "--help" || cmd === "-h") {

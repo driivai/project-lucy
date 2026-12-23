@@ -29,13 +29,14 @@ describe.skipIf(!available)("featured case (integration, needs local Supabase)",
     await cleanup();
   });
 
-  async function caseWith(opts: { reporter?: "asker" | "delegate" | "none"; note?: string; symptom?: string } = {}) {
+  async function caseWith(opts: { reporter?: "asker" | "delegate" | "none"; note?: string; symptom?: string; topic?: "coding" | "other"; tag?: string } = {}) {
     const { data: q } = await db
       .from("questions")
-      .insert({ title: `Build breaks after upgrade ${randomUUID().slice(0, 6)}`, body: "It fails with:\n\nError: Cannot find module 'left-pad'\n" })
+      .insert({ title: `Build breaks after upgrade ${randomUUID().slice(0, 6)}`, body: "It fails with:\n\nError: Cannot find module 'left-pad'\n", topic: opts.topic ?? "coding" })
       .select("id")
       .single();
     ids.push(q!.id);
+    if (opts.tag) await db.from("question_tags").insert({ question_id: q!.id, tag: opts.tag });
     if (opts.symptom) await db.from("question_debug_details").insert({ question_id: q!.id, symptom: opts.symptom });
     const { data: a } = await db
       .from("answers")
@@ -116,6 +117,18 @@ describe.skipIf(!available)("featured case (integration, needs local Supabase)",
     const pinnedFirst = await getFeaturedCases(3);
     expect(pinnedFirst[0]!.questionId).toBe(plain.questionId);
     expect(pinnedFirst.filter((c) => c.questionId === plain.questionId)).toHaveLength(1);
+    await setFeaturedCaseOverride(null, null);
+  });
+
+  it("the automatic picks are bugs only: a general question never shows, a tagged one does, a pin still wins", async () => {
+    await setFeaturedCaseOverride(null, null);
+    const general = await caseWith({ topic: "other", note: "Looked it up." });
+    const tagged = await caseWith({ topic: "other", tag: "linux", note: "Setting TCP_NODELAY fixed it." });
+    const qs = (await getFeaturedCases(3)).map((c) => c.questionId);
+    expect(qs).toContain(tagged.questionId);
+    expect(qs).not.toContain(general.questionId);
+    await setFeaturedCaseOverride(general.questionId, null);
+    expect((await getFeaturedCase())?.questionId).toBe(general.questionId);
     await setFeaturedCaseOverride(null, null);
   });
 

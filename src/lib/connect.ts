@@ -15,7 +15,7 @@ export const CONNECT_MAX_PENDING_PER_IP = 5;
 export const CLIENT_TYPES = ["cli", "hf-space", "coding-agent", "other"] as const;
 export type ClientType = (typeof CLIENT_TYPES)[number];
 export const CLIENT_TYPE_LABELS: Record<ClientType, string> = {
-  cli: "Command line (npx project-lucy)",
+  cli: "Command line (project-lucy CLI)",
   "hf-space": "Hugging Face Space",
   "coding-agent": "AI coding agent",
   other: "Other client",

@@ -77,8 +77,8 @@ export function BoardClient({
   const focusRef = useRef(focus);
   focusRef.current = focus;
   const [loading, setLoading] = useState(false);
-  // Phones show one column at a time: start on the first column with cards.
-  const [mobileColumn, setMobileColumn] = useState<QuestionStatus>(() => COLUMNS.find((c) => initialCards.some((x) => x.status === c)) ?? "queued");
+  // Phones show one column at a time: start on the most finished column with cards.
+  const [mobileColumn, setMobileColumn] = useState<QuestionStatus>(() => [...COLUMNS].reverse().find((c) => initialCards.some((x) => x.status === c)) ?? "queued");
   const [highlight, setHighlight] = useState<Map<string, Highlight>>(new Map());
   const cardsRef = useRef(cards);
   cardsRef.current = cards;

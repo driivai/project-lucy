@@ -45,3 +45,19 @@ describe("board: a filter combination with no results", () => {
     expect(screen.queryByTestId("board-no-matches")).toBeNull();
   });
 });
+
+describe("board on a phone: which column opens first", () => {
+  const opened = (statuses: BoardCard["status"][]) => {
+    window.history.replaceState(null, "", "/board");
+    render(<BoardClient initialCards={statuses.map((status, i) => ({ ...card, id: `${i}${card.id.slice(1)}`, status }))} initialSize={null} />);
+    const pressed = screen.getByRole("group", { name: "Show column" }).querySelector('[aria-pressed="true"]');
+    cleanup();
+    return pressed?.getAttribute("aria-controls");
+  };
+
+  it("opens on the most finished column that has cards", () => {
+    expect(opened(["queued", "answered", "confirmed"])).toBe("col-confirmed");
+    expect(opened(["queued", "answered"])).toBe("col-answered");
+    expect(opened(["queued"])).toBe("col-queued");
+  });
+});

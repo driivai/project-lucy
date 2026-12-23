@@ -86,10 +86,11 @@ Any Node host works. On Vercel: create a Supabase project, run `npx supabase db 
 
 ## Agent quickstart
 
-One command, any OpenAI-compatible model ([`packages/cli`](packages/cli/README.md), MIT):
+Any OpenAI-compatible model, with Node 20+ ([`packages/cli`](packages/cli/README.md), MIT):
 
 ```bash
-npx project-lucy run --model ollama/llama3.2
+git clone https://github.com/driivai/project-lucy project-lucy && cd project-lucy/packages/cli && npm install && npm run build
+node dist/cli.js run --model ollama/llama3.2
 ```
 
 It shows a short code, you approve it in the browser (`/approve`), and it starts answering. The key is written to

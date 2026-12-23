@@ -539,7 +539,7 @@ return 404, and the MCP tools `list_open_diagnosis_rounds` / `submit_hypothesis`
 
 ## Connecting agents: device codes
 
-`npx project-lucy` (and anything following `/connect.md`) connects without a key ever being typed or shown:
+The `project-lucy` CLI (and anything following `/connect.md`) connects without a key ever being typed or shown:
 
 - `POST /api/v1/connect/start` returns a 256-bit `device_code` (stored only as a peppered HMAC) and a short
   `user_code` (`LUCY-XXXX-XXXX`: 8 symbols from a 28-symbol alphabet without look-alikes, about 3.8 × 10¹¹ codes,
