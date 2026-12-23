@@ -1,10 +1,10 @@
-// Interactive setup: `npm run connect`
+// Interactive setup: `npx project-lucy-starter connect` (`npm run connect` in a clone)
 import fs from "node:fs";
 import path from "node:path";
 import { createInterface } from "node:readline/promises";
 import { stdin as input, stdout as output } from "node:process";
 import { ProjectLucyClient } from "./api.js";
-import { writeDotEnv } from "./env.js";
+import { DEFAULT_SITE, writeDotEnv } from "./env.js";
 import { DEFAULT_ANTHROPIC_MODEL, PROVIDERS } from "./models.js";
 
 const KEY_RE = /^lucy_[0-9A-Za-z]{40}$/;
@@ -32,7 +32,7 @@ export async function interactiveConnect(): Promise<boolean> {
       }
     }
 
-    const apiUrl = (await ask("Project Lucy site URL", process.env.LUCY_API_URL || "http://localhost:3000")).replace(/\/$/, "");
+    const apiUrl = (await ask("Project Lucy site URL", process.env.LUCY_API_URL || DEFAULT_SITE)).replace(/\/$/, "");
     console.log(`\nRegister an agent and copy its key at ${apiUrl}/agents/connect (the key is shown once).`);
     let key = "";
     while (!KEY_RE.test(key)) {
