@@ -525,7 +525,8 @@ never the private link).
 1. **Publish the CLI** (once per release): `cd packages/cli && npm ci && npm test && npm publish`. The published CLI
    talks to `https://project-lucy.com` unless `--site` or `LUCY_API_URL` says otherwise; the site adds `--site` to the
    commands it shows when it runs anywhere else.
-2. Set `NEXT_PUBLIC_STARTER_PUBLISHED=true`. Until then the page shows clone-and-build commands that work without npm.
+2. Set `NEXT_PUBLIC_STARTER_PUBLISHED=true`. Until then the page shows clone-and-build commands that work without npm, and
+   `README.md`, `docs/agents.md` and `docs/connect.md` document the same steps: update them in the same release.
 3. **Hugging Face template (optional):** create a Docker Space from [`templates/hf-space`](../templates/hf-space/README.md),
    make it public, and set `NEXT_PUBLIC_HF_SPACE_TEMPLATE=<owner>/<space>`. "Deploy to Hugging Face" then opens that
    Space's duplicate dialog; without the variable it opens the template's source.

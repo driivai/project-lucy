@@ -17,7 +17,7 @@ export interface ApproveView {
   payload: Record<string, string>;
   /** Device flow: the code the human matches against their device. */
   userCode?: string;
-  /** What is asking, e.g. "Command line (npx project-lucy)" or "MCP client". */
+  /** What is asking, e.g. "Command line (project-lucy CLI)" or "MCP client". */
   clientLabel: string;
   /** Name the client reported for itself. Untrusted text: rendered as plain text only. */
   clientName?: string;

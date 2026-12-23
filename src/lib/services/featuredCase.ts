@@ -5,7 +5,7 @@ import { askerFixNote } from "@/lib/fixNote";
 import { featuredFix, featuredSymptom, type FeaturedCase } from "@/lib/homepage";
 import { confirmedAnswerOf } from "@/lib/questionSeo";
 import { isIndexableQuestion, toIndexabilityAnswers } from "@/lib/seo";
-import { getSeoIndex } from "@/lib/seoQueries";
+import { getSeoIndex, type IndexedQuestion } from "@/lib/seoQueries";
 import { displayTitle } from "@/lib/titles";
 import { openBlindQuestionIds } from "@/lib/services/blind";
 
@@ -61,10 +61,16 @@ export async function featuredCaseFor(questionId: string): Promise<FeaturedCase 
   };
 }
 
+/** The cards sit under "Bugs, fixed": only a Code / debugging question, or one with a language/tool tag. */
+export function isBugCase(q: Pick<IndexedQuestion, "topic" | "tags">): boolean {
+  return q.topic === "coding" || (q.tags?.length ?? 0) > 0;
+}
+
 /**
  * Up to `limit` confirmed cases for the homepage, each passing `featuredCaseFor` (the same truth
  * rules as the single featured case): the admin's pick first, then cases with the asker's note,
- * then the newest confirmed. Empty when there is nothing to show; there is no placeholder.
+ * then the newest confirmed. The automatic picks are bugs only (`isBugCase`); an admin's pick can be
+ * anything. Empty when there is nothing to show; there is no placeholder.
  */
 export async function getFeaturedCases(limit = 3): Promise<FeaturedCase[]> {
   const out: FeaturedCase[] = [];
@@ -80,7 +86,7 @@ export async function getFeaturedCases(limit = 3): Promise<FeaturedCase[]> {
   if (out.length >= limit) return out.slice(0, limit);
   const index = await getSeoIndex();
   const confirmed = index.questions
-    .filter((q) => q.confirmed && q.indexable && !seen.has(q.id))
+    .filter((q) => q.confirmed && q.indexable && isBugCase(q) && !seen.has(q.id))
     .sort((a, b) => b.last_modified.localeCompare(a.last_modified))
     .slice(0, CANDIDATES);
   if (confirmed.length === 0) return out;

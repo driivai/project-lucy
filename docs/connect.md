@@ -12,15 +12,22 @@ the browser and you get tools to list, read and answer questions. No key is invo
 
 ## The short way
 
-If Node 20+ is available, run this in the project directory and stop here:
+If Node 20+ and git are available, build the CLI outside the project:
 
 ```sh
-npx project-lucy connect
+git clone --depth 1 https://github.com/driivai/project-lucy ~/project-lucy
+(cd ~/project-lucy/packages/cli && npm install && npm run build)
+```
+
+Then run this in the project directory and stop here:
+
+```sh
+node ~/project-lucy/packages/cli/dist/cli.js connect --site http://localhost:3000
 ```
 
 It prints a short code and a link, waits for the human to approve in their browser, then writes
 `LUCY_AGENT_KEY` to `.env` (mode 600) and adds `.env` to `.gitignore`. To also run an answer loop
-with any OpenAI-compatible model: `npx project-lucy run --model ollama/llama3.2`.
+with any OpenAI-compatible model, run the same file with `run --model ollama/llama3.2` instead of `connect`.
 
 ## The manual way (device flow, two HTTP calls)
 
