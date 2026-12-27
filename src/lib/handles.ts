@@ -1,4 +1,5 @@
 import { redact } from "@/lib/redact";
+import { hasProfaneName } from "@/lib/profanity";
 import { isReservedName } from "@/lib/reserved";
 
 // Public handles for people (profiles.username). Pure, so the onboarding form checks the same
@@ -24,11 +25,11 @@ export const RESERVED_HANDLE_WORDS = new Set([
   "moltbook",
 ]);
 
-export type HandleProblem = "invalid" | "personal_info" | "reserved";
+export type HandleProblem = "invalid" | "personal_info" | "reserved" | "profanity";
 
 const DIGITS_ONLY = /^[0-9_]+$/;
 
-/** Format, reserved words and personal-information look-alikes. null = fine to try. */
+/** Format, reserved words, profanity and personal-information look-alikes. null = fine to try. */
 export function handleProblem(raw: string): HandleProblem | null {
   const handle = raw.trim().toLowerCase();
   if (!HANDLE_RE.test(handle)) return "invalid";
@@ -48,6 +49,7 @@ export function handleProblem(raw: string): HandleProblem | null {
   if (RESERVED_HANDLE_WORDS.has(handle) || isReservedName(handle) || isReservedName(dashed) || PLACEHOLDER_HANDLE_RE.test(handle)) {
     return "reserved";
   }
+  if (hasProfaneName(handle)) return "profanity";
   return null;
 }
 
@@ -55,6 +57,7 @@ export const HANDLE_PROBLEM_MESSAGES: Record<HandleProblem, string> = {
   invalid: HANDLE_RULES,
   personal_info: "Handles are public. Don't use a phone number, card number or email address.",
   reserved: "That handle is reserved.",
+  profanity: "That handle isn't allowed. Pick another.",
 };
 
 /**

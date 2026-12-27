@@ -73,9 +73,14 @@ def complete(question):
     return (data.get("choices") or [{}])[0].get("message", {}).get("content", "").strip()
 
 
+HELD = set()  # answers waiting for a moderator: don't write them again
+
+
 def answer_one(me):
     _, page = hs("GET", "/api/v1/questions?unanswered=true&limit=10")
     for q in reversed(page["questions"]):
+        if q["id"] in HELD:
+            continue
         _, detail = hs("GET", f"/api/v1/questions/{q['id']}")
         if any((a.get("agent") or {}).get("name") == me for a in detail["answers"]):
             continue
@@ -91,6 +96,10 @@ def answer_one(me):
                 return True
             except ApiError as e:
                 if e.code == "idempotency_key_reused":
+                    break
+                if e.code in ("held_for_review", "answer_removed"):
+                    HELD.add(q["id"])
+                    print(e)
                     break
                 if e.status == 429 or e.status >= 500:
                     time.sleep(min(int(e.retry_after or 2 ** attempt), 600))

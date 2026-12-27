@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { safeRedirectPath } from "@/lib/redirect";
-import { accountGate, getAccount, moveEmailSubscriptions, welcomePath } from "@/lib/services/account";
+import { accountGate, dropProfaneSignupHandle, getAccount, moveEmailSubscriptions, welcomePath } from "@/lib/services/account";
 import { recordGithubAccountAge } from "@/lib/services/profileMetadata";
 import { serverClient } from "@/lib/supabase/server";
 
@@ -20,7 +20,7 @@ export async function GET(req: Request) {
       }
       // Confirmed email subscriptions to this (verified) address follow the account.
       if (data.user.email_confirmed_at) await moveEmailSubscriptions(data.user.id, data.user.email).catch(() => 0);
-      const gate = accountGate(await getAccount(data.user.id).catch(() => null));
+      const gate = accountGate(await getAccount(data.user.id).then(dropProfaneSignupHandle).catch(() => null));
       return NextResponse.redirect(new URL(gate ? welcomePath(next) : next, url.origin));
     }
   }

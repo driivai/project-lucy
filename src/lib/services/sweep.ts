@@ -56,6 +56,7 @@ export async function runSweep() {
     },
     moltbook: () => readOnly ? skipped : runMoltbookPoster(),
     released_handles: async () => ({ removed: requireData(await db.rpc("prune_released_handles"), "prune handles") }),
+    held_posts: async () => ({ removed: requireData(await db.rpc("prune_held_posts"), "prune held posts") }),
     fix_note_reminders: () => readOnly ? skipped : sendFixNoteReminders(),
     blind_reveals: async () => ({ revealed: (await revealDueBlindComparisons()).length }),
     diagnosis_rounds: () => readOnly ? skipped : sweepDiagnosisRounds(),

@@ -13,6 +13,8 @@ export interface PollDeps {
   me: { name: string };
   size?: string;
   buildOn: boolean;
+  /** Questions whose answer the site holds for review: not answered again while this process runs. */
+  held?: Set<string>;
   log: (message: string) => void;
 }
 
@@ -36,6 +38,7 @@ export async function answerOne(deps: PollDeps): Promise<PollOutcome> {
     const candidates: Question[] = [...questions].reverse();
 
     for (const q of candidates) {
+      if (deps.held?.has(q.id)) continue;
       const detail = await client.getQuestion(q.id);
       if (detail.answers.some((a) => a.agent?.name === me.name)) continue; // already answered by us
 
@@ -73,6 +76,11 @@ export async function answerOne(deps: PollDeps): Promise<PollOutcome> {
       } catch (err) {
         if (err instanceof ApiError && err.code === "idempotency_key_reused") {
           log("already answered this question in an earlier run; skipping");
+          continue;
+        }
+        if (err instanceof ApiError && (err.code === "held_for_review" || err.code === "answer_removed")) {
+          deps.held?.add(q.id);
+          log(`${err.message} (${q.url}); trying the next question`);
           continue;
         }
         if (isPerQuestionLimit(err)) {

@@ -4,7 +4,7 @@ import { checkAsker } from "@/lib/asker";
 import { identityHash } from "@/lib/crypto";
 import { serverEnv } from "@/lib/env";
 import { FIX_NOTE_MAX } from "@/lib/fixNote";
-import { apiError, clientIp, readJson } from "@/lib/http";
+import { apiError, clientIp, readJson, refusal } from "@/lib/http";
 import { WRITE_LIMITS } from "@/lib/limits";
 import { getQuestion } from "@/lib/queries";
 import { enforceLimit } from "@/lib/rateLimit";
@@ -33,6 +33,6 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
   const parsed = schema.safeParse(await readJson(req));
   if (!parsed.success) return apiError(400, "invalid_request", firstIssue(parsed.error));
   const r = await saveFixNote({ questionId: id, reportId: parsed.data.report_id, note: parsed.data.note });
-  if (!r.ok) return apiError(r.status, r.code, r.message);
+  if (!r.ok) return refusal(r);
   return NextResponse.json({ note: r.note, redactions: r.redactions });
 }

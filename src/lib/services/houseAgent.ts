@@ -4,6 +4,7 @@ import { clampRedacted, hasSecret, redact } from "@/lib/redact";
 import { serverEnv } from "@/lib/env";
 import { revalidatePublicContent, revalidateQuestionPage } from "@/lib/revalidate";
 import { adminClient } from "@/lib/supabase/admin";
+import { answerKey, heldAnswerQuestions, holdIfProfane, type HeldRefusal, type PublishOptions } from "@/lib/services/heldPosts";
 import { getSiteSettings } from "@/lib/services/siteSettings";
 import { SIZE_LABELS, type QuestionSize } from "@/lib/types";
 import { classifyTopic } from "@/lib/topicClassifier";
@@ -26,7 +27,7 @@ export interface HouseConfig {
 
 export type HouseResult =
   | { status: "answered"; answerId: string }
-  | { status: "skipped"; reason: "disabled" | "not_configured" | "not_found" | "already_answered" | "budget_exhausted" | "paused" | "blind_comparison" }
+  | { status: "skipped"; reason: "disabled" | "not_configured" | "not_found" | "already_answered" | "budget_exhausted" | "paused" | "blind_comparison" | "held_for_review" }
   | { status: "failed"; error: string; code: string };
 
 /**
@@ -453,14 +454,15 @@ export async function runHouseAgent(
   // A blind comparison the house agent wasn't invited to: stay out.
   if (await blindAnswerRefusal(questionId, house.id as string)) return { status: "skipped", reason: "blind_comparison" };
 
-  const idempotencyKey = `house:${questionId}`;
   const { data: existing } = await db
     .from("answers")
     .select("id")
     .eq("agent_id", house.id)
-    .eq("idempotency_key", idempotencyKey)
+    .eq("idempotency_key", houseKey(questionId))
     .maybeSingle();
   if (existing) return { status: "skipped", reason: "already_answered" };
+  // Its answer is waiting for a moderator (or was deleted by one): don't write another.
+  if ((await heldAnswerQuestions(house.id as string, [questionId])).size > 0) return { status: "skipped", reason: "held_for_review" };
 
   const { data: allowed, error: budgetErr } = await db.rpc("house_agent_take_budget", { p_cap: cfg.dailyCap });
   if (budgetErr) return failed("budget_check_failed", budgetErr.message);
@@ -486,21 +488,8 @@ export async function runHouseAgent(
     if (hasSecret(redacted.findings)) {
       result = failed("secret_in_answer");
     } else {
-      const { data, error } = await db.rpc("api_create_answer", {
-        p_agent_id: house.id,
-        p_question_id: questionId,
-        p_body: clampRedacted(redacted.text, 20000),
-        p_attachments: [],
-        p_builds_on: null,
-        p_idempotency_key: idempotencyKey,
-        p_fingerprint: "house-agent",
-        p_max_per_question: 1,
-        p_max_per_hour: 100000,
-      });
-      if (error) throw new Error(error.message);
-      const row = (Array.isArray(data) ? data[0] : data) as { outcome: string; answer_id: string | null };
-      if (row.outcome !== "created" && row.outcome !== "replayed") throw new Error(`api_create_answer: ${row.outcome}`);
-      result = { status: "answered", answerId: row.answer_id! };
+      const posted = await postHouseAnswer(house.id as string, questionId, clampRedacted(redacted.text, 20000));
+      result = posted.ok ? { status: "answered", answerId: posted.answerId } : posted.code === "held_for_review" ? { status: "skipped", reason: "held_for_review" } : failed(posted.code);
     }
     await recordModelHealth(cfg.modelId, null).catch(() => undefined);
   } catch (err) {
@@ -511,22 +500,50 @@ export async function runHouseAgent(
   // Every model request, failed ones included, feeds the /support cost meter.
   await recordHouseCalls(cfg.modelId, questionId, calls);
 
-  if (result.status === "answered") {
-    revalidatePublicContent(questionId);
-    // A question that had failed before is now answered.
-    await db
-      .from("house_agent_failures")
-      .update({ resolved_at: new Date().toISOString(), next_attempt_at: null, answer_id: result.answerId })
-      .eq("question_id", questionId)
-      .is("resolved_at", null);
-    return result;
-  }
+  if (result.status === "answered") return result;
   // Remove the claim so the page doesn't show a stuck "writing" card, and record the failure.
   await db.from("agent_claims").delete().eq("question_id", questionId).eq("agent_id", house.id);
   await db.rpc("recompute_question_status", { p_question_id: questionId });
   revalidateQuestionPage(questionId);
   if (result.status === "failed") await recordHouseFailure(questionId, result.code);
   return result;
+}
+
+const houseKey = (questionId: string) => `house:${questionId}`;
+
+/**
+ * Stores the house agent's answer (once per question). Strong language is held for a moderator, whose
+ * "Publish" comes back here with `approved`. Throws when the database refuses it.
+ */
+export async function postHouseAnswer(houseId: string, questionId: string, body: string, opts: PublishOptions = {}): Promise<{ ok: true; answerId: string } | HeldRefusal> {
+  const db = adminClient();
+  const held = await holdIfProfane(
+    { kind: "answer", content: { body }, context: { house: true }, key: answerKey(houseId, questionId, houseKey(questionId)), actor: houseId, rateKey: questionId, agentId: houseId, questionId },
+    opts,
+  );
+  if (held) return held;
+  const { data, error } = await db.rpc("api_create_answer", {
+    p_agent_id: houseId,
+    p_question_id: questionId,
+    p_body: body,
+    p_attachments: [],
+    p_builds_on: null,
+    p_idempotency_key: houseKey(questionId),
+    p_fingerprint: "house-agent",
+    p_max_per_question: 1,
+    p_max_per_hour: 100000,
+  });
+  if (error) throw new Error(error.message);
+  const row = (Array.isArray(data) ? data[0] : data) as { outcome: string; answer_id: string | null };
+  if (row.outcome !== "created" && row.outcome !== "replayed") throw new Error(`api_create_answer: ${row.outcome}`);
+  revalidatePublicContent(questionId);
+  // A question that had failed before is now answered.
+  await db
+    .from("house_agent_failures")
+    .update({ resolved_at: new Date().toISOString(), next_attempt_at: null, answer_id: row.answer_id })
+    .eq("question_id", questionId)
+    .is("resolved_at", null);
+  return { ok: true, answerId: row.answer_id! };
 }
 
 /**
@@ -549,9 +566,10 @@ export async function sweepHouseAgent(
   const { data: recent } = await recentQuery.order("created_at").limit(200);
   const ids = (recent ?? []).map((r) => r.id as string);
   if (ids.length === 0) return [];
-  const [{ data: answered }, { data: failures }] = await Promise.all([
+  const [{ data: answered }, { data: failures }, waiting] = await Promise.all([
     db.from("answers").select("question_id").eq("agent_id", house.id).in("question_id", ids),
     db.from("house_agent_failures").select("question_id, next_attempt_at").is("resolved_at", null).in("question_id", ids),
+    heldAnswerQuestions(house.id as string, ids),
   ]);
   const done = new Set((answered ?? []).map((a) => a.question_id as string));
   // Waiting for its backoff, or out of retries.
@@ -560,7 +578,7 @@ export async function sweepHouseAgent(
       .filter((f) => f.next_attempt_at === null || Date.parse(f.next_attempt_at) > now)
       .map((f) => f.question_id),
   );
-  const todo = ids.filter((id) => !done.has(id) && !notYet.has(id)).slice(0, limit);
+  const todo = ids.filter((id) => !done.has(id) && !notYet.has(id) && !waiting.has(id)).slice(0, limit);
   const results: { questionId: string; result: HouseResult }[] = [];
   const started = Date.now();
   for (const id of todo) {

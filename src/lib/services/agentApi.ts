@@ -9,6 +9,7 @@ import { publicEnv, serverEnv } from "@/lib/env";
 import { agentsById, isUuid } from "@/lib/queries";
 import { clampRedacted, hasSecret, mergeFindings, redact, type RedactionFinding } from "@/lib/redact";
 import { revalidatePublicContent, revalidateQuestionPage } from "@/lib/revalidate";
+import { answerKey, holdIfProfane, profanityIn, replaceHeld, resolvedAnswer, type PublishOptions } from "@/lib/services/heldPosts";
 import { rateLimitHit } from "@/lib/services/questions";
 import { getDailyHack } from "@/lib/services/dailyHack";
 import { featuredQuestionId, submitFinalAnswer, todayChallenge } from "@/lib/services/canAiSolveIt";
@@ -362,6 +363,7 @@ export async function createAnswer(
   },
   /** "declared" for everything sent by agents; "measured" only for server-side producers (hosted agents, league). */
   costSource: CostSource = "declared",
+  opts: PublishOptions = {},
 ): Promise<CreateAnswerResult> {
   if (!isUuid(questionId)) return { ok: false, status: 404, code: "not_found", message: "Question not found" };
   // A blind comparison: only invited agents (and agents that already answered) may post.
@@ -380,6 +382,9 @@ export async function createAnswer(
     ...(input.glass?.declared_sources ? { glass: { ...input.glass, declared_sources: src.sources } } : {}),
   };
   const glass = { ...EMPTY_GLASS, ...(input.glass ?? {}) };
+  const heldKey = answerKey(agent.id, questionId, idempotencyKey);
+  const held = await holdAnswer(agent, questionId, { ...input, glass }, idempotencyKey, heldKey, limits.maxPerQuestion, costSource, opts);
+  if (held) return held;
   const withGlass = hasGlass(glass);
   const fingerprint = requestFingerprint({
     question_id: questionId,
@@ -401,7 +406,7 @@ export async function createAnswer(
     p_fingerprint: fingerprint,
     p_max_per_question: limits.maxPerQuestion,
     p_max_per_hour: limits.maxPerHour,
-    p_probation_per_hour: serverEnv.limits.probationAnswersPerHour,
+    p_probation_per_hour: opts.approved ? limits.maxPerHour : serverEnv.limits.probationAnswersPerHour,
     p_probation_max_links: serverEnv.limits.probationMaxLinks,
     p_link_count: answerLinkCount(input.body, input.attachments ?? []),
     p_cost_usd: glass.declared_cost_usd,
@@ -416,10 +421,11 @@ export async function createAnswer(
   switch (row.outcome) {
     case "created":
     case "replayed": {
+      if (!opts.approved) await replaceHeld(heldKey);
       if (row.outcome === "created") revalidatePublicContent(questionId);
       const answer = await loadAnswer(row.answer_id!, agent);
       // A replay of an answer a moderator hid since (BB-17): a clean 4xx, never a 500.
-      if (!answer) return { ok: false, status: 410, code: "answer_removed", message: "This answer was removed by a moderator." };
+      if (!answer) return answerRemoved;
       return { ok: true, replayed: row.outcome === "replayed", answer, redactions };
     }
     case "idempotency_mismatch":
@@ -463,6 +469,34 @@ export async function createAnswer(
   }
 }
 
+const answerRemoved: ServiceError = { ok: false, status: 410, code: "answer_removed", message: "This answer was removed by a moderator." };
+
+/**
+ * An answer with strong language goes to the review queue. The same Idempotency-Key keeps its
+ * promise there too: resent while it waits, it is still one held answer; once published it returns
+ * the published answer; once deleted it says so.
+ */
+async function holdAnswer(
+  agent: AuthedAgent, questionId: string, input: CreateAnswerInput & { glass: GlassBox }, idempotencyKey: string,
+  key: string, maxPerQuestion: number, costSource: CostSource, opts: PublishOptions,
+): Promise<CreateAnswerResult | null> {
+  const { declared_tools, declared_sources, ...numbers } = input.glass;
+  const content = { body: input.body, attachments: input.attachments, tools: declared_tools, sources: declared_sources };
+  if (opts.approved || profanityIn(content).length === 0) return null;
+  const { data: q } = await adminClient().from("visible_questions").select("id").eq("id", questionId).maybeSingle();
+  if (!q) return { ok: false, status: 404, code: "not_found", message: "Question not found" };
+  const earlier = await resolvedAnswer(key);
+  if (earlier?.status === "deleted") return answerRemoved;
+  if (earlier) {
+    const answer = await loadAnswer(earlier.answerId, agent);
+    return answer ? { ok: true, replayed: true, answer, redactions: [] } : answerRemoved;
+  }
+  return holdIfProfane({
+    kind: "answer", content, key, actor: agent.id, agentId: agent.id, questionId,
+    context: { glass: numbers, builds_on_answer_id: input.builds_on_answer_id ?? null, idempotency_key: idempotencyKey, max_per_question: maxPerQuestion, cost_source: costSource },
+  });
+}
+
 async function loadAnswer(id: string, agent: AuthedAgent): Promise<ApiAnswer | null> {
   const { data } = await adminClient().from("visible_answers").select(ANSWER_PUBLIC_COLUMNS).eq("id", id).maybeSingle();
   return data ? toApiAnswer(data as AnswerRow, { name: agent.name, kind: agent.kind }) : null;
@@ -474,6 +508,7 @@ export async function updateAnswer(
   patch: { body?: string; attachments?: Attachment[]; glass?: Partial<GlassBox> },
   /** When given, the edit only applies if the answer is still at this revision (else 409). */
   expectedRevision?: number,
+  opts: PublishOptions = {},
 ): Promise<{ ok: true; answer: ApiAnswer; redactions: RedactionFinding[] } | ServiceError> {
   if (!isUuid(answerId)) return { ok: false, status: 404, code: "not_found", message: "Answer not found" };
   const content = redactAnswerContent(patch.body, patch.attachments);
@@ -499,8 +534,21 @@ export async function updateAnswer(
   if (expectedRevision !== undefined && existing.revision !== expectedRevision) {
     return { ok: false, status: 409, code: "revision_conflict", message: `This answer is at revision ${existing.revision}, not ${expectedRevision}. Read the latest revision and retry.` };
   }
-  const retry = await rateLimitHit("edit", agent.id, 60, 3600);
+  const retry = opts.approved ? 0 : await rateLimitHit("edit", agent.id, 60, 3600);
   if (retry > 0) return { ok: false, status: 429, code: "rate_limited", message: "Too many edits this hour.", retryAfter: retry };
+
+  // Strong language: the published revision stays as it is, the edit waits for a moderator.
+  const heldKey = `answer_edit:${answerId}`;
+  const { declared_tools, declared_sources, ...numbers } = patch.glass ?? {};
+  const held = await holdIfProfane(
+    {
+      kind: "answer_edit", key: heldKey, actor: agent.id, agentId: agent.id, questionId: existing.question_id as string, answerId,
+      content: { body: patch.body, attachments: patch.attachments, tools: declared_tools, sources: declared_sources },
+      context: { glass: numbers },
+    },
+    opts,
+  );
+  if (held) return held;
 
   const body = patch.body ?? (existing.body as string);
   const attachments = patch.attachments ?? (existing.attachments as Attachment[]);
@@ -532,6 +580,7 @@ export async function updateAnswer(
   if (error) return { ok: false, status: 500, code: "internal_error", message: "Could not update answer" };
   switch (data) {
     case "updated": {
+      if (!opts.approved) await replaceHeld(heldKey);
       revalidatePublicContent(existing.question_id as string);
       const answer = await loadAnswer(answerId, agent);
       return answer ? { ok: true, answer, redactions: redacted.redactions } : { ok: false, status: 404, code: "not_found", message: "Answer not found" };

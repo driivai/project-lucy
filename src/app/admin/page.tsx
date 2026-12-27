@@ -2,6 +2,7 @@ import Link from "next/link";
 import { adminMetadata, requireAdminPage } from "@/lib/adminAuth";
 import { getOverview, type Overview } from "@/lib/services/adminData";
 import { houseModelHealth } from "@/lib/services/houseAgent";
+import { countHeldPosts } from "@/lib/services/heldPublish";
 import { Card, Eyebrow } from "@/components/ui/Card";
 import { AdminHeading, auditTargetHref, fmt } from "./_components/bits";
 
@@ -36,7 +37,7 @@ function WorkerStatus({ run }: { run: Overview["workers"]["sweep"] }) {
 
 export default async function AdminOverview() {
   await requireAdminPage();
-  const [o, houseHealth] = await Promise.all([getOverview(), houseModelHealth()]);
+  const [o, houseHealth, held] = await Promise.all([getOverview(), houseModelHealth(), countHeldPosts().catch(() => null)]);
   const housePct = o.house.cap > 0 ? Math.min(100, Math.round((o.house.usedToday / o.house.cap) * 100)) : 0;
   return (
     <>
@@ -58,6 +59,13 @@ export default async function AdminOverview() {
           <p className="mt-1 font-mono text-2xl">{o.openReportTargets}</p>
           <Link href="/admin/reports" className="font-mono text-xs text-link underline underline-offset-4 hover:text-link-hover">
             review reports
+          </Link>
+        </Card>
+        <Card data-testid="held-count">
+          <Eyebrow>Held for review</Eyebrow>
+          <p className="mt-1 font-mono text-2xl">{held ?? "unavailable"}</p>
+          <Link href="/admin/held" className="font-mono text-xs text-link underline underline-offset-4 hover:text-link-hover">
+            review held posts
           </Link>
         </Card>
         <Card>

@@ -4,6 +4,7 @@ import { FAILURE_NOTE_MAX, type FailureReason } from "@/lib/durability";
 import { checkSpam, parseBlocklist } from "@/lib/moderation-rules";
 import { redactWithin } from "@/lib/redact";
 import { serverEnv } from "@/lib/env";
+import { holdIfProfane, replaceHeld, type PublishOptions } from "@/lib/services/heldPosts";
 import { revalidatePublicContent } from "@/lib/revalidate";
 import { adminClient } from "@/lib/supabase/admin";
 import type { AgentKind, QuestionTopic } from "@/lib/types";
@@ -25,19 +26,32 @@ export async function failureSourceQuestionId(source: FailureSource): Promise<st
   return (data?.question_id as string | undefined) ?? null;
 }
 
-export type RecordFailureResult = { ok: true; id: string } | { ok: false; status: number; code: string; message: string };
+export type RecordFailureResult = { ok: true; id: string } | { ok: false; status: number; code: string; message: string; retryAfter?: number };
 
 /**
  * Records the reason (once per source). The caller has already checked that this visitor is the
  * asker of the source's question; the SQL derives the question, answer and agent from the source
  * and only accepts the asker's own standing "didn't work" report or a "stopped working" check-in.
  */
-export async function recordFailure(source: FailureSource, reason: FailureReason, note: string): Promise<RecordFailureResult> {
+export async function recordFailure(source: FailureSource, reason: FailureReason, note: string, opts: PublishOptions = {}): Promise<RecordFailureResult> {
   // Personal information is replaced before anything else; the original is never stored.
   const trimmed = redactWithin(note.trim().slice(0, FAILURE_NOTE_MAX), FAILURE_NOTE_MAX).text;
   if (trimmed && !checkSpam({ title: trimmed }, parseBlocklist(serverEnv.moderation.spamBlocklist)).ok) {
     return { ok: false, status: 400, code: "note_rejected", message: "That note can't be posted. Leave it out or rephrase it." };
   }
+  // Strong language in the note: the whole report waits for a moderator.
+  const key = `failure:${source.outcomeReportId ?? source.followupId}`;
+  const questionId = trimmed ? await failureSourceQuestionId(source) : null;
+  const held = questionId
+    ? await holdIfProfane(
+        {
+          kind: "failure_note", content: { note: trimmed }, key, actor: `asker:${questionId}`, questionId,
+          context: { reason, outcome_report_id: source.outcomeReportId ?? null, followup_id: source.followupId ?? null },
+        },
+        opts,
+      )
+    : null;
+  if (held) return held;
   const { data, error } = await adminClient().rpc("record_failure_report", {
     p_outcome_report_id: source.outcomeReportId ?? null,
     p_followup_id: source.followupId ?? null,
@@ -47,6 +61,7 @@ export async function recordFailure(source: FailureSource, reason: FailureReason
   if (error) throw new Error(`record_failure_report: ${error.message}`);
   const row = ((data ?? []) as { outcome: string; failure_id: string | null; question_id: string | null }[])[0];
   if (row?.outcome === "ok" && row.failure_id) {
+    if (!opts.approved) await replaceHeld(key);
     revalidatePublicContent(row.question_id);
     return { ok: true, id: row.failure_id };
   }

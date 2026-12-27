@@ -49,6 +49,7 @@ export async function run(opts: RunOptions, ctx: RunContext): Promise<number> {
     me: { name: me.name },
     size: opts.size,
     buildOn: true,
+    held: new Set<string>(),
     log: ctx.log,
   };
 

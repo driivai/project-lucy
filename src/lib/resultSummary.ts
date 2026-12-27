@@ -1,3 +1,4 @@
+import { hasProfanity } from "@/lib/profanity";
 import { redact } from "@/lib/redact";
 
 // The one-line summary on a solved question's result card. Pure rules, shared by the API, the
@@ -48,7 +49,7 @@ export function summaryProblem(raw: string): SummaryProblem | null {
 /**
  * The model's draft as a single clean sentence, or null. Takes the first line, drops wrapping
  * quotes and a "Summary:" label, and keeps it only if it passes summaryProblem whole: a draft that
- * is too long or carries a link, code or private data is discarded, not trimmed.
+ * is too long or carries a link, code, private data or strong language is discarded, not trimmed.
  */
 export function cleanSummaryDraft(modelText: string): string | null {
   const first = (modelText ?? "").split(/\r?\n/).map((l) => l.trim()).find(Boolean) ?? "";
@@ -56,5 +57,5 @@ export function cleanSummaryDraft(modelText: string): string | null {
     .replace(/^(?:summary|fix|cause)\s*:\s*/i, "")
     .replace(/^["'\u201c\u2018]+|["'\u201d\u2019]+$/g, "")
     .trim();
-  return text && summaryProblem(text) === null ? text : null;
+  return text && summaryProblem(text) === null && !hasProfanity(text) ? text : null;
 }

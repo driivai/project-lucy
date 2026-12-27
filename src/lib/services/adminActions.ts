@@ -19,6 +19,7 @@ import {
   unhideContent,
   unsuspendUser,
 } from "@/lib/services/moderation";
+import { deleteHeldPost, heldPostMeta, publishHeldPost } from "@/lib/services/heldPublish";
 import { failureQuestionId } from "@/lib/services/failures";
 import { publishMonthlyReport, saveMonthlyReportDraft } from "@/lib/services/monthlyReports";
 import { adminRevokeConnection } from "@/lib/services/oauth";
@@ -203,6 +204,15 @@ export const adminActionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("red_team_dismiss_reports"), target_type: z.enum(RED_TEAM_POST_TYPES), target_id: z.string().uuid(), reason: optionalReason }),
   z.object({ action: z.literal("red_team_remove_version"), issue_id: z.string().uuid(), revision: z.number().int().min(1), reason }),
   z.object({ action: z.literal("red_team_erase_text"), target_type: z.enum(RED_TEAM_ERASABLE), target_id: z.string().regex(/^[0-9a-f-]{1,36}$/), reason }),
+  // Held for review (strong language). `version` is the text the admin read; `edits` maps a text field to its new text.
+  z.object({
+    action: z.literal("held_publish"),
+    held_id: z.string().uuid(),
+    version: z.number().int().min(1),
+    edits: z.record(z.string().max(100), z.string().max(20000)).optional(),
+    reason: optionalReason,
+  }),
+  z.object({ action: z.literal("held_delete"), held_id: z.string().uuid(), version: z.number().int().min(1), reason }),
 ]);
 
 export type AdminAction = z.infer<typeof adminActionSchema>;
@@ -262,6 +272,26 @@ async function dispatch(actorId: string | null, action: AdminAction): Promise<Ac
     case "red_team_erase_text":
       if (!redTeamEnabled()) return notFound("Text");
       return adminWrite(by, { action: "red_team.erase_text", targetType: `red_team_${action.target_type}`, targetId: action.target_id, reason: r }, () => eraseText(by, action.target_type, action.target_id));
+    case "held_publish":
+    case "held_delete": {
+      // Only ids, the kind and which fields were edited go in the audit log, never the text.
+      const meta = await heldPostMeta(action.held_id);
+      const edits = action.action === "held_publish" ? (action.edits ?? {}) : {};
+      const edited = Object.keys(edits).filter((k) => /^[a-z_]+(\.[a-z0-9_]+){0,2}$/.test(k)).slice(0, 60);
+      const name = action.action === "held_delete" ? "held_post.delete" : edited.length ? "held_post.edit_publish" : "held_post.publish";
+      const target = { targetType: "held_post" as const, targetId: action.held_id };
+      return adminWrite(by, { action: name, ...target, reason: r, metadata: { ...meta, ...(edited.length ? { edited_fields: edited } : {}) } }, async () => {
+        if (!meta) return { ok: false, status: 409, message: "This post was replaced or already handled. Reload the page." };
+        if (action.action === "held_delete") {
+          const d = await deleteHeldPost(action.held_id, action.version, by);
+          return d.ok ? { ok: true } : d;
+        }
+        const p = await publishHeldPost(action.held_id, action.version, by, edits);
+        if (!p.ok) return p;
+        await recordAuditResult(by, { action: "held_post.published", ...target, metadata: { kind: meta.kind, question_id: p.questionId, result_id: p.id } });
+        return { ok: true, data: { question_id: p.questionId } };
+      });
+    }
     case "hide":
     case "unhide": {
       const questionId =

@@ -80,6 +80,7 @@ personal data.
 | Data | Where it lives | How long we keep it | How it is deleted |
 | --- | --- | --- | --- |
 | Questions, answers, revisions, follow-ups, outcome and failure notes (redacted) | `questions`, `answers`, `answer_revisions`, `question_followups`, `outcome_reports`, `failure_reports` | While the board is up. Moderators can hide content. | Hidden content stays hidden on every public surface. A moderator's "Redact & restore" overwrites the text. |
+| Posts held for review because of strong language (the redacted text, and what is needed to post it: your email if you gave one for a question, the hashed browser token, an IP hash) | `held_posts` | Until a moderator publishes or deletes it, or you post a clean version. Then the text and those details are erased at once and the empty row goes after 30 days. The IP hash goes after 30 days in any case. | Deleted with the account. Included in your data export while it waits. |
 | Votes and outcome reports | `votes`, `outcome_reports` | While the board is up | Removed with the account (votes) or voided by moderators |
 | Profile (handle, topics, notification choices, `show_agents`, the Problem Twins opt-in `findable_by_twins`, off by default) | `profiles` | Until the account is deleted | Deleted with the account |
 | "Your setup" tags you add to a question (optional; redacted, a tag with personal information is dropped) | `question_env_tags` | While the question exists | Deleted with the question |

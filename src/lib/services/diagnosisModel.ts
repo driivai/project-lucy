@@ -1,6 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import { DIAGNOSIS_LIMITS, isConcreteObservation } from "@/lib/diagnosis";
+import { hasProfanity } from "@/lib/profanity";
 import { hasSecret, redact } from "@/lib/redact";
 import { adminClient } from "@/lib/supabase/admin";
 import { callHuggingFaceDetailed, escapeForPrompt, houseConfigFromEnv, recordHouseCalls, type AttemptUsage, type HouseConfig } from "@/lib/services/houseAgent";
@@ -140,10 +141,10 @@ export type PickResult =
   | { decisive: false }
   | { decisive: true; pickedHypothesisId: string; checkText: string; howToCheck: string; options: { text: string; hypothesis_ids: string[] }[] };
 
-/** Model text is untrusted too: redact personal data, and refuse anything that carries a secret. */
+/** Model text is untrusted too: redact personal data, and refuse anything that carries a secret or strong language. */
 function cleanModelText(s: string, max: number): string | null {
   const r = redact(s.trim());
-  if (hasSecret(r.findings)) return null;
+  if (hasSecret(r.findings) || hasProfanity(r.text)) return null;
   const t = r.text.replace(/\s+\n/g, "\n").trim();
   return t ? t.slice(0, max) : null;
 }

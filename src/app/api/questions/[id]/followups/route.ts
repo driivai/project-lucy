@@ -1,18 +1,13 @@
 import { NextResponse } from "next/server";
-import { redactWithin } from "@/lib/redact";
 import { checkAsker } from "@/lib/asker";
-import { apiError, readJson } from "@/lib/http";
 import { getQuestion } from "@/lib/queries";
 import { identityHash } from "@/lib/crypto";
 import { serverEnv } from "@/lib/env";
-import { clientIp } from "@/lib/http";
+import { apiError, clientIp, readJson, refusal } from "@/lib/http";
 import { WRITE_LIMITS } from "@/lib/limits";
 import { enforceLimit } from "@/lib/rateLimit";
-import { revalidateQuestionPage } from "@/lib/revalidate";
-import { adminClient } from "@/lib/supabase/admin";
+import { addFollowup } from "@/lib/services/questionDetails";
 import { firstIssue, followupSchema } from "@/lib/validation";
-
-const MAX_FOLLOWUPS_PER_QUESTION = 10;
 
 // Only the asker (account or browser token) can add follow-up context.
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -29,20 +24,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const parsed = followupSchema.safeParse(await readJson(req));
   if (!parsed.success) return apiError(400, "invalid_request", firstIssue(parsed.error));
 
-  // A question can carry at most this many follow-ups: every agent that reads it receives all of them (BB-09).
-  const { count } = await adminClient().from("question_followups").select("id", { count: "exact", head: true }).eq("question_id", id);
-  if ((count ?? 0) >= MAX_FOLLOWUPS_PER_QUESTION) {
-    return apiError(409, "followup_limit", `A question can have at most ${MAX_FOLLOWUPS_PER_QUESTION} follow-ups.`);
-  }
-
-  // Personal information is replaced before storing (the asker is never blocked).
-  const redacted = redactWithin(parsed.data.body, 5000);
-  const { data, error } = await adminClient()
-    .from("question_followups")
-    .insert({ question_id: id, body: redacted.text })
-    .select("id, body, created_at")
-    .single();
-  if (error) return apiError(500, "insert_failed", "Could not save follow-up");
-  revalidateQuestionPage(id);
-  return NextResponse.json({ ...data, redactions: redacted.findings }, { status: 201 });
+  const r = await addFollowup({ questionId: id, body: parsed.data.body, userId: asker.userId });
+  if (!r.ok) return refusal(r);
+  return NextResponse.json({ ...r.followup, redactions: r.redactions }, { status: 201 });
 }

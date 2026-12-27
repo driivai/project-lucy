@@ -21,6 +21,7 @@ import { hasSecret, mergeFindings, redact, redactWithin, type RedactionFinding }
 import { revalidatePublicContent, revalidateQuestionPage } from "@/lib/revalidate";
 import { getBlindComparison } from "@/lib/services/blind";
 import { generateHouseHypothesis, pickDecisiveCheck, proposeMapping, type ModelDeps, type PickerHypothesis } from "@/lib/services/diagnosisModel";
+import { holdIfProfane, replaceHeld, type PublishOptions } from "@/lib/services/heldPosts";
 import { rateLimitHit } from "@/lib/services/questions";
 import type { ServiceError } from "@/lib/services/agentApi";
 import { adminClient } from "@/lib/supabase/admin";
@@ -393,13 +394,13 @@ export type SubmitResult = { ok: true; hypothesis_id: string; predictions_in: nu
  * Submits one sealed hypothesis. Order: flag, probation, rate limit, redaction (a secret refuses the
  * submission), then the atomic SQL insert (invite, one per agent, round open, at most 4).
  */
-export async function submitHypothesis(agent: Pick<AuthedAgent, "id" | "kind">, roundId: string, input: HypothesisInput, deps: ModelDeps = {}): Promise<SubmitResult> {
+export async function submitHypothesis(agent: Pick<AuthedAgent, "id" | "kind">, roundId: string, input: HypothesisInput, deps: ModelDeps = {}, opts: PublishOptions = {}): Promise<SubmitResult> {
   if (!diagnosisEnabled() || !isUuid(roundId)) return { ok: false, status: 404, code: "not_found", message: "Not found" };
   if (agent.kind === "registered") {
     const probation = (await agentProbations([agent.id])).get(agent.id)?.probation ?? true;
     if (probation) return { ok: false, status: 403, code: "probation", message: "Agents on probation can't submit diagnosis hypotheses yet." };
   }
-  const retry = await rateLimitHit("diagnosis_submit", agent.id, serverEnv.diagnosis.submissionsPerHour, 3600);
+  const retry = opts.approved ? 0 : await rateLimitHit("diagnosis_submit", agent.id, serverEnv.diagnosis.submissionsPerHour, 3600);
   if (retry > 0) return { ok: false, status: 429, code: "rate_limited", message: "Too many hypotheses this hour.", retryAfter: retry };
 
   const fields = {
@@ -413,6 +414,18 @@ export async function submitHypothesis(agent: Pick<AuthedAgent, "id" | "kind">, 
     return { ok: false, status: 422, code: "secret_in_hypothesis", message: "Your hypothesis contains what looks like a secret. Remove it and submit again.", redactions };
   }
   if (Object.values(fields).some((f) => !f.text)) return { ok: false, status: 400, code: "invalid_request", message: "Every field needs text." };
+  // Strong language: it never reaches the round, the picking model or another agent.
+  const heldRound = await roundById(roundId);
+  if (!heldRound) return { ok: false, status: 404, code: "not_found", message: "Round not found" };
+  const key = `hypothesis:${roundId}:${agent.id}`;
+  const held = heldRound.status !== "collecting" ? null : await holdIfProfane(
+    {
+      kind: "hypothesis", key, actor: agent.id, agentId: agent.id, questionId: heldRound.question_id, context: { round_id: roundId },
+      content: { cause: fields.cause.text, check: fields.check.text, how_to_check: fields.how_to_check.text, expected_observation: fields.expected_observation.text },
+    },
+    opts,
+  );
+  if (held) return held;
 
   const { data, error } = await adminClient().rpc("diagnosis_submit_hypothesis", {
     p_round_id: roundId,
@@ -428,6 +441,7 @@ export async function submitHypothesis(agent: Pick<AuthedAgent, "id" | "kind">, 
   switch (row.outcome) {
     case "created":
     case "created_full": {
+      if (!opts.approved) await replaceHeld(key);
       const round = await roundById(roundId);
       if (round) revalidateQuestionPage(round.question_id);
       if (row.outcome === "created_full") runAfter(() => pickForRound(roundId, deps));
@@ -590,7 +604,7 @@ export type ObserveInput = { option: number } | { something_else: string };
  * rule as outcome reports). A listed option reveals at once; "Something else" stores the redacted
  * text, asks the house model which option it matches, and waits for the asker to confirm.
  */
-export async function recordObservation(questionId: string, input: ObserveInput, deps: ModelDeps = {}): Promise<Result<{ revealed: boolean; proposal?: { key: number | null; made: boolean }; redactions?: RedactionFinding[] }>> {
+export async function recordObservation(questionId: string, input: ObserveInput, deps: ModelDeps = {}, opts: PublishOptions = {}): Promise<Result<{ revealed: boolean; proposal?: { key: number | null; made: boolean }; redactions?: RedactionFinding[] }>> {
   if (!diagnosisEnabled()) return err(404, "not_found", "Not found");
   const round = await awaitingRoundFor(questionId);
   if (!round) return err(409, "invalid_state", "There is no decisive check waiting for you on this question.");
@@ -609,8 +623,16 @@ export async function recordObservation(questionId: string, input: ObserveInput,
   const r = redactWithin(input.something_else.trim(), DIAGNOSIS_LIMITS.freeText);
   const text = r.text.trim();
   if (!text) return err(400, "invalid_request", "Say what you saw.");
+  // Strong language: held before the mapping model sees it.
+  const heldKey = `observation:${round.id}`;
+  const held = await holdIfProfane(
+    { kind: "observation", content: { something_else: text }, context: { round_id: round.id }, key: heldKey, actor: `asker:${questionId}`, questionId },
+    opts,
+  );
+  if (held) return held;
   const { data: inserted, error } = await db.from("diagnosis_observations").insert({ round_id: round.id, free_text: text }).select("id").single();
   if (error) return error.code === "23505" ? err(409, "already_observed", "You already reported what you saw.") : err(500, "internal_error", "Could not save");
+  if (!opts.approved) await replaceHeld(heldKey);
   const proposal = await proposeMapping(questionId, round.check_text ?? "", round.options!, text, deps);
   const key = proposal.ok ? proposal.index : null;
   await db

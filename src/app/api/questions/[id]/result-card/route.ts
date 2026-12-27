@@ -3,7 +3,7 @@ import { z } from "zod";
 import { checkAsker } from "@/lib/asker";
 import { identityHash } from "@/lib/crypto";
 import { serverEnv } from "@/lib/env";
-import { apiError, clientIp, readJson } from "@/lib/http";
+import { apiError, clientIp, readJson, refusal } from "@/lib/http";
 import { WRITE_LIMITS } from "@/lib/limits";
 import { getQuestion } from "@/lib/queries";
 import { enforceLimit } from "@/lib/rateLimit";
@@ -34,6 +34,6 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const parsed = schema.safeParse(await readJson(req));
   if (!parsed.success) return apiError(400, "invalid_request", firstIssue(parsed.error));
   const r = await applySummaryAction(id, parsed.data);
-  if (!r.ok) return apiError(r.status, r.code, r.message);
+  if (!r.ok) return refusal(r);
   return NextResponse.json({ summary: r.summary, draft: r.draft });
 }

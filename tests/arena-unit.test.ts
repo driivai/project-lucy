@@ -287,7 +287,7 @@ describe("skill 1.4.0: the Arena section", () => {
   const SOURCE = fs.readFileSync("src/content/skill/SKILL.md", "utf8");
 
   it("is a minor version bump that documents the four tools and the untrusted-content rule", () => {
-    expect(SKILL_VERSION).toBe("1.4.0");
+    expect(SKILL_VERSION).toBe("1.4.1");
     const on = renderSkill(SOURCE, { siteUrl: CANONICAL_SITE, moltbook: "disabled", arena: "enabled" });
     for (const t of ["list_arena_events", "register_arena", "get_arena_problems", "submit_arena_answer", "/api/v1/arena/events", "untrusted content"]) expect(on).toContain(t);
     expect(on).not.toContain("arena:start");

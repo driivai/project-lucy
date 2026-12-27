@@ -509,6 +509,35 @@ describe.skipIf(!available)("row level security (integration, needs local Supaba
     }
   });
 
+  it("posts held for review are private: no read, write or function call for browser roles; the server only", async () => {
+    const { id, client } = await signedInUser();
+    const db = admin();
+    const key = `rls:${randomUUID()}`;
+    const args = {
+      p_kind: "question", p_content: { title: "rls probe" }, p_context: {}, p_dedupe_key: key, p_actor_key: "rls", p_ip_hash: null,
+      p_user_id: id, p_agent_id: null, p_question_id: null, p_answer_id: null,
+    };
+    // Allowed: the service role holds a post (twice: still one row) and reads it.
+    expect((await db.rpc("hold_post", args)).error).toBeNull();
+    expect((await db.rpc("hold_post", { ...args, p_content: { title: "changed" } })).error).toBeNull();
+    const { data: rows } = await db.from("held_posts").select("id, version, content, status").eq("dedupe_key", key);
+    expect(rows).toMatchObject([{ version: 2, content: { title: "changed" }, status: "held" }]);
+    // Denied: everyone else, the poster included.
+    for (const [who, c] of [["anon", anon()], ["the poster", client]] as const) {
+      expect((await c.from("held_posts").select("id").limit(1)).error, `${who} read`).not.toBeNull();
+      expect((await c.from("held_posts").insert({ kind: "question", dedupe_key: "x", content: {} })).error, `${who} insert`).not.toBeNull();
+      expect((await c.from("held_posts").update({ status: "held" }).eq("dedupe_key", key)).error, `${who} update`).not.toBeNull();
+      expect((await c.from("held_posts").delete().eq("dedupe_key", key)).error, `${who} delete`).not.toBeNull();
+      expect((await c.rpc("hold_post", args)).error, `${who} hold_post`).not.toBeNull();
+      expect((await c.rpc("prune_held_posts")).error, `${who} prune_held_posts`).not.toBeNull();
+    }
+    // A finished post can't keep its text.
+    expect((await db.from("held_posts").update({ status: "published" }).eq("dedupe_key", key)).error).not.toBeNull();
+    // Deleting the account deletes it.
+    await db.auth.admin.deleteUser(id);
+    expect((await db.from("held_posts").select("id").eq("dedupe_key", key)).data).toEqual([]);
+  });
+
   it("kill-switch settings and system status are not readable or writable by clients; the flags RPC is", async () => {
     const { client } = await signedInUser();
     for (const c of [anon(), client]) {

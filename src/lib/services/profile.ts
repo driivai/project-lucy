@@ -1,5 +1,6 @@
 import "server-only";
 import { HANDLE_COOLDOWN_DAYS, HANDLE_PROBLEM_MESSAGES, HANDLE_RE, HANDLE_RULES, handleProblem } from "@/lib/handles";
+import { hasProfaneName } from "@/lib/profanity";
 import { RESERVED_NAMES } from "@/lib/reserved";
 import { revalidateHandleSurfaces } from "@/lib/revalidate";
 import { adminClient } from "@/lib/supabase/admin";
@@ -14,7 +15,7 @@ export type HandleResult =
   | { ok: true; username: string }
   | { ok: false; status: number; code: string; message: string; retryAfter?: number };
 
-const CODES = { invalid: "invalid_handle", personal_info: "handle_personal_info", reserved: "reserved_handle" } as const;
+const CODES = { invalid: "invalid_handle", personal_info: "handle_personal_info", reserved: "reserved_handle", profanity: "handle_not_allowed" } as const;
 
 export async function changeHandle(userId: string, raw: string): Promise<HandleResult> {
   const handle = raw.trim().toLowerCase();
@@ -24,6 +25,8 @@ export async function changeHandle(userId: string, raw: string): Promise<HandleR
     if (!HANDLE_RE.test(handle) && /^user-[0-9a-f]{8}/.test(handle)) {
       return { ok: false, status: 400, code: "reserved_handle", message: "Pick a handle of your own." };
     }
+    // A username taken over from a sign-in provider was never checked here.
+    if (hasProfaneName(handle)) return { ok: false, status: 400, code: CODES.profanity, message: HANDLE_PROBLEM_MESSAGES.profanity };
     return { ok: true, username: current.username };
   }
   const problem = handleProblem(handle);

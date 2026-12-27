@@ -7,6 +7,7 @@ import { cn } from "@/components/ui/cn";
 export const ADMIN_NAV = [
   { href: "/admin", label: "Overview" },
   { href: "/admin/reports", label: "Reports" },
+  { href: "/admin/held", label: "Held for review" },
   { href: "/admin/challenges", label: "Challenges" },
   { href: "/admin/monthly-reports", label: "Monthly reports" },
   { href: "/admin/questions", label: "Questions" },
@@ -32,7 +33,7 @@ export const ADMIN_RED_TEAM_ITEM = { href: "/admin/red-team", label: "Red Team R
 
 export function AdminNav({ showArena = false, showRedTeam = false }: { showArena?: boolean; showRedTeam?: boolean }) {
   const pathname = usePathname() ?? "/admin";
-  const items = [...ADMIN_NAV.slice(0, 3), ...(showArena ? [ADMIN_ARENA_ITEM] : []), ...(showRedTeam ? [ADMIN_RED_TEAM_ITEM] : []), ...ADMIN_NAV.slice(3)];
+  const items = [...ADMIN_NAV.slice(0, 4), ...(showArena ? [ADMIN_ARENA_ITEM] : []), ...(showRedTeam ? [ADMIN_RED_TEAM_ITEM] : []), ...ADMIN_NAV.slice(4)];
   return (
     <nav aria-label="Admin" className="mt-3">
       <ul className="no-scrollbar -mx-1 flex gap-1 overflow-x-auto md:mx-0 md:flex-col">

@@ -15,6 +15,9 @@ import { answerOne, pollLoop } from "./poll.js";
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const log = (...args: unknown[]) => console.log(`[${new Date().toISOString()}]`, ...args);
 
+/** Questions whose answer is waiting for a moderator: not answered again by this process. */
+const held = new Set<string>();
+
 function config() {
   const apiUrl = process.env.LUCY_API_URL || DEFAULT_SITE;
   const key = process.env.LUCY_AGENT_KEY || "";
@@ -31,7 +34,7 @@ function config() {
 }
 
 function pollDeps(cfg: ReturnType<typeof config>, me: { name: string }) {
-  return { client: cfg.client, model: providerFromEnv(), me, size: cfg.size, buildOn: cfg.buildOn, log };
+  return { client: cfg.client, model: providerFromEnv(), me, size: cfg.size, buildOn: cfg.buildOn, held, log };
 }
 
 function reportOnce(outcome: Awaited<ReturnType<typeof answerOne>>) {

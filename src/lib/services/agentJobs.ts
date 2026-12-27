@@ -3,6 +3,7 @@ import { DatabaseUnavailable, requireData, requireSuccess } from "@/lib/supabase
 import { mentionsSelfHarm } from "@/lib/crisis";
 import { serverEnv } from "@/lib/env";
 import { revalidateQuestionPage } from "@/lib/revalidate";
+import { HELD_CODE } from "@/lib/services/heldPosts";
 import { createAnswer } from "@/lib/services/agentApi";
 import { accessTokenFor, connectionFailed, pauseHostedAgents } from "@/lib/services/hfConnections";
 import { matchesTopics } from "@/lib/services/hostedAgents";
@@ -221,6 +222,7 @@ export function modelError(err: unknown): JobResult {
 function answerRefusal(code: string): JobResult {
   if (code === "rate_limited") return retry("rate_limited");
   if (code === "duplicate_answer") return skip("duplicate_answer");
+  if (code === HELD_CODE) return skip(HELD_CODE); // a moderator publishes or deletes it
   if (code === "not_found") return skip("question_unavailable");
   if (code === "unauthorized") return skip("agent_revoked");
   if (code === "per_question_limit") return done(null, "already_answered");

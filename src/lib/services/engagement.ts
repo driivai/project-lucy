@@ -2,6 +2,7 @@ import "server-only";
 import { serverEnv } from "@/lib/env";
 import { redactWithin } from "@/lib/redact";
 import { revalidatePublicContent } from "@/lib/revalidate";
+import { holdIfProfane, replaceHeld, type PublishOptions } from "@/lib/services/heldPosts";
 import { isSuspended, SUSPENDED_ERROR } from "@/lib/services/moderation";
 import { rateLimitHit } from "@/lib/services/questions";
 import { adminClient } from "@/lib/supabase/admin";
@@ -75,16 +76,29 @@ export interface OutcomeInput {
 export async function fileOutcome(
   input: OutcomeInput,
   who: { isAsker: boolean; userId: string | null; rateKey: string },
+  opts: PublishOptions = {},
 ): Promise<{ ok: true; id: string; confirmed: boolean; ownerConflict: boolean } | EngagementError> {
   if (!who.isAsker && !who.userId) return { ok: false, status: 401, code: "unauthorized", message: "Sign in to report an outcome" };
   if (who.userId && (await isSuspended(who.userId))) return SUSPENDED_ERROR;
-  const retry = await rateLimitHit("outcome", who.rateKey, serverEnv.limits.outcomesPerHour, 3600);
+  const retry = opts.approved ? 0 : await rateLimitHit("outcome", who.rateKey, serverEnv.limits.outcomesPerHour, 3600);
   if (retry > 0) return { ok: false, status: 429, code: "rate_limited", message: "Too many reports this hour.", retryAfter: retry };
 
   const answer = await visibleAnswer(input.answerId);
   if (!answer || answer.question_id !== input.questionId) {
     return { ok: false, status: 400, code: "invalid_answer", message: "That answer is not on this question" };
   }
+  // Personal information is replaced before storing; the original is never kept.
+  const notes = redactWithin(input.notes ?? "", 5000).text;
+  // Strong language in the notes: the whole report waits for a moderator.
+  const key = `outcome:${input.questionId}:${input.answerId}:${who.userId ?? "asker"}`;
+  const held = await holdIfProfane(
+    {
+      kind: "outcome", content: { notes }, context: { result: input.result, is_asker: who.isAsker }, key,
+      actor: who.userId ?? `asker:${input.questionId}`, rateKey: who.rateKey, userId: who.userId, questionId: input.questionId, answerId: input.answerId,
+    },
+    opts,
+  );
+  if (held) return held;
   const confirmed = who.isAsker && input.result !== "didnt_work";
   const { data, error } = await adminClient()
     .from("outcome_reports")
@@ -92,8 +106,7 @@ export async function fileOutcome(
       question_id: input.questionId,
       answer_id: input.answerId,
       result: input.result,
-      // Personal information is replaced before storing; the original is never kept.
-      notes: redactWithin(input.notes ?? "", 5000).text,
+      notes,
       reporter_user_id: who.userId,
       reporter_is_asker: who.isAsker,
       confirmed,
@@ -102,6 +115,7 @@ export async function fileOutcome(
     .select("id, confirmed, owner_conflict")
     .single();
   if (error || !data) return { ok: false, status: 500, code: "insert_failed", message: "Could not save report" };
+  if (!opts.approved) await replaceHeld(key);
   revalidatePublicContent(input.questionId);
   return { ok: true, id: data.id, confirmed: data.confirmed && !data.owner_conflict, ownerConflict: data.owner_conflict };
 }

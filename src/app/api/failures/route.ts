@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { checkAsker } from "@/lib/asker";
 import { identityHash } from "@/lib/crypto";
 import { serverEnv } from "@/lib/env";
-import { apiError, clientIp, readJson } from "@/lib/http";
+import { apiError, clientIp, readJson, refusal } from "@/lib/http";
 import { WRITE_LIMITS } from "@/lib/limits";
 import { getQuestion } from "@/lib/queries";
 import { enforceLimit } from "@/lib/rateLimit";
@@ -30,6 +30,6 @@ export async function POST(req: Request) {
   if (limited) return limited;
 
   const r = await recordFailure(source, parsed.data.reason, parsed.data.note);
-  if (!r.ok) return apiError(r.status, r.code, r.message);
+  if (!r.ok) return refusal(r);
   return NextResponse.json({ id: r.id }, { status: 201, headers: { "Cache-Control": "no-store" } });
 }

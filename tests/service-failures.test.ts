@@ -99,9 +99,9 @@ describe("required database decisions", () => {
     }, { userId: null, ipHash: "ip", askerTokenHash: "device" }, { questionsPerHour: 2 });
     expect(result.ok).toBe(true);
     if (!result.ok) throw new Error(result.code);
-    expect(gateway).toHaveBeenCalledOnce();
-    const [url, init] = gateway.mock.calls[0]!;
-    expect(table(url)).toBe("create_question_atomic");
+    // Then only a look for a held version of the same post; that failing doesn't fail the ask.
+    expect(gateway.mock.calls.map(([url]) => table(url))).toEqual(["create_question_atomic", "held_posts"]);
+    const [, init] = gateway.mock.calls[0]!;
     const payload = String(init?.body);
     expect(payload).not.toContain(result.manageToken);
     expect(payload).not.toContain("jane.doe.privacy@gmail.com");
@@ -172,8 +172,11 @@ describe("required database decisions", () => {
       gateway.mockResolvedValueOnce(ok(broken));
       await expect(exportAccountData(user)).rejects.toBeInstanceOf(DatabaseUnavailable);
     }
+    // The posts held for review can't be read: no partial export.
     gateway.mockResolvedValueOnce(ok(data));
-    expect(await exportAccountData(user)).toMatchObject({ ok: true, data: { account: { email: user.email }, version: 1 } });
+    await expect(exportAccountData(user)).rejects.toBeInstanceOf(DatabaseUnavailable);
+    gateway.mockResolvedValueOnce(ok(data)).mockResolvedValueOnce(ok([]));
+    expect(await exportAccountData(user)).toMatchObject({ ok: true, data: { held_posts: [], account: { email: user.email }, version: 1 } });
   });
 
   it("never sends on a failed preference read", async () => {
@@ -239,6 +242,7 @@ describe("scheduled sweep health", () => {
         case "site_settings": return failure === "settings" ? unavailable() : ok(SETTING_KEYS.map((key) => ({ key, value: true })));
         case "prune_expired_data": return failure === "retention" ? unavailable() : ok({ rate_events: 4 });
         case "prune_released_handles": return ok(0);
+        case "prune_held_posts": return ok(0);
         case "reveal_due_blind_comparisons": return ok([]);
         case "system_status":
           if (init?.method === "GET") {

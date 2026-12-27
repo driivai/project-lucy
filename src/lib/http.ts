@@ -20,6 +20,11 @@ export function tooManyRequests(retryAfterSeconds: number, message: string, code
   return apiError(429, code, message, { "Retry-After": String(retry) });
 }
 
+/** A service's refusal as a response: a 429 carries Retry-After. */
+export function refusal(r: { status: number; code: string; message: string; retryAfter?: number }) {
+  return r.status === 429 ? tooManyRequests(r.retryAfter ?? 3600, r.message, r.code) : apiError(r.status, r.code, r.message);
+}
+
 /**
  * Reads a request body into memory, at most `maxBytes` (also enforced for chunked bodies without
  * Content-Length). Returns "too_large" past the cap and null when there is no body. Nothing is

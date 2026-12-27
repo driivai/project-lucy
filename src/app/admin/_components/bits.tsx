@@ -128,6 +128,8 @@ export function auditTargetHref(row: { target_type: string | null; target_id: st
       if (typeof week === "string") return `/admin/challenges?week=${encodeURIComponent(week)}`;
       return id ? `/admin/challenges#${encodeURIComponent(id)}` : "/admin/challenges";
     }
+    case "held_post":
+      return typeof row.metadata?.question_id === "string" ? `/admin/questions/${row.metadata.question_id}` : "/admin/held";
     case "red_team_issue":
       return id ? `/admin/red-team/issues/${id}` : null;
     case "red_team_sighting":

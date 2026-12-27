@@ -10,6 +10,8 @@ import { confirmedAnswerOf } from "@/lib/questionSeo";
 import { cleanSummaryDraft, normalizeSummary, RESULT_SUMMARY_MAX, SUMMARY_PROBLEM_MESSAGES, summaryProblem, type SummaryProblem } from "@/lib/resultSummary";
 import { agentProbations } from "@/lib/agentProbation";
 import { revalidateQuestionPage } from "@/lib/revalidate";
+import { holdIfProfane, replaceHeld, type PublishOptions } from "@/lib/services/heldPosts";
+import { hasProfanity } from "@/lib/profanity";
 import { openBlindQuestionIds } from "@/lib/services/blind";
 import { callHuggingFaceDetailed, cleanModelOutput, escapeForPrompt, houseConfigFromEnv, recordHouseCalls, type AttemptUsage, type HouseConfig } from "@/lib/services/houseAgent";
 import { adminClient } from "@/lib/supabase/admin";
@@ -165,10 +167,10 @@ export type SummaryAction = { action: "approve" } | { action: "save"; summary: s
 
 export type SummaryActionResult =
   | { ok: true; summary: string | null; draft: string | null }
-  | { ok: false; status: number; code: string; message: string; problem?: SummaryProblem };
+  | { ok: false; status: number; code: string; message: string; problem?: SummaryProblem; retryAfter?: number };
 
 /** Only for the asker (the route checks). Every write is for the card's current confirmed answer. */
-export async function applySummaryAction(questionId: string, input: SummaryAction): Promise<SummaryActionResult> {
+export async function applySummaryAction(questionId: string, input: SummaryAction, opts: PublishOptions = {}): Promise<SummaryActionResult> {
   const card = await loadResultCard(questionId, { fresh: true });
   if (!card) return { ok: false, status: 404, code: "not_found", message: "This question has no result card." };
   const row = await summaryRow(questionId);
@@ -186,16 +188,23 @@ export async function applySummaryAction(questionId: string, input: SummaryActio
   } else if (input.action === "approve") {
     if (!card.draft) return { ok: false, status: 409, code: "no_draft", message: "There is no suggested line to approve." };
     // The stored draft passed the checks when it was saved; check again in case the rules changed.
-    if (summaryProblem(card.draft) !== null) return { ok: false, status: 409, code: "no_draft", message: "There is no suggested line to approve." };
+    if (summaryProblem(card.draft) !== null || hasProfanity(card.draft)) return { ok: false, status: 409, code: "no_draft", message: "There is no suggested line to approve." };
     fields = { approved: card.draft, approved_source: "model", approved_at: now };
   } else {
     const text = normalizeSummary(input.summary);
     const problem = summaryProblem(text);
     if (problem) return { ok: false, status: 400, code: "invalid_summary", message: SUMMARY_PROBLEM_MESSAGES[problem], problem };
+    // Strong language: the current line stays, the new one waits for a moderator.
+    const held = await holdIfProfane(
+      { kind: "summary", content: { summary: text }, key: `summary:${questionId}`, actor: `asker:${questionId}`, questionId, answerId: card.answerId },
+      opts,
+    );
+    if (held) return held;
     fields = { approved: text, approved_source: "asker", approved_at: now };
   }
   const { error } = await adminClient().from("result_card_summaries").upsert({ ...base, ...stale, ...fields }, { onConflict: "question_id" });
   if (error) return { ok: false, status: 500, code: "server_error", message: "Couldn't save. Try again." };
+  if (!opts.approved && input.action !== "seen") await replaceHeld(`summary:${questionId}`);
   revalidateQuestionPage(questionId);
   const after = await loadResultCard(questionId, { fresh: true });
   return { ok: true, summary: after?.model.summary ?? null, draft: after?.draft ?? null };

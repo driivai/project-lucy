@@ -4,19 +4,20 @@ import { FIX_NOTE_MAX, FIX_NOTE_REMINDER_AFTER_HOURS, fixNoteReminderEmail } fro
 import { redactWithin, type RedactionFinding } from "@/lib/redact";
 import { revalidatePublicContent } from "@/lib/revalidate";
 import { mutedQuestionIds } from "@/lib/services/account";
+import { holdIfProfane, replaceHeld, type PublishOptions } from "@/lib/services/heldPosts";
 import { sendEmail } from "@/lib/services/email";
 import { adminClient } from "@/lib/supabase/admin";
 
 export type SaveFixNoteResult =
   | { ok: true; note: string | null; redactions: RedactionFinding[] }
-  | { ok: false; status: number; code: string; message: string };
+  | { ok: false; status: number; code: string; message: string; retryAfter?: number };
 
 /**
  * Stores (or clears, with an empty note) the asker's "what fixed it" note on a confirmed "worked"
  * outcome of their question. The caller has already checked that the visitor is the asker. Personal
  * information and secrets are replaced with tags before anything is stored; the original is never kept.
  */
-export async function saveFixNote(input: { questionId: string; reportId: string; note: string }): Promise<SaveFixNoteResult> {
+export async function saveFixNote(input: { questionId: string; reportId: string; note: string }, opts: PublishOptions = {}): Promise<SaveFixNoteResult> {
   const db = adminClient();
   const { data: report } = await db
     .from("outcome_reports")
@@ -33,11 +34,21 @@ export async function saveFixNote(input: { questionId: string; reportId: string;
   const trimmed = input.note.trim();
   const r = trimmed ? redactWithin(trimmed, FIX_NOTE_MAX) : { text: "", findings: [] as RedactionFinding[] };
   const note = r.text.trim() ? r.text.trim() : null;
+  // Strong language: the current note stays, the new one waits for a moderator.
+  const key = `fix_note:${report.id}`;
+  const held = note
+    ? await holdIfProfane(
+        { kind: "fix_note", content: { note }, context: { report_id: report.id }, key, actor: `asker:${input.questionId}`, questionId: input.questionId, answerId: report.answer_id },
+        opts,
+      )
+    : null;
+  if (held) return held;
   const { error } = await db
     .from("outcome_reports")
     .update({ fix_note: note, fix_note_updated_at: note ? new Date().toISOString() : null })
     .eq("id", report.id);
   if (error) return { ok: false, status: 500, code: "update_failed", message: "Could not save your note" };
+  if (!opts.approved) await replaceHeld(key);
   revalidatePublicContent(input.questionId); // the note changes the page, its description and JSON-LD
   return { ok: true, note, redactions: r.findings.filter((f) => f.count > 0) };
 }

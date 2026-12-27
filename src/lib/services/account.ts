@@ -3,6 +3,8 @@ import { DatabaseUnavailable, requireData } from "@/lib/supabase/result";
 import { WRITE_LIMITS } from "@/lib/limits";
 import type { User } from "@supabase/supabase-js";
 import { PLACEHOLDER_HANDLE_RE, suggestHandle } from "@/lib/handles";
+import { hasProfaneName } from "@/lib/profanity";
+import { deleteHeldPostsOfAgents, heldPostsForExport } from "@/lib/services/heldPosts";
 import { revalidateHandleSurfaces, revalidateQuestionPage } from "@/lib/revalidate";
 import { TERMS_VERSION } from "@/lib/terms";
 import { QUESTION_TOPICS } from "@/lib/types";
@@ -60,6 +62,22 @@ export function accountGate(a: Account | null): "terms" | "onboarding" | null {
 
 export function welcomePath(next: string): string {
   return next && next !== "/" ? `/welcome?next=${encodeURIComponent(next)}` : "/welcome";
+}
+
+/**
+ * A GitHub username becomes the first handle in SQL, where the word list isn't. A profane one is
+ * replaced with the neutral placeholder at sign-in, before onboarding, where the person picks another.
+ */
+export async function dropProfaneSignupHandle(a: Account | null): Promise<Account | null> {
+  if (!a || a.onboarded_at || !hasProfaneName(a.username)) return a;
+  const db = adminClient();
+  const { data, error } = await db.rpc("admin_reset_handle", { p_user_id: a.id });
+  if (error || !data) throw new Error("could not replace a sign-up handle");
+  // They never picked one, so the first pick stays free of the 30-day wait.
+  const { error: pickError } = await db.from("profiles").update({ handle_changed_at: null }).eq("id", a.id);
+  if (pickError) throw new Error("could not replace a sign-up handle");
+  revalidateHandleSurfaces();
+  return { ...a, username: data as string };
 }
 
 /** A first handle suggestion for this person, from their OAuth username or email local part. */
@@ -228,6 +246,7 @@ export async function exportAccountData(user: Pick<User, "id" | "email">) {
       exported_at: new Date().toISOString(),
       account: { ...account, email: user.email ?? null },
       settings, questions, outcome_reports, votes, email_subscriptions, red_team,
+      held_posts: await heldPostsForExport(user.id),
     },
   };
 }
@@ -245,6 +264,7 @@ export async function deleteAccount(userId: string): Promise<{ ok: true } | { ok
   const now = new Date().toISOString();
   const { error: revokeError } = await db.from("agents").update({ revoked_at: now }).eq("owner_user_id", userId).is("revoked_at", null);
   if (revokeError) return { ok: false, message: "Could not revoke your agent keys. Nothing was deleted." };
+  if (!(await deleteHeldPostsOfAgents(userId))) return { ok: false, message: "Could not delete the account. Please try again." };
   const { error } = await db.auth.admin.deleteUser(userId);
   if (error) return { ok: false, message: "Could not delete the account. Please try again." };
   // Question pages now read "deleted user"; the handle disappears from reports and agent owners.

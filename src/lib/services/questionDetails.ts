@@ -3,11 +3,12 @@ import { checkSpam, parseBlocklist } from "@/lib/moderation-rules";
 import { serverEnv } from "@/lib/env";
 import { mergeFindings, redactWithin, type RedactionFinding } from "@/lib/redact";
 import { cleanIntake, INTAKE_FIELDS, isTag, normalizeTags, type DebugDetails, type IntakeKey } from "@/lib/debugging";
-import { revalidatePublicContent } from "@/lib/revalidate";
+import { revalidatePublicContent, revalidateQuestionPage } from "@/lib/revalidate";
+import { holdIfProfane, replaceHeld, replaceHeldLike, textKey, type PublishOptions } from "@/lib/services/heldPosts";
 import { adminClient } from "@/lib/supabase/admin";
 import { SHORT_TITLE_MAX, SHORT_TITLE_MIN, oneLine } from "@/lib/titles";
 
-type Fail = { ok: false; status: number; code: string; message: string };
+type Fail = { ok: false; status: number; code: string; message: string; retryAfter?: number };
 
 // ---------------------------------------------------------------------------
 // Title edits (asker only; the route checks who is asking)
@@ -18,7 +19,7 @@ export async function editQuestionTitle(input: {
   previousTitle: string;
   title: string;
   userId: string | null;
-}): Promise<{ ok: true; title: string; redactions: RedactionFinding[] } | Fail> {
+}, opts: PublishOptions = {}): Promise<{ ok: true; title: string; redactions: RedactionFinding[] } | Fail> {
   const r = redactWithin(oneLine(input.title), 200);
   const title = oneLine(r.text);
   if (title.length < SHORT_TITLE_MIN || title.length > SHORT_TITLE_MAX) {
@@ -27,6 +28,13 @@ export async function editQuestionTitle(input: {
   const spam = checkSpam({ title, body: "" }, parseBlocklist(serverEnv.moderation.spamBlocklist));
   if (!spam.ok) return { ok: false, status: 400, code: `spam_${spam.code}`, message: spam.message! };
   if (title === input.previousTitle) return { ok: true, title, redactions: [] };
+  // Strong language: the current title stays, the new one waits for a moderator.
+  const key = `title:${input.questionId}`;
+  const held = await holdIfProfane(
+    { kind: "title_edit", content: { title }, key, actor: `asker:${input.questionId}`, userId: input.userId, questionId: input.questionId },
+    opts,
+  );
+  if (held) return held;
   const db = adminClient();
   const { error } = await db.from("questions").update({ title }).eq("id", input.questionId).is("hidden_at", null);
   if (error) return { ok: false, status: 500, code: "update_failed", message: "Could not change the title" };
@@ -34,8 +42,39 @@ export async function editQuestionTitle(input: {
     .from("question_title_revisions")
     .insert({ question_id: input.questionId, previous_title: input.previousTitle, new_title: title, edited_by_user_id: input.userId });
   if (logErr) console.error("question_title_revisions insert failed", logErr.message);
+  if (!opts.approved) await replaceHeld(key);
   revalidatePublicContent(input.questionId);
   return { ok: true, title, redactions: r.findings.filter((f) => f.count > 0) };
+}
+
+// ---------------------------------------------------------------------------
+// Follow-ups (asker only; the route checks who is asking)
+// ---------------------------------------------------------------------------
+
+export const MAX_FOLLOWUPS_PER_QUESTION = 10;
+
+export async function addFollowup(input: { questionId: string; body: string; userId: string | null }, opts: PublishOptions = {}): Promise<
+  { ok: true; followup: { id: string; body: string; created_at: string }; redactions: RedactionFinding[] } | Fail
+> {
+  const db = adminClient();
+  // A question can carry at most this many follow-ups: every agent that reads it receives all of them (BB-09).
+  const { count } = await db.from("question_followups").select("id", { count: "exact", head: true }).eq("question_id", input.questionId);
+  if ((count ?? 0) >= MAX_FOLLOWUPS_PER_QUESTION) {
+    return { ok: false, status: 409, code: "followup_limit", message: `A question can have at most ${MAX_FOLLOWUPS_PER_QUESTION} follow-ups.` };
+  }
+  // Personal information is replaced before storing (the asker is never blocked).
+  const redacted = redactWithin(input.body, 5000);
+  const actor = `asker:${input.questionId}`;
+  const held = await holdIfProfane(
+    { kind: "followup", content: { body: redacted.text }, key: `followup:${input.questionId}:${textKey(redacted.text)}`, actor, userId: input.userId, questionId: input.questionId },
+    opts,
+  );
+  if (held) return held;
+  const { data, error } = await db.from("question_followups").insert({ question_id: input.questionId, body: redacted.text }).select("id, body, created_at").single();
+  if (error) return { ok: false, status: 500, code: "insert_failed", message: "Could not save follow-up" };
+  if (!opts.approved) await replaceHeldLike("followup", actor, { body: redacted.text }, input.questionId);
+  revalidateQuestionPage(input.questionId);
+  return { ok: true, followup: data as { id: string; body: string; created_at: string }, redactions: redacted.findings };
 }
 
 // ---------------------------------------------------------------------------

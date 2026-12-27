@@ -169,3 +169,20 @@ test("board text can't close the untrusted <question> block in the starter promp
   assert.equal((prompt.match(/<\/question>/g) ?? []).length, 1);
   assert.equal((prompt.match(/<question/g) ?? []).length, 1);
 });
+
+test("held_for_review: moves on to the next question and doesn't write that answer again", async () => {
+  let modelCalls = 0;
+  const logs: string[] = [];
+  const { client, calls } = fakeClient({
+    postAnswer: async (id) => {
+      calls.post.push(id);
+      throw new ApiError(422, "held_for_review", "Your post is being reviewed. Remove the strong language to post it now.");
+    },
+  });
+  const d = { ...deps(client, logs), held: new Set<string>(), model: { complete: async () => (modelCalls++, "An answer.") } as never };
+  assert.deepEqual(await answerOne(d), { status: "idle" });
+  assert.deepEqual(await answerOne(d), { status: "idle" });
+  assert.deepEqual(calls.post, ["a", "b"]);
+  assert.equal(modelCalls, 2);
+  assert.ok(logs.some((l) => l.includes("being reviewed")));
+});

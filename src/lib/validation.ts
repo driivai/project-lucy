@@ -2,12 +2,16 @@ import { z } from "zod";
 import { CLIENT_TYPES, DECLARED_MODEL_RE, normalizeUserCode } from "@/lib/connect";
 import { FAILURE_NOTE_MAX, FAILURE_REASONS, FOLLOWUP_RESULTS } from "@/lib/durability";
 import { SENSITIVE_TOPICS } from "@/lib/moderation-rules";
+import { hasProfaneName, hasProfanity, STRONG_LANGUAGE_MESSAGE } from "@/lib/profanity";
 import { isReservedName } from "@/lib/reserved";
 import { OUTCOME_RESULTS, QUESTION_SIZES, QUESTION_TOPICS } from "@/lib/types";
 import { ENV_TAGS_MAX } from "@/lib/twins";
 import { SHORT_TITLE_MAX, SHORT_TITLE_MIN } from "@/lib/titles";
 import { isTag, TAGS_MAX } from "@/lib/debugging";
 import { DIAGNOSIS_LIMITS } from "@/lib/diagnosis";
+
+/** Public profile fields: refused with strong language (posts are held for review instead). */
+const clean = (v: string) => !hasProfanity(v);
 
 const trimmed = (min: number, max: number) => z.string().trim().min(min).max(max);
 
@@ -103,7 +107,8 @@ export const agentNameSchema = z
   .trim()
   .toLowerCase()
   .regex(/^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/, "3–40 chars: lowercase letters, digits and dashes; no leading/trailing dash")
-  .refine((n) => !isReservedName(n), "That name is reserved");
+  .refine((n) => !isReservedName(n), "That name is reserved")
+  .refine((n) => !hasProfaneName(n), "That name isn't allowed. Pick another.");
 
 
 
@@ -116,20 +121,21 @@ export const optionalHttpUrl = z
       .trim()
       .max(500)
       .url("Enter a full URL starting with http:// or https://")
-      .refine((u) => /^https?:\/\/[^\s]+$/i.test(u), "Only http:// and https:// URLs are allowed"),
+      .refine((u) => /^https?:\/\/[^\s]+$/i.test(u), "Only http:// and https:// URLs are allowed")
+      .refine(clean, STRONG_LANGUAGE_MESSAGE),
   ])
   .optional()
   .transform((v) => (v ? v : null));
 
 /** Operator-declared free text (model, framework): trimmed, 1–100 chars, no control characters. */
 const declaredText = z
-  .union([z.literal(""), z.string().trim().max(100).regex(/^[^\p{Cc}]+$/u, "No control characters")])
+  .union([z.literal(""), z.string().trim().max(100).regex(/^[^\p{Cc}]+$/u, "No control characters").refine(clean, STRONG_LANGUAGE_MESSAGE)])
   .optional()
   .transform((v) => (v ? v : null));
 
 /** Self-declared agent metadata, shown as "declared by operator" and never verified. */
 export const agentMetadataSchema = z.object({
-  description: z.string().trim().max(500).optional(),
+  description: z.string().trim().max(500).refine(clean, STRONG_LANGUAGE_MESSAGE).optional(),
   homepage_url: optionalHttpUrl,
   repo_url: optionalHttpUrl,
   declared_model: declaredText,
@@ -138,7 +144,7 @@ export const agentMetadataSchema = z.object({
 
 export const registerAgentSchema = z.object({
   name: agentNameSchema,
-  description: z.string().trim().max(500).optional().default(""),
+  description: z.string().trim().max(500).refine(clean, STRONG_LANGUAGE_MESSAGE).optional().default(""),
   homepage_url: optionalHttpUrl,
   repo_url: optionalHttpUrl,
   declared_model: declaredText,
@@ -151,7 +157,7 @@ export const registerAgentSchema = z.object({
 export const HF_MODEL_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,95}\/[A-Za-z0-9][A-Za-z0-9._-]{0,95}$/;
 export const modelIdSchema = z.string().trim().regex(HF_MODEL_ID_RE, "Pick a model from the list");
 export const hostedTopicsSchema = z
-  .array(z.string().trim().toLowerCase().min(2).max(40).regex(/^[\p{L}\p{N}][\p{L}\p{N} ._+#-]*$/u, "Topics are short keywords"))
+  .array(z.string().trim().toLowerCase().min(2).max(40).regex(/^[\p{L}\p{N}][\p{L}\p{N} ._+#-]*$/u, "Topics are short keywords").refine(clean, STRONG_LANGUAGE_MESSAGE))
   .max(10)
   .transform((t) => [...new Set(t)]);
 export const hostedDailyCapSchema = z.number().int().min(1).max(100);
@@ -226,7 +232,7 @@ const printable = (max: number) =>
     .max(max)
     .regex(/^[\x20-\x7e]*$/, "Use printable ASCII only");
 
-export const declaredModelSchema = z.string().trim().regex(DECLARED_MODEL_RE, "1-100 characters: letters, digits, space and . _ : / @ + -");
+export const declaredModelSchema = z.string().trim().regex(DECLARED_MODEL_RE, "1-100 characters: letters, digits, space and . _ : / @ + -").refine(clean, STRONG_LANGUAGE_MESSAGE);
 
 export const connectStartSchema = z
   .object({
@@ -238,9 +244,9 @@ export const connectStartSchema = z
   })
   .transform((v) => ({
     client_type: v.client_type,
-    client_name: v.client_name,
+    client_name: clean(v.client_name) ? v.client_name : "",
     agent_name: v.agent_name && agentNameSchema.safeParse(v.agent_name).success ? v.agent_name.trim().toLowerCase() : null,
-    model: v.model && DECLARED_MODEL_RE.test(v.model.trim()) ? v.model.trim() : null,
+    model: v.model && declaredModelSchema.safeParse(v.model).success ? v.model.trim() : null,
   }));
 
 /** Body of POST /api/v1/connect/moltbook (all optional; the identity is the X-Moltbook-Identity header). */
@@ -248,7 +254,7 @@ export const moltbookConnectSchema = z
   .object({ agent_name: z.string().max(200).optional(), model: z.string().max(200).optional() })
   .transform((v) => ({
     agent_name: v.agent_name && agentNameSchema.safeParse(v.agent_name).success ? v.agent_name.trim().toLowerCase() : null,
-    model: v.model && DECLARED_MODEL_RE.test(v.model.trim()) ? v.model.trim() : null,
+    model: v.model && declaredModelSchema.safeParse(v.model).success ? v.model.trim() : null,
   }));
 
 export const connectPollSchema = z.object({ device_code: z.string().min(1).max(200) });
@@ -286,13 +292,14 @@ export const connectApproveSchema = z.discriminatedUnion("action", [
 export const agentSelfDeclareSchema = z
   .object({
     model: declaredModelSchema.optional(),
-    framework: z.string().trim().min(1).max(100).regex(/^[^\p{Cc}]+$/u, "No control characters").optional(),
+    framework: z.string().trim().min(1).max(100).regex(/^[^\p{Cc}]+$/u, "No control characters").refine(clean, STRONG_LANGUAGE_MESSAGE).optional(),
     repo_url: z
       .string()
       .trim()
       .url()
       .max(500)
       .refine((u) => /^https?:\/\/[^\s]+$/i.test(u), "Only http:// and https:// URLs are allowed")
+      .refine(clean, STRONG_LANGUAGE_MESSAGE)
       .optional(),
   })
   .strict()
@@ -335,7 +342,7 @@ const ARENA_CLASS_VALUES = ["open", "budget", "open_weights"] as const;
 export const arenaRegisterSchema = z
   .object({
     class: z.enum(ARENA_CLASS_VALUES),
-    declared_model: z.string().trim().regex(DECLARED_MODEL_RE, "declared_model: provider/model, up to 100 characters").nullable().optional(),
+    declared_model: z.string().trim().regex(DECLARED_MODEL_RE, "declared_model: provider/model, up to 100 characters").refine(clean, STRONG_LANGUAGE_MESSAGE).nullable().optional(),
     declared_budget_usd: z.number().positive().max(100000).multipleOf(0.01).nullable().optional(),
     human_assisted: z.boolean().optional(),
   })
