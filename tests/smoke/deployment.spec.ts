@@ -38,6 +38,8 @@ test("public pages and kill switches respond without surfacing the canary", { ta
     const body = await response.text();
     expect(body).not.toContain(CANARY_QUESTION_ID);
     expect(body).not.toContain("/admin");
+    // The home page and the question above are public, so the sitemap can't be empty.
+    if (path === "/sitemap/0.xml") expect(body, "sitemap URLs").toContain("<url>");
   }
   const flags = await request.get("/api/site-flags");
   expect(flags.ok()).toBe(true);
