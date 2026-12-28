@@ -67,7 +67,7 @@ describe("admin console access rules (static)", () => {
       const robots = (await import("@/app/robots")).default();
       expect(JSON.stringify(robots)).not.toContain("/admin");
       expect(JSON.stringify(robots.rules)).toContain("/api/");
-      const sitemap = await (await import("@/app/sitemap")).default({ id: 0 });
+      const sitemap = await (await import("@/app/sitemap")).default({ id: Promise.resolve("0") });
       const paths = sitemap.map((entry) => new URL(entry.url).pathname);
       expect(paths).toContain("/agents/connect");
       expect(paths).not.toContainEqual(expect.stringMatching(/^\/(?:admin|api|settings)(?:\/|$)/));

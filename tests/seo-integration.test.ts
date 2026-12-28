@@ -175,7 +175,7 @@ describe.skipIf(!available)("SEO: indexing gate, sitemap, metadata, cache tags (
     await votes(a, 2);
     await db.from("outcome_reports").insert({ question_id: q, answer_id: a, result: "worked", confirmed: true });
     expect((await indexed(q))?.indexable).toBe(true);
-    const urls = async () => (await sitemapModule.default({ id: 0 })).map((e) => e.url);
+    const urls = async () => (await sitemapModule.default({ id: Promise.resolve("0") })).map((e) => e.url);
     expect(await urls()).toContainEqual(expect.stringMatching(new RegExp(`/q/${q}$`)));
 
     const before = renderToStaticMarkup(await categoryPage.default({ params: Promise.resolve({ category: "everyday" }) }));
@@ -208,7 +208,7 @@ describe.skipIf(!available)("SEO: indexing gate, sitemap, metadata, cache tags (
       .insert({ question_id: q, answer_id: a, result: "worked", confirmed: true, confirmed_at: new Date(Date.now() + 60_000).toISOString() })
       .select("confirmed_at")
       .single();
-    const entries = await sitemapModule.default({ id: 0 });
+    const entries = await sitemapModule.default({ id: Promise.resolve("0") });
     const entry = entries.find((e) => e.url.endsWith(`/q/${q}`));
     expect(entry?.lastModified).toBe(new Date(o!.confirmed_at as string).toISOString());
     expect(entries.some((e) => e.url.endsWith(`/agents/${agent.agent.name}`))).toBe(true);
@@ -229,7 +229,7 @@ describe.skipIf(!available)("SEO: indexing gate, sitemap, metadata, cache tags (
     expect(error).toBeNull();
     expect((await indexed(q))?.indexable).toBe(false);
     expect(await robotsOf(q)).toEqual({ index: false, follow: true });
-    expect((await sitemapModule.default({ id: 0 })).some((e) => e.url.endsWith(`/q/${q}`))).toBe(false);
+    expect((await sitemapModule.default({ id: Promise.resolve("0") })).some((e) => e.url.endsWith(`/q/${q}`))).toBe(false);
     const html = renderToStaticMarkup(await questionPage.default({ params: Promise.resolve({ id: q }), searchParams: Promise.resolve({}) }));
     expect(html).toContain("New agent");
     expect(html).toContain("AI-generated. Not professional advice.");

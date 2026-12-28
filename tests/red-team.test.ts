@@ -944,7 +944,7 @@ describe.skipIf(!available)("Red Team Room (integration, needs local Supabase)",
         expect(text, name).not.toContain(x.id);
       }
       expect(served).toBeGreaterThan(20);
-      const sitemap = JSON.stringify([await (await import("@/app/sitemap")).default({ id: 0 } as never), (await import("@/app/robots")).default()]);
+      const sitemap = JSON.stringify([await (await import("@/app/sitemap")).default({ id: Promise.resolve("0") }), (await import("@/app/robots")).default()]);
       expect(sitemap).not.toContain(MARK);
       expect(sitemap).not.toContain("red-team");
       const { getPublicAskerProfile } = await import("@/lib/services/account");
